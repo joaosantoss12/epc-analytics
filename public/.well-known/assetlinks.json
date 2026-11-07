@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.stakely.android",
+      "sha256_cert_fingerprints": ["48:1D:CF:05:DD:3D:EA:40:FC:7D:05:6B:86:5E:FE:6D:FD:1D:A4:0D:3A:FD:69:D1:9C:86:2B:71:47:9A:BA:51"]
+    }
+  }
+]

@@ -1,0 +1,271 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { DeleteAccount } from '../components/DeleteAccount';
+import { FavoritesManager } from '../components/FavoritesManager';
+import { InstallApp } from '../components/InstallApp';
+import { LeagueTeamSelect } from '../components/LeagueTeamSelect';
+import { useAuth } from '../context/AuthContext';
+import { useData } from '../context/DataContext';
+import { openBilling } from '../lib/billing';
+import { canPurchase, isNative } from '../lib/native';
+import { BOOKMAKERS, DEFAULT_BOOKMAKER } from '../lib/odds';
+import { supabase } from '../lib/supabase';
+import { isPro, type ListKind } from '../lib/types';
+
+const BOT = import.meta.env.VITE_TELEGRAM_BOT as string | undefined;
+
+const LIST_SECTIONS: { kind: ListKind; title: string; hint: string; placeholder: string }[] = [
+  { kind: 'bookmaker', title: '🏦 Casas de apostas', hint: 'Aparecem como sugestão ao registar uma aposta.', placeholder: 'Betano' },
+  { kind: 'strategy', title: '🏷️ Estratégias', hint: 'Marca padrões teus (ex.: "Favorito em casa") e filtra por eles na Banca.', placeholder: 'Favorito em casa' },
+  { kind: 'competition', title: '🏆 Competições', hint: 'Ligas ou taças que usas com frequência.', placeholder: 'Liga Portugal' },
+  { kind: 'market', title: '🎯 Mercados extra', hint: 'Somam-se aos mercados predefinidos.', placeholder: 'Over 9.5 cantos' },
+];
+
+export default function Settings() {
+  const { session, signOut } = useAuth();
+  const { profile, saveProfile, lists, addListItem, deleteListItem, reload } = useData();
+  const [billingErr, setBillingErr] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    nickname: profile?.nickname ?? '',
+    favorite_team: profile?.favorite_team ?? '',
+    favorite_league: profile?.favorite_league ?? '',
+  });
+  const [msg, setMsg] = useState<string | null>(null);
+
+  if (!profile) return null;
+
+  return (
+    <div className="mx-auto max-w-[calc(14.4rem_+_70%)] space-y-5">
+      <h1 className="text-2xl font-extrabold">Definições</h1>
+
+      <section className="card space-y-4 p-5">
+        <h2 className="font-bold">👤 Perfil</h2>
+        <p className="text-sm text-sub">{session?.user.email}</p>
+        <label className="block">
+          <span className="label">Nickname</span>
+          <input className="input" value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
+        </label>
+        <LeagueTeamSelect
+          league={form.favorite_league}
+          team={form.favorite_team}
+          onChange={(favorite_league, favorite_team) => setForm({ ...form, favorite_league, favorite_team })}
+        />
+        <div className="flex items-center gap-3">
+          <button
+            className="btn-primary"
+            onClick={async () => {
+              const err = await saveProfile({
+                nickname: form.nickname.trim() || null,
+                favorite_team: form.favorite_team.trim() || null,
+                favorite_league: form.favorite_league.trim() || null,
+              });
+              setMsg(err ?? 'Guardado ✓');
+            }}
+          >
+            Guardar
+          </button>
+          {msg && <span className="text-sm text-sub">{msg}</span>}
+        </div>
+      </section>
+
+      <FavoritesManager />
+
+      <section className="card space-y-3 p-5">
+        <h2 className="font-bold">🌍 Banca pública</h2>
+        <p className="text-sm text-sub">
+          Quando ativa, o teu nickname, ROI, lucro em % e acerto aparecem na Comunidade. Os valores em euros nunca são mostrados.
+        </p>
+        <Toggle on={profile.is_public} onChange={(v) => saveProfile({ is_public: v })} label={profile.is_public ? 'Ativa' : 'Desativada'} />
+      </section>
+
+      <section className="card space-y-3 p-5">
+        <h2 className="font-bold">🎯 Casa das odds</h2>
+        <p className="text-sm text-sub">As odds das Value Bets, Previsões e detalhe do jogo vêm sempre desta casa.</p>
+        <select
+          className="input w-auto min-w-[220px]"
+          aria-label="Casa das odds"
+          value={profile.odds_bookmaker ?? DEFAULT_BOOKMAKER}
+          onChange={(e) => void saveProfile({ odds_bookmaker: Number(e.target.value) })}
+        >
+          <optgroup label="Disponíveis em Portugal">
+            {BOOKMAKERS.filter((b) => b.pt).map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </optgroup>
+          <optgroup label="Outras casas">
+            {BOOKMAKERS.filter((b) => !b.pt).map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </optgroup>
+        </select>
+      </section>
+
+      <section className="card space-y-3 p-5">
+        <h2 className="font-bold">💶 Mostrar valores em</h2>
+        <p className="text-sm text-sub">Tudo continua guardado em euros; isto só muda o que vês no ecrã.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button className={`chip ${profile.display_mode === 'eur' ? 'chip-on' : ''}`} onClick={() => saveProfile({ display_mode: 'eur' })}>
+            € Euros
+          </button>
+          <button className={`chip ${profile.display_mode === 'units' ? 'chip-on' : ''}`} onClick={() => saveProfile({ display_mode: 'units' })}>
+            Unidades
+          </button>
+          {profile.display_mode === 'units' && (
+            <label className="ml-2 flex items-center gap-2 text-sm text-sub">
+              1 unidade =
+              <input
+                className="input nums w-24"
+                inputMode="decimal"
+                defaultValue={profile.unit_value}
+                onBlur={(e) => {
+                  const v = Number(e.target.value.replace(',', '.'));
+                  if (v > 0) void saveProfile({ unit_value: v });
+                }}
+              />
+              €
+            </label>
+          )}
+        </div>
+      </section>
+
+      <section className="card space-y-3 p-5">
+        <h2 className="font-bold">⭐ Subscrição</h2>
+        {isPro(profile) ? (
+          <>
+            <p className="text-sm text-sub">
+              PRO ativo até <b className="text-fg">{new Date(profile.pro_until!).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' })}</b>.
+            </p>
+            {canPurchase && profile.stripe_customer_id && (
+              <button className="btn-ghost" onClick={async () => setBillingErr(await openBilling({ action: 'portal' }))}>
+                Gerir pagamento e faturas
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-sub">Plano gratuito. O PRO desbloqueia Previsões, Value Bets, Planeamento Live, Alertas e Diagnóstico.</p>
+            {canPurchase && (
+              <Link to="/pro" className="btn-primary">
+                Ver planos PRO
+              </Link>
+            )}
+          </>
+        )}
+        {billingErr && <p className="text-sm text-loss">{billingErr}</p>}
+      </section>
+
+      <section className="card space-y-3 p-5">
+        <h2 className="font-bold">✈️ Telegram</h2>
+        {profile.telegram_chat_id ? (
+          <>
+            <p className="text-sm text-sub">Ligado. Os teus alertas chegam ao Telegram.</p>
+            <button
+              className="btn-ghost text-loss"
+              onClick={async () => {
+                await supabase.rpc('telegram_unlink');
+                await reload();
+              }}
+            >
+              Desligar
+            </button>
+          </>
+        ) : BOT ? (
+          <>
+            <p className="text-sm text-sub">Abre o bot e carrega em “Iniciar”. Depois volta aqui e carrega em “Já liguei”.</p>
+            <div className="flex flex-wrap gap-2">
+              <a className="btn-primary" href={`https://t.me/${BOT}?start=${profile.telegram_link_code}`} target="_blank" rel="noreferrer">
+                Abrir @{BOT}
+              </a>
+              <button className="btn-ghost" onClick={() => reload()}>
+                Já liguei
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="text-sm text-sub">O bot de Telegram ainda não está configurado.</p>
+        )}
+      </section>
+
+      {LIST_SECTIONS.map((s) => (
+        <ListSection
+          key={s.kind}
+          {...s}
+          items={lists.filter((l) => l.kind === s.kind)}
+          onAdd={(name) => addListItem(s.kind, name)}
+          onDelete={deleteListItem}
+        />
+      ))}
+
+      {!isNative && <InstallApp />}
+
+      <DeleteAccount />
+
+      <button onClick={signOut} className="btn-ghost w-full text-loss">
+        Terminar sessão
+      </button>
+      <p className="text-center text-xs text-dim">
+        <Link to="/privacidade" className="underline underline-offset-2 hover:text-amber">
+          Privacidade e termos
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+function ListSection({
+  title,
+  hint,
+  placeholder,
+  items,
+  onAdd,
+  onDelete,
+}: {
+  title: string;
+  hint: string;
+  placeholder: string;
+  items: { id: string; name: string }[];
+  onAdd: (name: string) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+}) {
+  const [name, setName] = useState('');
+  return (
+    <section className="card space-y-3 p-5">
+      <h2 className="font-bold">{title}</h2>
+      <p className="text-sm text-sub">{hint}</p>
+      <form
+        className="flex gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          await onAdd(name);
+          setName('');
+        }}
+      >
+        <input className="input" placeholder={placeholder} value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn-ghost">Adicionar</button>
+      </form>
+      {items.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {items.map((i) => (
+            <span key={i.id} className="chip flex items-center gap-1.5">
+              {i.name}
+              <button onClick={() => onDelete(i.id)} className="text-dim hover:text-loss" aria-label={`Remover ${i.name}`}>
+                ✕
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button onClick={() => onChange(!on)} className="flex items-center gap-3 text-sm" role="switch" aria-checked={on}>
+      <span className={`relative h-6 w-11 rounded-full transition-colors ${on ? 'bg-amber' : 'bg-white/10'}`}>
+        <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+      </span>
+      {label}
+    </button>
+  );
+}
