@@ -28,7 +28,8 @@ class MainViewController: CAPBridgeViewController {
 }
 
 /// "Iniciar sessão com a Apple" nativo (AuthenticationServices).
-/// Devolve o identityToken para o Supabase (`signInWithIdToken`). Recebe o nonce em bruto e envia
+/// Devolve o identityToken para o Supabase (`signInWithIdToken`) e o authorizationCode (o servidor troca-o por um
+/// refresh_token para revogar o acesso quando a conta é apagada). Recebe o nonce em bruto e envia
 /// à Apple o seu SHA-256, como o Supabase espera.
 @objc(AppleSignInPlugin)
 public class AppleSignInPlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
@@ -70,6 +71,7 @@ public class AppleSignInPlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationCont
         }
         pending?.resolve([
             "identityToken": token,
+            "authorizationCode": cred.authorizationCode.flatMap { String(data: $0, encoding: .utf8) } ?? "",
             "givenName": cred.fullName?.givenName ?? "",
             "familyName": cred.fullName?.familyName ?? "",
             "email": cred.email ?? ""

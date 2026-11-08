@@ -20,7 +20,7 @@ export const AUTH_CALLBACK = 'app.stakely://auth-callback';
 export const authRedirect = () => (isNative ? AUTH_CALLBACK : window.location.origin);
 
 interface AppleSignInPlugin {
-  authorize(opts: { nonce: string }): Promise<{ identityToken: string; givenName: string; familyName: string; email: string }>;
+  authorize(opts: { nonce: string }): Promise<{ identityToken: string; authorizationCode: string; givenName: string; familyName: string; email: string }>;
 }
 /** Plugin local em ios/App/App/SceneDelegate.swift. */
 export const AppleSignIn = registerPlugin<AppleSignInPlugin>('AppleSignIn');

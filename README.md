@@ -9,7 +9,7 @@ Gestão de banca de apostas + estatística + alertas ao vivo. React 19 + TS + Vi
 4. `npm install && npm run dev`
 
 ## Edge Functions
-`npx supabase functions deploy football billing --project-ref <ref> --use-api`
+`npx supabase functions deploy football billing account --project-ref <ref> --use-api`
 `npx supabase functions deploy stripe-webhook telegram-webhook alerts-cron --no-verify-jwt --project-ref <ref> --use-api`
 
 ## Segredos (`npx supabase secrets set NOME=valor`)
@@ -23,6 +23,7 @@ Gestão de banca de apostas + estatística + alertas ao vivo. React 19 + TS + Vi
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | Pagamentos |
 | `STRIPE_PRICE_MONTHLY` / `_QUARTERLY` / `_YEARLY` | IDs dos preços (15€ / 36€ / 120€) |
 | `APP_URL` | Domínio da app (redireções do Stripe) |
+| `APPLE_TEAM_ID` / `APPLE_SIGNIN_KEY_ID` / `APPLE_SIGNIN_KEY_P8` | Revogar o "Iniciar sessão com a Apple" quando a conta é apagada (chave .p8 com Sign in with Apple; quebras de linha `\n` literais aceites) |
 
 ### Proteção da API-Football
 Todos os pedidos passam pela função `football`: whitelist de endpoints, cache partilhada (`api_cache`) e teto diário (`api_reserve`). Quando o teto é atingido devolve a última cache. O plano free só cobre as épocas 2022–2024: para testar define `VITE_APIFOOTBALL_SEASON=2024`.

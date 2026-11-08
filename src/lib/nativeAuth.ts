@@ -67,6 +67,8 @@ export async function appleNative(): Promise<string | null> {
   }
   const { error } = await supabase.auth.signInWithIdToken({ provider: 'apple', token: r.identityToken, nonce });
   if (error) return error.message;
+  // O servidor troca o código (uso único, 5 min) por um refresh_token, para revogar o acesso se a conta for apagada.
+  if (r.authorizationCode) void supabase.functions.invoke('account', { body: { action: 'apple-link', code: r.authorizationCode } }).catch(() => {});
   // A Apple só manda o nome no primeiro login.
   const name = [r.givenName, r.familyName].filter(Boolean).join(' ');
   if (name) void supabase.auth.updateUser({ data: { full_name: name } });
