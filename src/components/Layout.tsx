@@ -7,6 +7,7 @@ import { canPurchase } from "../lib/native";
 import { isPro } from "../lib/types";
 import { BotToasts } from "./BotToasts";
 import { Icon, type IconName } from "./Icon";
+import { InstallButton } from "./InstallApp";
 import { Logo } from "./Logo";
 import { Crest } from "./LogoSelect";
 import { OtherLinks } from "./OtherLinks";
@@ -285,6 +286,7 @@ function FullLayout() {
           >
             <Icon name="columns" /> <Label narrow={narrow}>Ecrã dividido</Label>
           </button>
+          <InstallButton variant="side" narrow={narrow} className={side({ isActive: false }) + " w-full text-left"} />
           <NavLink to="/definicoes" className={side} title={narrow ? "Definições" : undefined}>
             <Icon name="settings" /> <Label narrow={narrow}>Definições</Label>
           </NavLink>
@@ -327,13 +329,16 @@ function FullLayout() {
       {/* Topo (mobile) */}
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-ink/90 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] backdrop-blur lg:hidden">
         <Logo />
-        <NavLink
-          to="/definicoes"
-          className="grid h-11 w-11 place-items-center rounded-xl text-sub hover:bg-white/5 hover:text-fg"
-          aria-label="Definições"
-        >
-          <Icon name="settings" className="h-5 w-5" />
-        </NavLink>
+        <div className="flex items-center gap-1">
+          <InstallButton variant="header" />
+          <NavLink
+            to="/definicoes"
+            className="grid h-11 w-11 place-items-center rounded-xl text-sub hover:bg-white/5 hover:text-fg"
+            aria-label="Definições"
+          >
+            <Icon name="settings" className="h-5 w-5" />
+          </NavLink>
+        </div>
       </header>
 
       {splitOn ? (

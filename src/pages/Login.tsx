@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
-import { APK_URL } from '../components/InstallApp';
+import { APK_URL, InstallSheet, installed } from '../components/InstallApp';
 import { Logo } from '../components/Logo';
 import { authRedirect, isIOSApp, isNative } from '../lib/native';
 import { appleNative, googleNative, onAuthResult } from '../lib/nativeAuth';
@@ -24,6 +24,7 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [adult, setAdult] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [iosHelp, setIosHelp] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const needsConsent = mode === 'signup';
@@ -155,16 +156,20 @@ export default function Login() {
               Esqueci-me da palavra-passe
             </button>
           </div>
-          {!isNative && (
-          <p className="mt-6 flex flex-wrap items-center gap-x-1.5 border-t border-line pt-4 text-xs text-sub">
-            <Icon name="download" className="h-3.5 w-3.5 text-amber" />
-            Também há app:
-            <a href={APK_URL} download="Stakely.apk" className="font-semibold text-amber hover:underline">
-              Android (APK)
-            </a>
-            · no iPhone, Safari → Partilhar → “Adicionar ao Ecrã Principal”.
-          </p>
+          {!isNative && !installed() && (
+            <div className="mt-6 border-t border-line pt-4">
+              <p className="text-xs text-sub">Também há app (grátis):</p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <a href={APK_URL} download="Stakely.apk" className="btn-ghost min-h-[44px] text-sm">
+                  <Icon name="download" className="h-4 w-4" /> Android
+                </a>
+                <button type="button" onClick={() => setIosHelp(true)} className="btn-ghost min-h-[44px] text-sm" aria-haspopup="dialog">
+                  <Icon name="addSquare" className="h-4 w-4" /> iPhone
+                </button>
+              </div>
+            </div>
           )}
+          {iosHelp && <InstallSheet show="ios" onClose={() => setIosHelp(false)} />}
           <p className="mt-3 text-xs text-dim">
             A gestão de banca é grátis para sempre. O Stakely não é uma casa de apostas e não processa apostas. +18
           </p>
