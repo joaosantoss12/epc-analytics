@@ -565,6 +565,8 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
             competition: meta.label,
             home: f.teams.home.name,
             away: f.teams.away.name,
+            home_logo: f.teams.home.logo,
+            away_logo: f.teams.away.logo,
             moment: isLive(f) ? 'live' : 'pre',
           }}
         />

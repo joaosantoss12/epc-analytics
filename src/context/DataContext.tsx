@@ -164,7 +164,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
         return null;
       },
       async saveBet(input, id) {
-        const row = { ...input, user_id: userId };
+        // Ao editar, o formulário parte da aposta lida da BD: tirar as colunas que não se escrevem
+        // (profit é gerada; id/created_at/user_id não mudam).
+        const { profit: _p, id: _i, created_at: _c, user_id: _u, ...data } = input as BetInput & Partial<Bet> & { user_id?: string };
+        const row = { ...data, user_id: userId };
         const { error } = id
           ? await supabase.from('bets').update(row).eq('id', id)
           : await supabase.from('bets').insert(row);

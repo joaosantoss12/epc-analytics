@@ -1,5 +1,6 @@
 // Tipos e competições da API-Football (só os campos que a app usa).
 import { catalogSeason, competitionById } from './competitions';
+import { rememberFrom } from './teamLogos';
 import { supabase } from './supabase';
 
 export interface Team {
@@ -152,6 +153,7 @@ export function football<T>(path: string, params: Record<string, string | number
       return { response: [], error: 'Não foi possível contactar o servidor de jogos.' } as ApiResult<T>;
     }
     lastUsage = data.usage ?? lastUsage;
+    if (Array.isArray(data.data?.response)) rememberFrom(path, data.data.response);
     return { response: data.data?.response ?? [], paging: data.data?.paging, error: data.error, stale: data.stale, cached: data.cached, usage: data.usage } as ApiResult<T>;
   });
   memo.set(key, { at: Date.now(), value });
@@ -221,7 +223,8 @@ export const modelInput = (r: Awaited<ReturnType<typeof modelFixtures>>): [Fixtu
 export const headToHead = (home: number, away: number) => football<Fixture>('fixtures/headtohead', { h2h: `${home}-${away}`, last: 10 });
 
 /** Últimos 10 jogos de uma equipa em todas as competições (cache de 12h no servidor). */
-export const teamLast = (team: number) => football<Fixture>('fixtures', { team, last: 10, timezone: 'Europe/Lisbon' });
+/** Últimos 40 jogos (≈ uma época, todas as competições): 1 pedido por equipa, cache de 12h no servidor. */
+export const teamLast = (team: number) => football<Fixture>('fixtures', { team, last: 40, timezone: 'Europe/Lisbon' });
 
 /** Equipas de uma competição numa época (cache de 30 dias no servidor: 1 pedido por liga por mês). */
 export const leagueTeams = (league: number, season: number) => football<{ team: Team }>('teams', { league, season });

@@ -117,6 +117,12 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
   }, [f.competition, comp, remote.data]);
   const teamsLoading = !!comp && remote.loading;
 
+  // O logo acompanha a equipa escolhida na lista; escrita à mão fica sem logo (a Banca tenta o catálogo).
+  function pickTeam(k: 'home' | 'away', v: string) {
+    const logo = teamOptions.find((o) => o.value === v)?.logo ?? null;
+    setF((p) => ({ ...p, [k]: v, [`${k}_logo`]: logo ?? (v === p[k] ? p[`${k}_logo`] : null) }));
+  }
+
   const potential = f.odd > 1 && f.stake > 0 ? f.stake * (f.odd - 1) : 0;
 
   async function submit(e: FormEvent) {
@@ -179,10 +185,10 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Casa">
-              <Suggest value={f.home ?? ''} onChange={(v) => set('home', v)} options={teamOptions} loading={teamsLoading} placeholder="Equipa da casa" />
+              <Suggest value={f.home ?? ''} onChange={(v) => pickTeam('home', v)} options={teamOptions} loading={teamsLoading} placeholder="Equipa da casa" />
             </Field>
             <Field label="Fora">
-              <Suggest value={f.away ?? ''} onChange={(v) => set('away', v)} options={teamOptions} loading={teamsLoading} placeholder="Equipa visitante" />
+              <Suggest value={f.away ?? ''} onChange={(v) => pickTeam('away', v)} options={teamOptions} loading={teamsLoading} placeholder="Equipa visitante" />
             </Field>
           </div>
         )}

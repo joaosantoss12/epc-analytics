@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { headToHead, isFinished, teamLast, type Fixture } from '../lib/football';
 import { plainPct } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { ApiNotice } from './ApiNotice';
+import { Icon } from './Icon';
 import { Crest } from './LogoSelect';
 import { EmptyState, Segmented, Skeleton } from './ui';
 
@@ -11,6 +12,12 @@ type Res = 'W' | 'D' | 'L';
 type Venue = 'all' | 'venue';
 
 const done = (xs: Fixture[] = []) => xs.filter(isFinished).sort((a, b) => b.fixture.timestamp - a.fixture.timestamp);
+/** Quantos jogos mostrar por equipa (com "Ver mais" para o resto). */
+const SHOW = 10;
+
+/** Nome da competição em português para os casos mais comuns da API. */
+const compName = (n: string) => ({ 'Friendlies Clubs': 'Amigáveis', Friendlies: 'Amigáveis (seleções)' } as Record<string, string>)[n] ?? n;
+
 const day = (f: Fixture) => new Date(f.fixture.date).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: '2-digit' });
 
 /** Resultado ao intervalo [casa, fora] (null se a API não o tiver). */
@@ -64,7 +71,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** Pré-jogo: confrontos diretos (todas as competições) e últimos 10 jogos de cada equipa. 3 pedidos, com cache no servidor. */
+/** Pré-jogo: confrontos diretos (todas as competições) e últimos jogos de cada equipa, filtráveis por competição. 3 pedidos, com cache no servidor. */
 export function PreMatch({ f }: { f: Fixture }) {
   const home = f.teams.home;
   const away = f.teams.away;
@@ -72,6 +79,21 @@ export function PreMatch({ f }: { f: Fixture }) {
   const lastH = useAsync(() => teamLast(home.id), [home.id]);
   const lastA = useAsync(() => teamLast(away.id), [away.id]);
   const [venue, setVenue] = useState<Venue>('all');
+  const [picked, setPicked] = useState<number[]>([]);
+
+  // Competições presentes nos últimos jogos das duas equipas (as com mais jogos primeiro).
+  const comps = useMemo(() => {
+    const m = new Map<number, { id: number; name: string; logo: string; n: number }>();
+    for (const x of [...done(lastH.data?.response), ...done(lastA.data?.response)]) {
+      if (x.fixture.id === f.fixture.id) continue;
+      const c = m.get(x.league.id) ?? { id: x.league.id, name: compName(x.league.name), logo: x.league.logo, n: 0 };
+      c.n++;
+      m.set(x.league.id, c);
+    }
+    return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'pt'));
+  }, [lastH.data, lastA.data, f.fixture.id]);
+  const only = picked.length ? new Set(picked) : null;
+  const toggle = (id: number) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
   const meet = done(h2h.data?.response).filter((x) => x.fixture.id !== f.fixture.id);
   const wins = (id: number) => meet.filter((x) => side(x, id).res === 'W').length;
@@ -173,9 +195,25 @@ export function PreMatch({ f }: { f: Fixture }) {
             ]}
           />
         </div>
+        {comps.length > 1 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por competição (podes escolher várias)">
+            <button type="button" className={`chip min-h-[36px] ${only ? '' : 'chip-on'}`} aria-pressed={!only} onClick={() => setPicked([])}>
+              Todas
+            </button>
+            {comps.map((c) => {
+              const on = picked.includes(c.id);
+              return (
+                <button key={c.id} type="button" className={`chip flex min-h-[36px] items-center gap-1.5 ${on ? 'chip-on' : ''}`} aria-pressed={on} onClick={() => toggle(c.id)}>
+                  {on ? <Icon name="check" className="h-3.5 w-3.5" /> : <Crest src={c.logo} size="xs" />}
+                  {c.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="mt-2 grid gap-3 md:grid-cols-2">
-          <TeamLast team={home} res={lastH} atHome venue={venue} current={f.fixture.id} />
-          <TeamLast team={away} res={lastA} atHome={false} venue={venue} current={f.fixture.id} />
+          <TeamLast key={`h${picked.join()}${venue}`} team={home} res={lastH} atHome venue={venue} only={only} current={f.fixture.id} />
+          <TeamLast key={`a${picked.join()}${venue}`} team={away} res={lastA} atHome={false} venue={venue} only={only} current={f.fixture.id} />
         </div>
       </section>
     </div>
@@ -187,18 +225,23 @@ function TeamLast({
   res,
   atHome,
   venue,
+  only,
   current,
 }: {
   team: Team;
   res: { loading: boolean; data: { response: Fixture[] } | null | undefined };
   atHome: boolean;
   venue: Venue;
+  /** Competições escolhidas (null = todas). */
+  only: Set<number> | null;
   current: number;
 }) {
+  const [more, setMore] = useState(false);
   if (res.loading) return <Skeleton className="h-72 rounded-2xl" />;
-  const all = done(res.data?.response).filter((x) => x.fixture.id !== current);
+  const all = done(res.data?.response).filter((x) => x.fixture.id !== current && (!only || only.has(x.league.id)));
   // "Casa / Fora": a equipa da casa só nos jogos em casa, a de fora só fora.
-  const games = venue === 'venue' ? all.filter((x) => side(x, team.id).home === atHome) : all;
+  const matching = venue === 'venue' ? all.filter((x) => side(x, team.id).home === atHome) : all;
+  const games = more ? matching : matching.slice(0, SHOW);
   const sm = summary(games, team.id);
   return (
     <div className="overflow-hidden rounded-2xl border border-line">
@@ -214,7 +257,7 @@ function TeamLast({
       </div>
       {games.length === 0 ? (
         <EmptyState icon="calendar" title="Sem jogos">
-          Não há jogos terminados recentes{venue === 'venue' ? (atHome ? ' em casa' : ' fora') : ''}.
+          Não há jogos terminados recentes{only ? ' nestas competições' : ''}{venue === 'venue' ? (atHome ? ' em casa' : ' fora') : ''}.
         </EmptyState>
       ) : (
         <>
@@ -236,7 +279,7 @@ function TeamLast({
                   <span className="flex min-w-0 flex-1 items-center gap-1.5">
                     <Crest src={s.opp.logo} size="xs" />
                     <span className="truncate">{s.opp.name}</span>
-                    <span className="hidden shrink-0 sm:inline" title={x.league.name}>
+                    <span className="hidden shrink-0 sm:inline" title={compName(x.league.name)}>
                       <Crest src={x.league.logo} size="xs" />
                     </span>
                   </span>
@@ -255,6 +298,11 @@ function TeamLast({
               );
             })}
           </ul>
+          {matching.length > SHOW && (
+            <button type="button" onClick={() => setMore(!more)} className="w-full border-t border-line py-2.5 text-xs font-semibold text-sub hover:bg-white/[0.03] hover:text-fg">
+              {more ? 'Ver menos' : `Ver mais ${matching.length - SHOW}`}
+            </button>
+          )}
         </>
       )}
     </div>

@@ -64,6 +64,9 @@ export interface Bet {
   competition: string | null;
   home: string | null;
   away: string | null;
+  /** Logos guardados ao registar (as apostas antigas não os têm). */
+  home_logo?: string | null;
+  away_logo?: string | null;
   market: string | null;
   selection: string | null;
   player: string | null;

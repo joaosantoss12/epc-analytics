@@ -90,7 +90,14 @@ export function Crest({ src, size = 'md' }: { src: string | null | undefined; si
         loading="lazy"
         decoding="async"
         className={`crest-img h-full w-full object-contain transition-opacity duration-150 ${ready ? '' : 'opacity-0'}`}
-        onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
+        onError={(e) => {
+          // Falha de rede: tenta mais uma vez antes de esconder.
+          const el = e.currentTarget;
+          if (el.dataset.retry || src.startsWith('data:')) return void (el.style.visibility = 'hidden');
+          el.dataset.retry = '1';
+          window.setTimeout(() => (el.src = src + (src.includes('?') ? '&' : '?') + 'r=1'), 1500);
+        }}
+        onLoad={(e) => (e.currentTarget.style.visibility = '')}
       />
     </span>
   );
