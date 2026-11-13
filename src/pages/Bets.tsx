@@ -2,13 +2,16 @@ import { useMemo, useState } from 'react';
 import { BankrollManager } from '../components/BankrollManager';
 import { BankrollSelect } from '../components/BankrollSelect';
 import { BetForm } from '../components/BetForm';
+import { Calendar } from '../components/Calendar';
+import { EvolutionChart } from '../components/EvolutionChart';
 import { FilterPanel } from '../components/FilterPanel';
+import { Rankings } from '../components/Rankings';
 import { Stat } from '../components/Stat';
 import { useData, useScoped } from '../context/DataContext';
 import { exportCsv, printReport } from '../lib/export';
 import { EMPTY_FILTERS, applyFilters, countActive, type BetFilters } from '../lib/filters';
 import { fmtDate, money, odd, pct, plainPct, signed, toneOf } from '../lib/format';
-import { summarize } from '../lib/stats';
+import { evolution, summarize } from '../lib/stats';
 import { BetMatch } from '../components/BetMatch';
 import { BET_TYPE_LABEL, STATUS_LABEL, STATUS_STYLE, type Bet, type BetStatus } from '../lib/types';
 
@@ -19,8 +22,25 @@ const QUICK: { key: string; label: string; statuses: BetStatus[] }[] = [
   { key: 'pending', label: 'Pendentes', statuses: ['pending'] },
 ];
 
+const PERIODS = [
+  { key: 'all', label: 'Sempre' },
+  { key: '7', label: '7 dias' },
+  { key: '30', label: '30 dias' },
+  { key: 'month', label: 'Este mês' },
+  { key: 'year', label: 'Este ano' },
+] as const;
+
+function periodStart(key: (typeof PERIODS)[number]['key']) {
+  const now = new Date();
+  if (key === 'all') return '';
+  if (key === 'month') return new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString('sv-SE');
+  if (key === 'year') return `${now.getFullYear()}-01-01`;
+  return new Date(now.getTime() - Number(key) * 86400000).toLocaleDateString('sv-SE');
+}
+
+/** Banca: resumo (estatísticas, meta, evolução, rankings, calendário) e a lista de apostas, com os mesmos filtros. */
 export default function Bets() {
-  const { profile, deleteBets, setBetStatus } = useData();
+  const { profile, loading, deleteBets, setBetStatus } = useData();
   const scoped = useScoped();
   const [filters, setFilters] = useState<BetFilters>(EMPTY_FILTERS);
   const [panel, setPanel] = useState(false);
@@ -35,6 +55,12 @@ export default function Bets() {
   const balance = summarize(scoped.bets, scoped.bankrolls, scoped.movements);
   const active = countActive(filters);
   const quick = QUICK.find((q) => q.statuses.join() === filters.statuses.join())?.key;
+  const period = filters.to ? undefined : PERIODS.find((p) => periodStart(p.key) === filters.from)?.key;
+  const evo = useMemo(
+    () => evolution(scoped.bets, balance.initial, scoped.movements).filter((p) => (!filters.from || p.date >= filters.from) && (!filters.to || p.date <= filters.to)),
+    [scoped.bets, scoped.movements, balance.initial, filters.from, filters.to],
+  );
+  const goal = scoped.bankrolls.length === 1 ? scoped.bankrolls[0].goal : null;
 
   const toggle = (id: string) =>
     setSelected((prev) => {
@@ -45,12 +71,17 @@ export default function Bets() {
     });
   const ids = [...selected];
 
+  if (loading) return <p className="text-sub">A carregar…</p>;
+
   return (
     <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold">Gestão de Banca</h1>
-          <p className="text-sm text-sub">{scoped.bets.length} apostas registadas</p>
+          <p className="text-sm text-sub">
+            {profile?.nickname ? `${profile.nickname} · ` : ''}
+            {scoped.bets.length} apostas registadas
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <BankrollSelect />
@@ -63,7 +94,21 @@ export default function Bets() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Período">
+        {PERIODS.map((p) => (
+          <button
+            key={p.key}
+            aria-pressed={period === p.key}
+            onClick={() => setFilters({ ...filters, from: periodStart(p.key), to: '' })}
+            className={`chip ${period === p.key ? 'chip-on' : ''}`}
+          >
+            {p.label}
+          </button>
+        ))}
+        {!period && <span className="chip chip-on">Datas nos filtros</span>}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
           label="Banca atual"
           value={money(balance.current, profile)}
@@ -71,13 +116,44 @@ export default function Bets() {
             balance.deposits || balance.withdrawals ? ` · mov. ${signed(balance.deposits - balance.withdrawals, profile)}` : ''
           }`}
         />
-        <Stat label="Lucro (filtro)" value={signed(s.profit, profile)} tone={toneOf(s.profit)} />
-        <Stat label="ROI" value={pct(s.roi)} tone={toneOf(s.roi)} />
-        <Stat label="Acerto" value={plainPct(s.hitRate)} sub={`${s.wins}/${s.wins + s.losses}`} />
-        <Stat label="Volume" value={money(s.staked, profile)} sub={`${rows.length} apostas`} />
+        <Stat label={active ? 'Lucro (filtro)' : 'Lucro'} value={signed(s.profit, profile)} tone={toneOf(s.profit)} sub={`${s.settled} apostas fechadas`} />
+        <Stat label="ROI" value={pct(s.roi)} tone={toneOf(s.roi)} sub={`Volume ${money(s.staked, profile)}`} />
+        <Stat label="Taxa de acerto" value={plainPct(s.hitRate)} sub={`${s.wins} ganhas · ${s.losses} perdidas`} />
+        <Stat label="Odd média" value={s.avgOdd ? odd(s.avgOdd) : '—'} />
+        <Stat label="Stake média" value={s.avgStake ? money(s.avgStake, profile) : '—'} />
+        <Stat
+          label="Dias"
+          value={
+            <>
+              <span className="text-win">{s.greenDays}</span> <span className="text-dim">/</span> <span className="text-loss">{s.redDays}</span>
+            </>
+          }
+          sub="green / red"
+        />
+        <Stat label="Pendentes" value={s.pending} tone="text-wait" />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      {goal ? (
+        <div className="card p-4">
+          <div className="flex justify-between text-sm">
+            <span className="font-semibold">🎯 Meta da banca</span>
+            <span className="nums text-sub">
+              {money(balance.current, profile)} / {money(goal, profile)}
+            </span>
+          </div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.06]">
+            <div className="h-full rounded-full bg-amber" style={{ width: `${Math.max(0, Math.min(100, (balance.current / goal) * 100))}%` }} />
+          </div>
+        </div>
+      ) : null}
+
+      <div className="card p-5">
+        <h2 className="mb-3 font-bold">Evolução da banca</h2>
+        <EvolutionChart data={evo} />
+      </div>
+
+      <h2 className="pt-2 text-lg font-extrabold">Apostas</h2>
+      <div className="!mt-3 flex flex-wrap items-center gap-2">
         {QUICK.map((q) => (
           <button key={q.key} onClick={() => setFilters({ ...filters, statuses: q.statuses })} className={`chip ${quick === q.key ? 'chip-on' : ''}`}>
             {q.label}
@@ -212,6 +288,11 @@ export default function Bets() {
           )}
         </>
       )}
+
+      <div className="grid gap-5 pt-2 xl:grid-cols-2">
+        <Rankings bets={rows} />
+        <Calendar bets={scoped.bets} />
+      </div>
 
       {panel && <FilterPanel value={filters} onApply={setFilters} onClose={() => setPanel(false)} />}
       {editing && <BetForm bet={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
