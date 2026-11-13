@@ -10,8 +10,8 @@ import { supabase } from '../lib/supabase';
 type Mode = 'login' | 'signup' | 'magic' | 'reset';
 
 const FEATURES = [
-  { icon: '📈', title: 'Painel', text: 'Lucro, ROI e evolução da banca num só ecrã.', pro: false },
-  { icon: '📒', title: 'Gestão de Banca', text: 'Regista, filtra e exporta as tuas apostas. Grátis.', pro: false },
+  { icon: '📒', title: 'Gestão de Banca', text: 'Lucro, ROI e evolução da banca; regista, filtra e exporta as tuas apostas. Grátis.', pro: false },
+  { icon: '📖', title: 'Guia e tutoriais', text: 'Cada página e funcionalidade explicada passo a passo, com exemplos.', pro: false },
   { icon: '⚽', title: 'Jogos', text: 'Médias de golos, BTTS e forma das principais ligas.', pro: false },
   { icon: '🧮', title: 'Múltiplas', text: 'Combinações geradas a partir de estatística real.', pro: false },
   { icon: '💎', title: 'Value Bets', text: 'Odds acima da probabilidade estimada.', pro: true },
