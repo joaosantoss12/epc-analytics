@@ -75,8 +75,9 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-[radial-gradient(900px_500px_at_80%_-10%,rgba(245,179,0,0.10),transparent)] pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
-      <div className="mx-auto grid max-w-[calc(21.6rem_+_70%)] gap-10 px-4 py-10 lg:grid-cols-[1.1fr_0.9fr] lg:py-20">
-        <section>
+      <div className="mx-auto grid max-w-[calc(21.6rem_+_70%)] gap-8 px-4 py-10 lg:grid-cols-[1.1fr_0.9fr] lg:grid-rows-[auto_1fr] lg:gap-x-10 lg:gap-y-10 lg:py-20">
+        {/* Telemóvel: título → login → funcionalidades. Computador: título e funcionalidades à esquerda, login à direita. */}
+        <header className="lg:col-start-1 lg:row-start-1">
           <Logo size="lg" />
           <h1 className="mt-8 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
             Aposta com números,
@@ -86,7 +87,10 @@ export default function Login() {
           <p className="mt-4 max-w-lg text-sub">
             A tua banca organizada, estatística dos jogos e alertas ao vivo — num só sítio, em qualquer dispositivo.
           </p>
-          <div className="mt-10 grid gap-3 sm:grid-cols-2">
+        </header>
+
+        <section aria-label="Funcionalidades" className="order-last lg:order-none lg:col-start-1 lg:row-start-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             {FEATURES.map((f) => (
               <div key={f.title} className="card p-4">
                 <div className="flex items-center gap-2">
@@ -100,7 +104,7 @@ export default function Login() {
           </div>
         </section>
 
-        <section className="card h-fit p-6 sm:p-8">
+        <section className="card h-fit p-6 sm:p-8 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
           <div className="mb-6 grid grid-cols-2 rounded-xl bg-ink p-1 text-sm font-semibold">
             {(['login', 'signup'] as const).map((m) => (
               <button
