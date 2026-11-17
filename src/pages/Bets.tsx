@@ -13,7 +13,7 @@ import { EMPTY_FILTERS, applyFilters, countActive, type BetFilters } from '../li
 import { fmtDate, money, odd, pct, plainPct, signed, toneOf } from '../lib/format';
 import { evolution, summarize } from '../lib/stats';
 import { BetMatch } from '../components/BetMatch';
-import { BET_TYPE_LABEL, STATUS_LABEL, STATUS_STYLE, type Bet, type BetStatus } from '../lib/types';
+import { BET_TYPE_LABEL, MOMENT_LABEL, MOMENT_STYLE, STATUS_LABEL, STATUS_STYLE, type Bet, type BetStatus, type Moment } from '../lib/types';
 
 const QUICK: { key: string; label: string; statuses: BetStatus[] }[] = [
   { key: 'all', label: 'Todas', statuses: [] },
@@ -152,7 +152,17 @@ export default function Bets() {
         <EvolutionChart data={evo} />
       </div>
 
-      <h2 className="pt-2 text-lg font-extrabold">Apostas</h2>
+      <div className="flex items-end justify-between gap-3 pt-2">
+        <h2 className="text-lg font-extrabold">Apostas</h2>
+        <p className="flex items-center gap-3 text-xs text-sub" aria-label="Legenda das cores">
+          <span className="flex items-center gap-1.5">
+            <span className="h-3 w-1 rounded-full bg-pre" aria-hidden /> Pré-jogo
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-3 w-1 rounded-full bg-amber" aria-hidden /> Ao vivo
+          </span>
+        </p>
+      </div>
       <div className="!mt-3 flex flex-wrap items-center gap-2">
         {QUICK.map((q) => (
           <button key={q.key} onClick={() => setFilters({ ...filters, statuses: q.statuses })} className={`chip ${quick === q.key ? 'chip-on' : ''}`}>
@@ -235,18 +245,20 @@ export default function Bets() {
               </thead>
               <tbody>
                 {rows.slice(0, limit).map((b) => (
-                  <tr key={b.id} onClick={() => setEditing(b)} className="cursor-pointer border-b border-line/60 hover:bg-white/[0.02]">
-                    <td className="p-3" onClick={(e) => e.stopPropagation()}>
+                  <tr key={b.id} onClick={() => setEditing(b)} className={`cursor-pointer border-b border-line/60 transition-colors ${MOMENT_STYLE[b.moment].row}`}>
+                    <td className={`p-3 ${MOMENT_STYLE[b.moment].stripe}`} onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" className="accent-amber" checked={selected.has(b.id)} onChange={() => toggle(b.id)} />
                     </td>
                     <td className="whitespace-nowrap p-3 text-sub">{fmtDate(b.event_date)}</td>
                     <td className="max-w-[260px] p-3">
                       <BetMatch b={b} className="font-medium" />
                       <p className="truncate text-xs text-dim">
-                        {[b.competition, b.bet_type !== 'single' && BET_TYPE_LABEL[b.bet_type], b.moment === 'live' && 'Ao vivo'].filter(Boolean).join(' · ')}
+                        {[b.competition, b.bet_type !== 'single' && BET_TYPE_LABEL[b.bet_type]].filter(Boolean).join(' · ')}
                       </p>
                     </td>
-                    <td className="max-w-[180px] truncate p-3">{b.market ?? '—'}</td>
+                    <td className="max-w-[220px] p-3">
+                      <MarketCell b={b} />
+                    </td>
                     <td className="nums p-3 text-right">{odd(b.odd)}</td>
                     <td className="nums p-3 text-right">{money(b.stake, profile)}</td>
                     <td className="p-3 text-sub">{b.bookmaker ?? '—'}</td>
@@ -263,14 +275,17 @@ export default function Bets() {
           {/* Cartões (mobile) */}
           <div className="space-y-2 md:hidden">
             {rows.slice(0, limit).map((b) => (
-              <button key={b.id} onClick={() => setEditing(b)} className="card w-full p-4 text-left">
+              <button key={b.id} onClick={() => setEditing(b)} className={`card w-full p-4 text-left ${MOMENT_STYLE[b.moment].row} ${MOMENT_STYLE[b.moment].stripe}`}>
                 <div className="flex items-center justify-between gap-2">
                   <BetMatch b={b} className="font-semibold" />
                   <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[b.status]}`}>{STATUS_LABEL[b.status]}</span>
                 </div>
-                <p className="mt-1 truncate text-xs text-dim">
-                  {fmtDate(b.event_date)} · {b.market ?? '—'} · {b.bookmaker ?? '—'}
-                </p>
+                <div className="mt-1 flex items-center gap-1.5 text-xs text-dim">
+                  <MomentTag m={b.moment} />
+                  <span className="truncate">
+                    {fmtDate(b.event_date)} · {b.market || '—'} · {b.bookmaker ?? '—'}
+                  </span>
+                </div>
                 <div className="nums mt-2 flex justify-between text-sm">
                   <span>
                     @{odd(b.odd)} · {money(b.stake, profile)}
@@ -298,5 +313,23 @@ export default function Bets() {
       {editing && <BetForm bet={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
       {manage && <BankrollManager onClose={() => setManage(false)} />}
     </div>
+  );
+}
+
+/** PRE a azul, LIVE a amarelo: a mesma cor do risco da linha. */
+function MomentTag({ m }: { m: Moment }) {
+  return (
+    <span title={m === 'pre' ? 'Pré-jogo' : 'Ao vivo'} className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide ${MOMENT_STYLE[m].tag}`}>
+      {MOMENT_LABEL[m]}
+    </span>
+  );
+}
+
+function MarketCell({ b }: { b: Bet }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <MomentTag m={b.moment} />
+      <span className="truncate">{b.market || '—'}</span>
+    </span>
   );
 }

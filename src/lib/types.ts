@@ -17,6 +17,8 @@ export interface Profile {
   telegram_link_code: string | null;
   /** Casa das odds (ID da API-Football); null/ausente = Betano. */
   odds_bookmaker?: number | null;
+  /** Mercados predefinidos que o utilizador tirou das sugestões (Definições). */
+  hidden_markets?: string[] | null;
 }
 
 /** Ligas, equipas e jogos usam o ID da API-Football; mercados e desportos usam `textRef(nome)`. */
@@ -85,6 +87,24 @@ export interface Bet {
 
 export type BetInput = Omit<Bet, 'id' | 'profit' | 'created_at'>;
 
+export type Moment = Bet['moment'];
+export const MOMENT_LABEL: Record<Moment, string> = { pre: 'PRE', live: 'LIVE' };
+/** Pré-jogo a azul, ao vivo a amarelo: etiqueta do mercado e risco/fundo da linha na Banca. */
+export const MOMENT_STYLE: Record<Moment, { tag: string; row: string; stripe: string }> = {
+  pre: { tag: 'bg-pre/15 text-pre', row: 'bg-pre/[0.05] hover:bg-pre/[0.09]', stripe: 'shadow-[inset_3px_0_0_#38A3FF]' },
+  live: { tag: 'bg-amber/15 text-amber', row: 'bg-amber/[0.05] hover:bg-amber/[0.09]', stripe: 'shadow-[inset_3px_0_0_#F5B300]' },
+};
+
+/**
+ * Tira um "PRE |", "PRE -", "LIVE:" (ou "Ao vivo -") escrito à mão no início do mercado e passa-o para o momento.
+ * Assim as apostas antigas, registadas com o prefixo no texto, ficam com a cor certa na Banca.
+ */
+export function splitMarket(market: string | null | undefined, moment: Moment): { market: string; moment: Moment } {
+  const m = /^\s*(pr[eé](?:[- ]?(?:jogo|live|match))?|live|ao vivo)\s*[|\-–—:·]\s*/i.exec(market ?? '');
+  if (!m) return { market: market ?? '', moment };
+  return { market: (market ?? '').slice(m[0].length), moment: /^(live|ao vivo)$/i.test(m[1]) ? 'live' : 'pre' };
+}
+
 export interface ListItem {
   id: string;
   kind: ListKind;
@@ -123,6 +143,12 @@ export const DEFAULT_MARKETS = [
   'Ambas marcam', 'Ambas não marcam', 'Handicap asiático', 'Empate anula', 'Cantos', 'Cartões',
   'Over 0.5 HT', 'Resultado HT', 'Golo do jogador', 'Remates do jogador',
 ];
+
+/** Predefinidos que continuam nas sugestões (o utilizador pode tirá-los nas Definições). */
+export const visibleDefaultMarkets = (p: Pick<Profile, 'hidden_markets'> | null | undefined) => {
+  const hidden = new Set(p?.hidden_markets ?? []);
+  return DEFAULT_MARKETS.filter((m) => !hidden.has(m));
+};
 
 export const SPORTS: Record<string, string> = {
   football: 'Futebol',

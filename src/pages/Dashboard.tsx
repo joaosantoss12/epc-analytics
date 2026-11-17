@@ -28,9 +28,10 @@ const PAGES: PageGuide[] = [
     intro: 'O centro do Stakely: o resumo da tua banca e a lista de todas as apostas. A gestão de banca é grátis para sempre.',
     steps: [
       'Em “Gerir banca” crias uma ou mais bancas, com valor inicial, meta e depósitos ou levantamentos.',
-      'Em “Nova aposta” registas simples, múltiplas, BetBuilders ou apostas em jogadores, pré-jogo ou ao vivo.',
+      'Em “Nova aposta” registas simples, múltiplas, BetBuilders ou apostas em jogadores. Ao lado do mercado escolhes PRE (pré-jogo) ou LIVE (ao vivo).',
       'Os períodos (Sempre, 7 dias, 30 dias, Este mês, Este ano) mudam as estatísticas, a meta e a evolução da banca.',
-      'Mais abaixo tens a lista de apostas, os rankings por mercado, casa e competição, e o calendário de resultados.',
+      'Mais abaixo tens a lista de apostas (pré-jogo com risco azul, ao vivo com risco amarelo), os rankings por mercado, casa e competição, e o calendário de resultados.',
+      'Nas Definições ficas só com os mercados que usas: os que escreves ficam guardados e podes tirar os predefinidos.',
     ],
     shots: [shot('banca', 'Resumo da banca com lucro, ROI, meta e evolução'), shot('banca-nova', 'Formulário de nova aposta'), shot('banca-lista', 'Lista de apostas com resultados e lucro')],
   },

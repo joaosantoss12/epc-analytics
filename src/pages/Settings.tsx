@@ -10,7 +10,7 @@ import { openBilling } from '../lib/billing';
 import { canPurchase, isNative } from '../lib/native';
 import { BOOKMAKERS, DEFAULT_BOOKMAKER } from '../lib/odds';
 import { supabase } from '../lib/supabase';
-import { isPro, type ListKind } from '../lib/types';
+import { DEFAULT_MARKETS, isPro, type ListKind } from '../lib/types';
 
 const BOT = import.meta.env.VITE_TELEGRAM_BOT as string | undefined;
 
@@ -18,7 +18,6 @@ const LIST_SECTIONS: { kind: ListKind; title: string; hint: string; placeholder:
   { kind: 'bookmaker', title: '🏦 Casas de apostas', hint: 'Aparecem como sugestão ao registar uma aposta.', placeholder: 'Betano' },
   { kind: 'strategy', title: '🏷️ Estratégias', hint: 'Marca padrões teus (ex.: "Favorito em casa") e filtra por eles na Banca.', placeholder: 'Favorito em casa' },
   { kind: 'competition', title: '🏆 Competições', hint: 'Ligas ou taças que usas com frequência.', placeholder: 'Liga Portugal' },
-  { kind: 'market', title: '🎯 Mercados extra', hint: 'Somam-se aos mercados predefinidos.', placeholder: 'Over 9.5 cantos' },
 ];
 
 export default function Settings() {
@@ -196,6 +195,8 @@ export default function Settings() {
         />
       ))}
 
+      <MarketsSection />
+
       {!isNative && <InstallApp />}
 
       <DeleteAccount />
@@ -267,5 +268,110 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
       </span>
       {label}
     </button>
+  );
+}
+
+/**
+ * Mercados das sugestões: os teus (escritos numa aposta ou aqui) e os predefinidos da app.
+ * Os predefinidos não se apagam da BD: ficam escondidos em profiles.hidden_markets, e dá para os repor.
+ */
+function MarketsSection() {
+  const { profile, saveProfile, lists, addListItem, deleteListItem } = useData();
+  const [name, setName] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const own = lists.filter((l) => l.kind === 'market');
+  const ownNames = new Set(own.map((l) => l.name));
+  const hidden = new Set(profile?.hidden_markets ?? []);
+  // Um predefinido que também escreveste já aparece nos teus.
+  const defaults = DEFAULT_MARKETS.filter((m) => !ownNames.has(m));
+  const shown = defaults.filter((m) => !hidden.has(m));
+
+  async function setHidden(next: string[]) {
+    setErr(null);
+    const e = await saveProfile({ hidden_markets: next });
+    if (e) setErr('Não foi possível guardar. Tenta outra vez.');
+  }
+
+  return (
+    <section className="card space-y-4 p-5">
+      <div>
+        <h2 className="font-bold">🎯 Mercados</h2>
+        <p className="mt-1 text-sm text-sub">
+          Aparecem como sugestão ao registar uma aposta. Os que escreves numa aposta ficam guardados aqui. Tira os predefinidos que não usas para ficares só com os teus.
+        </p>
+      </div>
+      <form
+        className="flex gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          await addListItem('market', name);
+          setName('');
+        }}
+      >
+        <input className="input" placeholder="Over 9.5 cantos" value={name} onChange={(e) => setName(e.target.value)} aria-label="Novo mercado" />
+        <button className="btn-ghost">Adicionar</button>
+      </form>
+
+      <div>
+        <h3 className="label">Os teus ({own.length})</h3>
+        {own.length ? (
+          <div className="flex flex-wrap gap-1.5">
+            {own.map((i) => (
+              <span key={i.id} className="chip flex items-center gap-1.5">
+                {i.name}
+                <button onClick={() => deleteListItem(i.id)} className="text-dim hover:text-loss" aria-label={`Remover ${i.name}`}>
+                  ✕
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-dim">Ainda não tens mercados teus. Escreve um numa aposta ou adiciona-o aqui.</p>
+        )}
+      </div>
+
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="label !mb-0">
+            Predefinidos ({shown.length}/{defaults.length})
+          </h3>
+          <div className="flex gap-3 text-xs font-semibold">
+            {shown.length > 0 && (
+              <button onClick={() => setHidden([...hidden, ...shown])} className="text-sub hover:text-loss">
+                Remover todos
+              </button>
+            )}
+            {hidden.size > 0 && (
+              <button onClick={() => setHidden([])} className="text-sub hover:text-amber">
+                Repor todos
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {defaults.map((m) =>
+            hidden.has(m) ? (
+              <button
+                key={m}
+                onClick={() => setHidden([...hidden].filter((h) => h !== m))}
+                className="chip border-dashed text-dim line-through decoration-dim/60 hover:text-sub hover:no-underline"
+                aria-label={`Repor ${m}`}
+                title="Repor"
+              >
+                {m}
+              </button>
+            ) : (
+              <span key={m} className="chip flex items-center gap-1.5">
+                {m}
+                <button onClick={() => setHidden([...hidden, m])} className="text-dim hover:text-loss" aria-label={`Remover ${m}`}>
+                  ✕
+                </button>
+              </span>
+            ),
+          )}
+        </div>
+        {err && <p className="mt-2 text-sm text-loss">{err}</p>}
+      </div>
+    </section>
   );
 }

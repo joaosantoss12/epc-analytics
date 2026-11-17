@@ -5,7 +5,7 @@ import { leagueTeams } from '../lib/football';
 import { useAsync } from '../lib/useAsync';
 import { ALL_TEAMS } from '../lib/leagues';
 import { money, todayIso } from '../lib/format';
-import { BET_TYPE_LABEL, DEFAULT_MARKETS, SPORTS, STATUS_LABEL, textRef, type Bet, type BetInput, type BetStatus, type BetType } from '../lib/types';
+import { BET_TYPE_LABEL, MOMENT_LABEL, MOMENT_STYLE, SPORTS, splitMarket, visibleDefaultMarkets, STATUS_LABEL, textRef, type Bet, type BetInput, type BetStatus, type BetType } from '../lib/types';
 import { Flag } from './Flag';
 import { Icon, type IconName } from './Icon';
 import { LogoSelect, type LogoOption } from './LogoSelect';
@@ -68,13 +68,18 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
   const options = (kind: string) => lists.filter((l) => l.kind === kind).map((l) => l.name);
   const markets = useMemo(
     (): SuggestOption[] =>
-      [...new Set([...lists.filter((l) => l.kind === 'market').map((l) => l.name), ...DEFAULT_MARKETS])].map((m) => ({
+      [...new Set([...lists.filter((l) => l.kind === 'market').map((l) => l.name), ...visibleDefaultMarkets(profile)])].map((m) => ({
         value: m,
         label: m,
         fav: { kind: 'market', id: textRef(m) },
       })),
-    [lists],
+    [lists, profile],
   );
+  // "PRE | Over 2.5" ou "LIVE - Over 2.5" escrito à mão: o prefixo passa para o botão PRE/LIVE.
+  const typeMarket = (v: string) => {
+    const { market, moment } = splitMarket(v, f.moment);
+    setF((p) => ({ ...p, market: market.trimStart(), moment }));
+  };
 
   const compOptions = useMemo(() => {
     const known = new Set(CATALOG_OPTIONS.map((o) => o.value));
@@ -148,12 +153,6 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
               {BET_TYPE_LABEL[t]}
             </button>
           ))}
-          <span className="mx-1 w-px bg-line" />
-          {(['pre', 'live'] as const).map((m) => (
-            <button type="button" key={m} onClick={() => set('moment', m)} className={`chip ${f.moment === m ? 'chip-on' : ''}`}>
-              {m === 'pre' ? 'Pré-jogo' : 'Ao vivo'}
-            </button>
-          ))}
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
@@ -194,9 +193,32 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Mercado">
-            <Suggest value={f.market ?? ''} onChange={(v) => set('market', v)} options={markets} placeholder="Over 2.5" />
-          </Field>
+          {/* div e não label: dentro de um label, clicar no título carregava no botão PRE. */}
+          <div>
+            <span className="label" id="bet-market">
+              Mercado
+            </span>
+            <div className="flex gap-2">
+              <div role="radiogroup" aria-labelledby="bet-market" className="flex shrink-0 rounded-xl bg-ink p-1 text-xs font-bold">
+                {(['pre', 'live'] as const).map((m) => (
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={f.moment === m}
+                    key={m}
+                    onClick={() => set('moment', m)}
+                    title={m === 'pre' ? 'Pré-jogo' : 'Ao vivo'}
+                    className={`min-w-[3.25rem] rounded-lg px-2.5 transition-colors ${f.moment === m ? MOMENT_STYLE[m].tag : 'text-dim hover:text-sub'}`}
+                  >
+                    {MOMENT_LABEL[m]}
+                  </button>
+                ))}
+              </div>
+              <div className="min-w-0 flex-1">
+                <Suggest value={f.market ?? ''} onChange={typeMarket} options={markets} placeholder="Over 2.5" labelId="bet-market" />
+              </div>
+            </div>
+          </div>
           {f.bet_type === 'player' ? (
             <Field label="Jogador">
               <input className="input" value={f.player ?? ''} onChange={(e) => set('player', e.target.value)} />

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { supabase } from '../lib/supabase';
-import type { Bankroll, Bet, BetInput, Favorite, FavKind, ListItem, ListKind, Movement, Profile } from '../lib/types';
+import { splitMarket, type Bankroll, type Bet, type BetInput, type Favorite, type FavKind, type ListItem, type ListKind, type Movement, type Profile } from '../lib/types';
 import { useAuth } from './AuthContext';
 
 interface DataState {
@@ -103,7 +103,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setProfile(p.data ? nums(p.data as Profile, ['unit_value']) : null);
     setBankrolls(((b.data as Bankroll[]) ?? []).map((r) => nums(r, ['initial_amount', 'goal'])));
     setMovements(((m.data as Movement[]) ?? []).map((r) => nums(r, ['amount'])));
-    setBets(((bt.data as Bet[]) ?? []).map((r) => nums(r, ['odd', 'stake', 'cashout_amount', 'profit'])));
+    setBets(((bt.data as Bet[]) ?? []).map((r) => ({ ...nums(r, ['odd', 'stake', 'cashout_amount', 'profit']), ...cleanMarket(r) })));
     setLists((l.data as ListItem[]) ?? []);
     setFavorites((fv.data as Favorite[]) ?? []);
     setLoading(false);
@@ -237,6 +237,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         ['bookmaker', input.bookmaker],
         ['strategy', input.strategy],
         ['competition', input.competition],
+        ['market', input.market],
       ] as const
     )
       .filter(([, name]) => name?.trim())
@@ -245,6 +246,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
+}
+
+/** Mercado sem o "PRE |" / "LIVE -" escrito à mão; o prefixo passa para o momento. */
+function cleanMarket(b: Pick<Bet, 'market' | 'moment'>) {
+  const { market, moment } = splitMarket(b.market, b.moment);
+  return { market: market || null, moment };
 }
 
 export function useData() {
