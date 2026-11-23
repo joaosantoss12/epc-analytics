@@ -6,7 +6,7 @@ import { compName } from '../lib/football';
 import { plainPct } from '../lib/format';
 import { canPurchase } from '../lib/native';
 import { supabase } from '../lib/supabase';
-import { isPro } from '../lib/types';
+import { planRank } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { Icon } from './Icon';
 import { EmptyState, Skeleton } from './ui';
@@ -42,7 +42,7 @@ function monthBounds() {
   };
 }
 
-/** Comunidade → Bots: o melhor bot do mês e o ranking de sempre, com cópia num clique para quem é PRO. */
+/** Comunidade → Bots: o melhor bot do mês e o ranking de sempre, com cópia num clique para quem é MASTER ou ELITE. */
 export function BotBoard() {
   const month = monthBounds();
   const [tick, setTick] = useState(0);
@@ -112,7 +112,7 @@ export function BotBoard() {
 
 function BotLine({ bot: b, big = false, onCloned }: { bot: BotRow; big?: boolean; onCloned: () => void }) {
   const { profile } = useData();
-  const pro = isPro(profile);
+  const pro = planRank(profile) >= 2;
   const nav = useNavigate();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -168,12 +168,12 @@ function BotLine({ bot: b, big = false, onCloned }: { bot: BotRow; big?: boolean
             <Icon name="layers" className="h-4 w-4" /> {busy ? 'A clonar…' : 'Clonar'}
           </button>
         ) : canPurchase ? (
-          <Link to="/pro" className="btn-ghost btn-sm min-h-[40px] shrink-0" title="Clonar bots é para membros PRO">
-            <Icon name="lock" className="h-4 w-4" /> Clonar (PRO)
+          <Link to="/pro" className="btn-ghost btn-sm min-h-[40px] shrink-0" title="Clonar bots é dos planos MASTER e ELITE">
+            <Icon name="lock" className="h-4 w-4" /> Clonar (MASTER)
           </Link>
         ) : (
           <span className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 text-xs text-dim">
-            <Icon name="lock" className="h-4 w-4" /> Só PRO
+            <Icon name="lock" className="h-4 w-4" /> Só MASTER
           </span>
         ))}
     </div>

@@ -587,7 +587,7 @@ const newestFirst = (events: FxEvent[]) => {
  * Cantos dos lances da ESPN, no mesmo formato dos eventos da API-Football (que não os traz).
  * Mesmo pedido que o momentum (cache partilhada): não gasta a quota da API-Football.
  */
-function useCorners(f: Fixture): FxEvent[] {
+function useCorners(f: Fixture): { corners: FxEvent[]; missing: boolean } {
   const live = isLive(f);
   const espn = useAsync(() => espnMomentum(f), [f.fixture.id]);
   useEffect(() => {
@@ -595,7 +595,10 @@ function useCorners(f: Fixture): FxEvent[] {
     const t = setInterval(espn.refresh, 65_000);
     return () => clearInterval(t);
   }, [live, espn.refresh]);
-  return (espn.data?.response[0]?.plays ?? [])
+  const plays = espn.data?.response[0]?.plays ?? [];
+  // Sem lances minuto a minuto (ligas que a ESPN só cobre com golos, cartões e substituições): os cantos não têm minuto.
+  const missing = !espn.loading && plays.length === 0;
+  const corners = plays
     .filter((p) => p.k === 'corner-awarded')
     .map((p) => ({
       time: { elapsed: p.m, extra: p.x || null },
@@ -605,10 +608,11 @@ function useCorners(f: Fixture): FxEvent[] {
       type: 'Corner',
       detail: '',
     }));
+  return { corners, missing };
 }
 
 function Events({ f, half }: { f: Fixture; half: Half }) {
-  const corners = useCorners(f);
+  const { corners, missing } = useCorners(f);
   const all = newestFirst([...(f.events ?? []), ...corners]);
   const list = half === 'all' ? all : all.filter((e) => periodOf(e) === Number(half));
   if (!list.length)
@@ -617,6 +621,7 @@ function Events({ f, half }: { f: Fixture; half: Half }) {
   const pastHalf = f.fixture.status.short !== '1H';
   const ht = f.score.halftime;
   return (
+    <>
     <ol className="relative space-y-1 before:absolute before:inset-y-2 before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-line">
       {list.map((e, i) => {
         const home = e.team.id === f.teams.home.id;
@@ -649,6 +654,13 @@ function Events({ f, half }: { f: Fixture; half: Half }) {
         );
       })}
     </ol>
+    {missing && (
+      <p className="mt-3 flex items-start gap-2 rounded-lg border border-line bg-white/[0.02] px-3 py-2 text-xs text-dim">
+        <CornerGlyph size={14} />
+        Nesta competição não há lances minuto a minuto, por isso os cantos não aparecem na cronologia. O total está em Estatísticas.
+      </p>
+    )}
+    </>
   );
 }
 

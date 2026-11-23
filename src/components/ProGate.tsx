@@ -2,12 +2,14 @@ import type { ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useData } from '../context/DataContext';
 import { canPurchase } from '../lib/native';
-import { isPro } from '../lib/types';
+import { planRank } from '../lib/types';
 import { Icon } from './Icon';
 
-export function ProGate({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+/** `min`: plano mínimo (1 PRO, 2 MASTER, 3 ELITE). */
+export function ProGate({ title, hint, min = 1, children }: { title: string; hint: string; min?: 1 | 2 | 3; children: ReactNode }) {
   const { profile } = useData();
-  if (isPro(profile)) return <>{children}</>;
+  if (planRank(profile) >= min) return <>{children}</>;
+  const need = min === 3 ? 'ELITE' : min === 2 ? 'MASTER' : 'PRO';
   return (
     <div className="mx-auto max-w-xl py-12">
       <div className="card relative overflow-hidden px-6 py-12 text-center">
@@ -15,7 +17,7 @@ export function ProGate({ title, hint, children }: { title: string; hint: string
         <span className="relative mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-amber/30 to-amber/5 text-amber ring-1 ring-inset ring-amber/30">
           <Icon name="lock" className="h-6 w-6" />
         </span>
-        <span className="relative mt-5 inline-flex rounded-full bg-amber-soft px-3 py-1 text-[11px] font-bold tracking-wider text-amber">FERRAMENTA PRO</span>
+        <span className="relative mt-5 inline-flex rounded-full bg-amber-soft px-3 py-1 text-[11px] font-bold tracking-wider text-amber">{min > 1 ? `PLANO ${need} OU SUPERIOR` : 'FERRAMENTA PRO'}</span>
         <h1 className="relative mt-3 text-2xl font-extrabold tracking-tight">{title}</h1>
         <p className="relative mx-auto mt-2 max-w-sm text-sub">{hint}</p>
         {canPurchase ? (
@@ -23,7 +25,7 @@ export function ProGate({ title, hint, children }: { title: string; hint: string
             <Icon name="crown" className="h-4 w-4" /> Ver planos PRO
           </Link>
         ) : (
-          <p className="relative mt-8 text-sm text-dim">Disponível para contas PRO.</p>
+          <p className="relative mt-8 text-sm text-dim">Disponível para contas {need}.</p>
         )}
       </div>
     </div>

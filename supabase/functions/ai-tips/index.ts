@@ -24,6 +24,8 @@ const MODEL = Deno.env.get('AI_MODEL');
 const USER_DAILY = Number(Deno.env.get('AI_USER_DAILY') ?? 20);
 /** Admins (profiles.is_admin) têm um teto próprio. */
 const ADMIN_DAILY = Number(Deno.env.get('AI_ADMIN_DAILY') ?? 10);
+/** Análises por dia de cada plano pago (PRO ativo sem plano = acesso dado à mão → ELITE). Nunca abaixo do gratuito. */
+const PLAN_DAILY: Record<string, number> = { pro: 1, master: 3, elite: 5 };
 const TOTAL_DAILY = Number(Deno.env.get('AI_DAILY_LIMIT') ?? 300);
 /** O mesmo retrato pedido de novo dentro deste tempo vem da cache (o jogo muda a cada minuto, o retrato também). */
 const CACHE_S = 6 * 3600;
@@ -585,8 +587,9 @@ Deno.serve(async (req) => {
   const mode: Mode = body.mode === 'pre' ? 'pre' : 'live';
   const minute = body.minute;
   const uid = user.user.id;
-  const { data: prof } = await admin.from('profiles').select('is_admin').eq('id', uid).maybeSingle();
-  const dailyLimit = prof?.is_admin ? Math.max(ADMIN_DAILY, USER_DAILY) : USER_DAILY;
+  const { data: prof } = await admin.from('profiles').select('is_admin, pro_until, pro_plan').eq('id', uid).maybeSingle();
+  const paid = prof?.pro_until && Date.parse(prof.pro_until) > Date.now() ? PLAN_DAILY[prof.pro_plan ?? 'elite'] ?? 0 : 0;
+  const dailyLimit = prof?.is_admin ? Math.max(ADMIN_DAILY, USER_DAILY, paid) : Math.max(USER_DAILY, paid);
   const usedKey = `ai-usage:${day()}:${uid}`;
   const totalKey = `ai-usage:${day()}`;
   /** A última análise feita a este jogo (por qualquer utilizador): é a que aparece a quem abre o jogo depois. */

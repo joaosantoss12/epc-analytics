@@ -226,7 +226,7 @@ function FullLayout() {
       {/* Barra lateral (desktop) */}
       <aside className="sticky top-0 hidden h-screen flex-col overflow-hidden whitespace-nowrap border-r border-line bg-panel px-3 py-5 lg:flex">
         <div className={`flex items-center ${narrow ? "flex-col gap-3" : "justify-between pl-2"}`}>
-          <Logo compact={narrow} />
+          <Logo compact={narrow} beta />
           <button
             type="button"
             onClick={toggleNarrow}
@@ -358,7 +358,7 @@ function FullLayout() {
 
       {/* Topo (mobile) */}
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-ink/90 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] backdrop-blur lg:hidden">
-        <Logo />
+        <Logo beta />
         <div className="flex items-center gap-1">
           <InstallButton variant="header" />
           <NavLink

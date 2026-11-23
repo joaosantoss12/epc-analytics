@@ -47,9 +47,9 @@ const page = (el: ReactNode) => (
     {el}
   </Suspense>
 );
-const pro = (title: string, hint: string, el: ReactNode) =>
+const pro = (title: string, hint: string, el: ReactNode, min: 1 | 2 | 3 = 1) =>
   page(
-    <ProGate title={title} hint={hint}>
+    <ProGate title={title} hint={hint} min={min}>
       {el}
     </ProGate>,
   );
@@ -133,8 +133,9 @@ function Shell() {
             path="bots"
             element={pro(
               "Alertas",
-              "Bots que vigiam os jogos ao vivo e avisam no Telegram.",
+              "Bots que vigiam os jogos ao vivo e avisam no Telegram. Incluídos nos planos MASTER e ELITE.",
               <Alerts />,
+              2,
             )}
           />
           <Route path="tips" element={page(<AdminGate><TipStats /></AdminGate>)} />

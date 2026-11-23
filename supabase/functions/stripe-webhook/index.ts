@@ -1,24 +1,7 @@
-// Mantém profiles.pro_until em sincronia com a subscrição Stripe.
+// Mantém o PRO do perfil (pro_until, pro_plan, pro_cancel_at) em sincronia com as subscrições mensais do Stripe.
+// A conta Stripe é partilhada com outros sites: eventos que não são do Stakely respondem 200 e não mexem em nada.
 import { admin, json } from '../_shared/apifootball.ts';
-import { stripe, verifySignature } from '../_shared/stripe.ts';
-
-interface Sub {
-  id: string;
-  customer: string;
-  status: string;
-  metadata?: { user_id?: string };
-  current_period_end?: number;
-  items?: { data: { current_period_end?: number }[] };
-}
-
-const periodEnd = (s: Sub) => s.current_period_end ?? s.items?.data?.[0]?.current_period_end ?? 0;
-
-async function apply(sub: Sub) {
-  const active = ['active', 'trialing', 'past_due'].includes(sub.status);
-  const until = active ? new Date(periodEnd(sub) * 1000).toISOString() : new Date().toISOString();
-  const q = admin.from('profiles').update({ pro_until: until });
-  await (sub.metadata?.user_id ? q.eq('id', sub.metadata.user_id) : q.eq('stripe_customer_id', sub.customer));
-}
+import { isStakely, syncCustomer, verifySignature, type Sub } from '../_shared/stripe.ts';
 
 Deno.serve(async (req) => {
   const raw = await req.text();
@@ -26,22 +9,29 @@ Deno.serve(async (req) => {
   if (!ok) return json({ error: 'assinatura inválida' }, 400);
 
   const event = JSON.parse(raw) as { type: string; data: { object: Record<string, unknown> } };
-  const obj = event.data.object;
+  const obj = event.data.object as Record<string, unknown> & { customer?: string | null; metadata?: Record<string, string> };
+  const customer = typeof obj.customer === 'string' ? obj.customer : null;
 
-  switch (event.type) {
-    case 'checkout.session.completed':
-      if (obj.subscription) await apply(await stripe<Sub>('GET', `subscriptions/${obj.subscription}`));
-      break;
-    case 'customer.subscription.created':
-    case 'customer.subscription.updated':
-    case 'customer.subscription.deleted':
-      await apply(obj as unknown as Sub);
-      break;
-    case 'invoice.paid': {
-      const sub = (obj.subscription ?? (obj as { parent?: { subscription_details?: { subscription?: string } } }).parent?.subscription_details?.subscription) as string | undefined;
-      if (sub) await apply(await stripe<Sub>('GET', `subscriptions/${sub}`));
-      break;
+  try {
+    switch (event.type) {
+      case 'checkout.session.completed':
+        if (obj.metadata?.app === 'stakely' && customer) await syncCustomer(admin, customer, obj.metadata.user_id);
+        break;
+      case 'customer.subscription.created':
+      case 'customer.subscription.updated':
+      case 'customer.subscription.deleted':
+        if (customer && isStakely(obj as unknown as Sub)) await syncCustomer(admin, customer, (obj as unknown as Sub).metadata?.user_id);
+        break;
+      case 'invoice.paid':
+      case 'invoice.payment_failed':
+        // Faturas de outros sites: syncCustomer não encontra subscrições do Stakely e não faz nada.
+        if (customer && (obj.subscription || (obj as { parent?: { subscription_details?: unknown } }).parent?.subscription_details)) await syncCustomer(admin, customer);
+        break;
     }
+  } catch (e) {
+    // 500 → o Stripe volta a tentar mais tarde.
+    console.error(event.type, (e as Error).message);
+    return json({ error: 'falhou' }, 500);
   }
   return json({ received: true });
 });

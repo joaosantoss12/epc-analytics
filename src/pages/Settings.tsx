@@ -10,7 +10,9 @@ import { openBilling } from '../lib/billing';
 import { canPurchase, isNative } from '../lib/native';
 import { BOOKMAKERS, DEFAULT_BOOKMAKER } from '../lib/odds';
 import { supabase } from '../lib/supabase';
-import { DEFAULT_MARKETS, isPro, type ListKind } from '../lib/types';
+import { DEFAULT_MARKETS, isPro, PLAN_NAME, planOf, type ListKind } from '../lib/types';
+
+const fmtLong = (d: string) => new Date(d).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' });
 
 const BOT = import.meta.env.VITE_TELEGRAM_BOT as string | undefined;
 
@@ -132,20 +134,38 @@ export default function Settings() {
         {isPro(profile) ? (
           <>
             <p className="text-sm text-sub">
-              PRO ativo até <b className="text-fg">{new Date(profile.pro_until!).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' })}</b>.
+              Plano <b className="text-fg">{PLAN_NAME[planOf(profile)!]}</b>
+              {!profile.pro_plan ? (
+                <> ativo até <b className="text-fg">{fmtLong(profile.pro_until!)}</b>.</>
+              ) : profile.pro_cancel_at ? (
+                <>
+                  : subscrição cancelada, sem mais cobranças. Acesso até <b className="text-fg">{fmtLong(profile.pro_cancel_at)}</b>.
+                </>
+              ) : (
+                <>
+                  : mensalidade com renovação automática. A próxima cobrança é a <b className="text-fg">{fmtLong(profile.pro_until!)}</b> e repete-se todos os meses no
+                  método de pagamento guardado, até cancelares.
+                </>
+              )}
             </p>
             {canPurchase && profile.stripe_customer_id && (
-              <button className="btn-ghost" onClick={async () => setBillingErr(await openBilling({ action: 'portal' }))}>
-                Gerir pagamento e faturas
-              </button>
+              <div>
+                <button className="btn-ghost min-h-[44px]" onClick={async () => setBillingErr(await openBilling({ action: 'portal' }))}>
+                  {profile.pro_cancel_at ? 'Retomar ou gerir subscrição' : 'Gerir subscrição'}
+                </button>
+                <p className="mt-1.5 text-xs text-dim">Cancelar, mudar de plano, trocar o cartão ou ver faturas.</p>
+              </div>
             )}
           </>
         ) : (
           <>
-            <p className="text-sm text-sub">Plano gratuito. O PRO desbloqueia Previsões, Value Bets, Planeamento, Alertas e Diagnóstico.</p>
+            <p className="text-sm text-sub">
+              Plano gratuito. Os planos PRO, MASTER e ELITE desbloqueiam Previsões, Value Bets, Planeamento, Alertas e Diagnóstico
+              {canPurchase && ', com mensalidade cobrada automaticamente todos os meses (cancela quando quiseres)'}.
+            </p>
             {canPurchase && (
               <Link to="/pro" className="btn-primary">
-                Ver planos PRO
+                Ver planos
               </Link>
             )}
           </>

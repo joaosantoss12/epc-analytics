@@ -5,7 +5,7 @@
 // xG dos remates recentes) pesa no início da janela e esbate-se, e o marcador, as expulsões e o xG do jogo ajustam o resto.
 // "Forçar mercado": escolhe-se um mercado (próximo marcador, cantos…) e mostra a melhor aposta nele, mesmo fora do filtro.
 import { useEffect, useState } from 'react';
-import { football, isLive, type Fixture } from '../lib/football';
+import { football, isLive, stoppageOf, type Fixture } from '../lib/football';
 import { odd as fmtOdd, plainPct } from '../lib/format';
 import { fairOdd, type LeagueModel, type predict } from '../lib/poisson';
 import type { Metric } from '../lib/builder';
@@ -110,10 +110,15 @@ const forceRank = (xs: ForceOpt[], ok: (q: number, odd?: number | null) => boole
 };
 
 /** Minuto efetivo. Fora do tempo regulamentar não há tips ao vivo. */
-function clock(f: Fixture) {
+function clock(f: Fixture): { minute: number; firstHalf: boolean; stoppage: number | null } | null {
   const s = f.fixture.status.short;
-  if (s === 'HT') return { minute: 45, firstHalf: false };
-  if (s === '1H' || s === '2H') return { minute: Math.min(f.fixture.status.elapsed ?? 0, 90), firstHalf: s === '1H' };
+  if (s === 'HT') return { minute: 45, firstHalf: false, stoppage: null };
+  if (s === '1H' || s === '2H') {
+    const minute = Math.min(f.fixture.status.elapsed ?? 0, s === '1H' ? 45 : 90);
+    // Nos descontos (45'+x ou 90'+x) o motor conta o que ainda falta deles.
+    const stoppage = minute === (s === '1H' ? 45 : 90) ? stoppageOf(f) : null;
+    return { minute, firstHalf: s === '1H', stoppage };
+  }
   return null;
 }
 
@@ -223,7 +228,7 @@ function liveForm(f: Fixture, pred: Pred, minute: number, plays: EspnData['plays
   };
 }
 
-const goalShareSoFar = (minute: number, blocks?: readonly number[]) => Math.max(0.02, 1 - remainingShare(minute, blocks));
+const goalShareSoFar = (minute: number, blocks?: readonly number[], stoppage?: number | null) => Math.max(0.02, 1 - remainingShare(minute, blocks, stoppage));
 
 /** Ritmo de golo ao vivo: golos esperados de cada lado entre o minuto atual e `to` (90 = até ao fim, com descontos). */
 interface Rates {
@@ -244,13 +249,14 @@ function liveRates(
   fm: FmMatch | undefined,
   live: boolean,
   timing?: Timing | null,
+  stoppage?: number | null,
 ): Rates {
   const rf = live ? redFactors(f) : { home: 1, away: 1 };
   const form = live ? liveForm(f, pred, minute, plays, fm, timing) : { base: { home: 1, away: 1 }, mom: { home: 1, away: 1 }, why: [] };
   const window = (to: number) => {
     const len = Math.max(1, to - minute);
     // Parte dos golos de cada lado nesta janela, pelos blocos de 15' desse lado (sem eles, os de sempre).
-    const share = (s: Side) => (to >= 90 ? remainingShare(minute, timing?.[s]) : shareBetween(minute, to, timing?.[s]));
+    const share = (s: Side) => (to >= 90 ? remainingShare(minute, timing?.[s], stoppage) : shareBetween(minute, to, timing?.[s], stoppage));
     const one = (s: Side) => pred.xg[s] * rf[s] * form.base[s] * share(s) * decayedMomentum(form.mom[s], len);
     return { home: one('home'), away: one('away') };
   };
@@ -325,7 +331,7 @@ export function ExtraTips({
   const live = isLive(f);
   const c = live ? clock(f) : null;
   // Ao vivo o que conta é a parte dos golos que ainda está por marcar; antes do jogo, o jogo todo.
-  const left = c ? remainingShare(c.minute) : 1;
+  const left = c ? remainingShare(c.minute, undefined, c.stoppage) : 1;
   const rf = live ? redFactors(f) : { home: 1, away: 1 };
   const scorers = useAsync(() => leagueTopScorers(f.league.id), [f.league.id]);
   const yellows = useAsync(() => leagueCardTakers(f.league.id), [f.league.id]);
@@ -421,7 +427,7 @@ export function ExtraTips({
   // Ritmo de golo: ao vivo a partir do minuto atual e ajustado ao jogo; antes do jogo, o modelo puro desde o apito.
   const fmData = fm.data?.response[0] ?? undefined;
   const rates = c
-    ? liveRates(f, pred, c.minute, c.firstHalf, espn.data?.response[0]?.plays, fmData, true, timing)
+    ? liveRates(f, pred, c.minute, c.firstHalf, espn.data?.response[0]?.plays, fmData, true, timing, c.stoppage)
     : ['NS', 'TBD'].includes(f.fixture.status.short)
       ? liveRates(f, pred, 0, true, undefined, undefined, false, timing)
       : null;

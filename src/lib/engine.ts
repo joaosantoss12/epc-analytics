@@ -146,26 +146,43 @@ export function blendAll(model: Record<string, number>, book: Record<string, num
  */
 export const BLOCKS: readonly number[] = [0.13, 0.15, 0.18, 0.16, 0.17, 0.21];
 
-/** Fração dos golos marcados até ao minuto `t` (0–90; os descontos contam no bloco final de cada parte). */
-export function goalShare(t: number, blocks: readonly number[] = BLOCKS) {
+/**
+ * Descontos médios de cada parte nas ligas europeias (minutos). Os golos do bloco final de cada parte (que inclui os
+ * descontos) espalham-se pelos 15' mais estes minutos: aos 85' ainda falta metade do último bloco, não um terço, e aos
+ * 90'+1 ainda há jogo. Sem isto o motor via poucos golos no fim e caía em unders.
+ */
+export const STOPPAGE: readonly [number, number] = [2.5, 6.5];
+
+/**
+ * Fração dos golos marcados até ao minuto `t` (0–90). `stoppage`: minutos de descontos já jogados quando `t` é 45 ou 90
+ * e o jogo está nos descontos dessa parte (45'+2 → t 45, stoppage 2); sem ele, 45 e 90 são o fim da parte.
+ */
+export function goalShare(t: number, blocks: readonly number[] = BLOCKS, stoppage?: number | null) {
   const m = clamp(t, 0, 90);
   let s = 0;
   for (let i = 0; i < blocks.length; i++) {
     const a = i * 15;
-    if (m >= a + 15) s += blocks[i];
-    else {
-      s += (blocks[i] * (m - a)) / 15;
-      break;
+    const extra = i === 2 ? STOPPAGE[0] : i === blocks.length - 1 ? STOPPAGE[1] : 0;
+    const inStoppage = stoppage != null && extra > 0 && m === a + 15;
+    if (m >= a + 15 && !inStoppage) {
+      s += blocks[i];
+      continue;
     }
+    const played = m - a + (inStoppage ? Math.max(0, stoppage) : 0);
+    // Descontos mais longos do que a média: o fim fica sempre um pouco à frente (≥ 2').
+    const len = 15 + Math.max(extra, played - 15 + 2);
+    s += (blocks[i] * played) / len;
+    break;
   }
   return s;
 }
 
-/** Fração dos golos ainda por marcar a partir do minuto `t` (mínimo 2,5%: descontos). */
-export const remainingShare = (t: number, blocks?: readonly number[]) => Math.max(1 - goalShare(t, blocks), 0.025);
+/** Fração dos golos ainda por marcar a partir do minuto `t` (mínimo 2,5%). */
+export const remainingShare = (t: number, blocks?: readonly number[], stoppage?: number | null) => Math.max(1 - goalShare(t, blocks, stoppage), 0.025);
 
-/** Fração dos golos entre os minutos `a` e `b`. */
-export const shareBetween = (a: number, b: number, blocks?: readonly number[]) => Math.max(0, goalShare(b, blocks) - goalShare(a, blocks));
+/** Fração dos golos entre os minutos `a` (com os descontos já jogados, se for o caso) e `b`. */
+export const shareBetween = (a: number, b: number, blocks?: readonly number[], stoppage?: number | null) =>
+  Math.max(0, goalShare(b, blocks) - goalShare(a, blocks, stoppage));
 
 /**
  * Linha asiática (inteira, .5 ou de quarto, ex. 2.25 = metade em 2 e metade em 2.5): odd justa, a que dá lucro

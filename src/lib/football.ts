@@ -254,12 +254,19 @@ export const fixturesOn = (date: string) => football<Fixture>('fixtures', { date
 
 export const kickoff = (f: Fixture) => new Date(f.fixture.date).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
 
-/** Minuto ao vivo com a compensação: 45'+2, 90'+5. Sem `extra` na API, usa o último evento nos descontos. */
+/** Minutos de compensação já jogados (45'+2 → 2). Sem `extra` na API, usa o último evento nos descontos. */
+export function stoppageOf(f: Fixture) {
+  const s = f.fixture.status;
+  if (s.elapsed == null) return 0;
+  const fromEvents = Math.max(0, ...(f.events ?? []).filter((e) => e.time.elapsed === s.elapsed).map((e) => e.time.extra ?? 0));
+  return s.extra ?? ([45, 90, 105, 120].includes(s.elapsed) ? fromEvents : 0);
+}
+
+/** Minuto ao vivo com a compensação: 45'+2, 90'+5. */
 export function liveMinute(f: Fixture) {
   const s = f.fixture.status;
   if (s.elapsed == null) return '';
-  const fromEvents = Math.max(0, ...(f.events ?? []).filter((e) => e.time.elapsed === s.elapsed).map((e) => e.time.extra ?? 0));
-  const extra = s.extra ?? ([45, 90, 105, 120].includes(s.elapsed) ? fromEvents : 0);
+  const extra = stoppageOf(f);
   return `${s.elapsed}'${extra ? `+${extra}` : ''}`;
 }
 

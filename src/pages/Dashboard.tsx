@@ -1,12 +1,9 @@
 import { Link } from 'react-router-dom';
+import { Figure, shot, Steps, type Shot } from '../components/Guide';
 import { Icon, type IconName } from '../components/Icon';
 import { useData } from '../context/DataContext';
 import { canPurchase } from '../lib/native';
 import { isPro } from '../lib/types';
-
-/** Capturas do guia (dados fictícios), em public/guide. */
-type Shot = { src: string; alt: string; h?: number };
-const shot = (name: string, alt: string, h = 800): Shot => ({ src: `/guide/${name}.webp`, alt, h });
 
 interface PageGuide {
   id: string;
@@ -264,32 +261,8 @@ function goTo(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function Figure({ s }: { s: Shot }) {
-  return (
-    <figure className="overflow-hidden rounded-xl border border-line bg-ink">
-      <a href={s.src} target="_blank" rel="noreferrer" title="Abrir imagem em tamanho real">
-        <img src={s.src} alt={s.alt} width={1040} height={s.h} loading="lazy" decoding="async" className="block h-auto w-full" />
-      </a>
-      <figcaption className="border-t border-line px-3 py-2 text-xs text-dim">{s.alt}</figcaption>
-    </figure>
-  );
-}
-
 function ProBadge() {
   return <span className="rounded-md bg-amber-soft px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-amber">PRO</span>;
-}
-
-function Steps({ steps }: { steps: string[] }) {
-  return (
-    <ol className="space-y-2">
-      {steps.map((t, i) => (
-        <li key={i} className="flex gap-3 text-sm leading-relaxed text-sub">
-          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-amber-soft text-xs font-bold text-amber">{i + 1}</span>
-          <span>{t}</span>
-        </li>
-      ))}
-    </ol>
-  );
 }
 
 export default function Dashboard() {

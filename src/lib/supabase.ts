@@ -20,6 +20,8 @@ const nativeStorage: SupportedStorage = {
 };
 
 export const supabase = createClient(url ?? '', anonKey ?? '', {
+  // O fetch global lido a cada pedido: o registo de tráfego (lib/track) conta os pedidos de cada página.
+  global: { fetch: (input, init) => fetch(input, init) },
   auth: isNative
     ? // Login com Google e links de email voltam por app.stakely://auth-callback?code=… (ver lib/nativeAuth).
       { persistSession: true, autoRefreshToken: true, flowType: 'pkce', detectSessionInUrl: false, storage: nativeStorage }
@@ -30,4 +32,4 @@ export const hasSupabase = Boolean(url && anonKey);
 
 /** Para chamar uma função à mão (com `fetch`), quando a resposta vem aos bocados e o `functions.invoke` não serve. */
 export const functionsUrl = `${url ?? ''}/functions/v1`;
-export { anonKey };
+export { anonKey, url as supabaseUrl };

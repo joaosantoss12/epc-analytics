@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { marketName } from '../lib/bots';
 import { supabase } from '../lib/supabase';
-import { isPro } from '../lib/types';
+import { planRank } from '../lib/types';
 import { Icon } from './Icon';
 
 interface Toast {
@@ -20,7 +20,7 @@ export function BotToasts() {
   const { profile } = useData();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const uid = session?.user.id;
-  const pro = isPro(profile);
+  const pro = planRank(profile) >= 2;
 
   useEffect(() => {
     if (!uid || !pro) return;
