@@ -82,17 +82,21 @@ export function TipSettings({ priced, total }: { priced: number; total: number }
 
           <Toggle
             icon="gem"
-            label="Contar o valor"
+            label="Value bets (contar o valor)"
             on={p.value}
             onChange={(value) => setTipPrefs({ value })}
             hint={
               <>
-                Compara a odd da casa com a odd justa do modelo. Só é justo nos mercados que a casa cota:{' '}
+                Põe primeiro os mercados em que a odd da casa paga acima da odd justa do modelo. Só funciona nos mercados que a casa cota:{' '}
                 <b className="nums text-fg">
                   {priced} de {total}
                 </b>{' '}
                 neste jogo.
-                {total > 0 && coverage < 0.5 && <span className="text-amber"> Com poucas odds, a escolha fica sobretudo pela probabilidade.</span>}
+                {total === 0 || priced === 0 ? (
+                  <span className="text-amber"> Sem odds da casa neste jogo: ligar ou desligar não muda as tips.</span>
+                ) : (
+                  coverage < 0.5 && <span className="text-amber"> Com poucas odds, a escolha fica sobretudo pela probabilidade.</span>
+                )}
                 {!p.value && ' Desligado: escolhe só pela probabilidade comprovada.'}
               </>
             }

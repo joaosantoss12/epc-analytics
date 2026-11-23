@@ -40,9 +40,10 @@ export const withEv = (x: PickCand): PickCand => ({ ...x, ev: x.odd ? x.q * x.od
 
 /**
  * As `n` melhores apostas entre os candidatos que passam a odd, a probabilidade e a confiança mínimas. Ordena pela
- * probabilidade corrigida pela taxa de acerto comprovada na liga (provenQ) e, com o valor ligado, também pela odd da casa
- * face à justa (betScore), com os mercados que a casa cota primeiro (só entre eles a odd conta por igual). Uma por
- * mercado: duas linhas do mesmo (mais de 1.5 e mais de 2.5) dizem quase o mesmo. Sem confiança (jogadores), não filtra.
+ * probabilidade corrigida pela taxa de acerto comprovada na liga (provenQ). Com o valor ligado (value bets): primeiro os
+ * mercados com odd da casa pelo menos MIN_EDGE acima da justa, depois os outros que a casa cota e por fim os sem odd,
+ * cada grupo por probabilidade × valor (betScore). Uma por mercado: duas linhas do mesmo (mais de 1.5 e mais de 2.5)
+ * dizem quase o mesmo. Sem confiança (jogadores), não filtra.
  */
 export function picksFrom(cands: PickCand[], lim: { minOdd: number; minProb: number; minConf?: number }, maxQ: number, value: boolean, bt: Backtest | null | undefined, n: number) {
   const pool = cands.filter(
@@ -55,13 +56,16 @@ export function picksFrom(cands: PickCand[], lim: { minOdd: number; minProb: num
   );
   const pq = (x: PickCand) => provenQ(bt, x.key, x.q);
   const score = (x: PickCand) => (value ? betScore(pq(x), x.odd) : pq(x));
-  const rank = (xs: PickCand[]) => xs.sort((a, b) => score(b) - score(a));
-  const ranked = value ? [...rank(pool.filter((x) => x.odd)), ...rank(pool.filter((x) => !x.odd))] : rank(pool);
+  const tier = (x: PickCand) => (!value ? 0 : x.ev == null ? 2 : x.ev >= MIN_EDGE ? 0 : 1);
+  const ranked = pool.sort((a, b) => tier(a) - tier(b) || score(b) - score(a));
   const seen = new Set<string>();
   return ranked.filter((x) => !seen.has(x.group ?? x.key) && !!seen.add(x.group ?? x.key)).slice(0, n);
 }
 
 /** Só a melhor (Previsão #1, hardcore). */
+/** Com o valor ligado: a odd da casa paga pelo menos MIN_EDGE acima da justa. */
+export const isValue = (x: PickCand) => x.ev != null && x.ev >= MIN_EDGE;
+
 export const pickFrom = (cands: PickCand[], lim: { minOdd: number; minProb: number; minConf?: number }, maxQ: number, value: boolean, bt?: Backtest | null) =>
   picksFrom(cands, lim, maxQ, value, bt, 1)[0] as PickCand | undefined;
 
@@ -178,7 +182,7 @@ export function PickBox({
 }
 
 /** Alternativa do Top 5 (#2 a #5): o essencial da caixa principal numa linha, com o botão da múltipla. */
-export function PickRow({ rank, pick, book, onAdd }: { rank: number; pick: PickCand; book: string; onAdd: (p: PickCand, odd: number, single?: boolean) => void }) {
+export function PickRow({ rank, pick, book, value, onAdd }: { rank: number; pick: PickCand; book: string; value?: boolean; onAdd: (p: PickCand, odd: number, single?: boolean) => void }) {
   const [added, setAdded] = useState(false);
   const odd = pick.odd ?? +fairOdd(pick.q).toFixed(2);
   return (
@@ -186,7 +190,15 @@ export function PickRow({ rank, pick, book, onAdd }: { rank: number; pick: PickC
       <span className="nums w-6 shrink-0 text-center text-[11px] font-bold text-dim">#{rank}</span>
       <MarketIcon k={pick.key} logo={pick.logo} />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-semibold text-fg">{pick.full}</p>
+        <p className="flex items-center gap-1.5 text-[13px] font-semibold text-fg">
+          <span className="truncate">{pick.full}</span>
+          {value && isValue(pick) && (
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-win-soft px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-win">
+              <Icon name="gem" className="h-3 w-3" />
+              Valor
+            </span>
+          )}
+        </p>
         <p className="nums flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] text-sub">
           <span>
             Prob. <b className="text-fg">{plainPct(pick.q * 100)}</b>
