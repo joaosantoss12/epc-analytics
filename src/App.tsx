@@ -22,6 +22,7 @@ const Multiples = lazy(() => import("./pages/Multiples"));
 const Predictions = lazy(() => import("./pages/Predictions"));
 const ValueBets = lazy(() => import("./pages/ValueBets"));
 const LivePlan = lazy(() => import("./pages/LivePlan"));
+const LiveEntry = lazy(() => import("./pages/LiveEntry"));
 const Builder = lazy(() => import("./pages/Builder"));
 const Alerts = lazy(() => import("./pages/Alerts"));
 const Diagnosis = lazy(() => import("./pages/Diagnosis"));
@@ -118,6 +119,14 @@ function Shell() {
               "Planeamento",
               "Filtra os jogos pelo perfil de golos das equipas.",
               <LivePlan />,
+            )}
+          />
+          <Route
+            path="planeamento-live"
+            element={pro(
+              "Planeamento Live",
+              "Os jogos com melhor perfil para entrar ao vivo em golos, amarelos e cantos.",
+              <LiveEntry />,
             )}
           />
           <Route

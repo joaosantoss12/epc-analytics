@@ -205,6 +205,8 @@ const CONTINENTAL_LEAGUES: Record<number, number[]> = {
   13: [71, 128],
   11: [71, 128],
 };
+/** Ligas domésticas que uma taça ou competição continental junta ao modelo (vazio numa liga normal). */
+export const relatedLeagues = (leagueId: number): number[] => CUP_LEAGUES[leagueId] ?? CONTINENTAL_LEAGUES[leagueId] ?? [];
 const lightModelData = (leagueId: number): Promise<ModelData> =>
   Promise.all([seasonFixtures(leagueId), previousSeasonFixtures(leagueId)]).then(([current, previous]) => ({
     ...current,

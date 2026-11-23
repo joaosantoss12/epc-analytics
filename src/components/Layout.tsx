@@ -57,6 +57,13 @@ export const TOOLS_NAV: NavItem[] = [
     hint: "Jogos que batem nos teus filtros",
   },
   {
+    to: "/planeamento-live",
+    label: "Planeamento Live",
+    icon: "zap",
+    pro: true,
+    hint: "Melhores jogos para entrar ao vivo",
+  },
+  {
     to: "/construtor",
     label: "Construtor de Múltiplas",
     icon: "zap",

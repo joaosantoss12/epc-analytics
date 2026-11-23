@@ -16,11 +16,13 @@ const BACKFILL_CHUNKS = 6;
 type Appearance = [number, 0 | 1, number, 0 | 1, number, 0 | 1];
 /** Golo: [minuto (os descontos ficam no último minuto da parte: 45 ou 90; prolongamento 91–120), lado que marcou (0 casa, 1 fora)]. */
 type Goal = [number, 0 | 1];
+/** Cartão: [minuto (descontos no 45 ou 90), lado (0 casa, 1 fora), tipo (0 amarelo, 1 segundo amarelo, 2 vermelho direto)]. */
+type Booking = [number, 0 | 1, 0 | 1 | 2];
 /**
  * Por jogo: árbitro, equipas, [amarelos casa, vermelhos casa, amarelos fora, vermelhos fora] [cantos casa, cantos fora], [remates à baliza casa, fora],
  * os jogadores e os golos com minuto (null = sem dados; `k`/`s`/`p`/`g` ausente = guardado antes de haver esse dado, volta a ser pedido uma vez).
  */
-type Game = { r: string; h: number; a: number; c: [number, number, number, number] | null; k?: [number, number] | null; s?: [number, number] | null; p?: Appearance[] | null; g?: Goal[] | null };
+type Game = { r: string; h: number; a: number; c: [number, number, number, number] | null; k?: [number, number] | null; s?: [number, number] | null; p?: Appearance[] | null; g?: Goal[] | null; y?: Booking[] | null };
 /** `names`: nome de cada jogador (por id), guardado uma vez e não em cada jogo. `og`: de que lado a API põe os autogolos (ver `goals`). */
 type Store = { games: Record<string, Game>; names?: Record<string, string>; og?: 'team' | 'flip' };
 
@@ -107,6 +109,20 @@ function goals(f: ApiFixture, store: Store): Game['g'] {
   return asIs ?? flipped;
 }
 
+/** Minuto de cada cartão (Planeamento Live: cartões por parte e nos últimos minutos). Sem eventos, ou um cartão sem minuto, dá null. */
+function bookings(f: ApiFixture): Game['y'] {
+  if (!f.events?.length) return null;
+  const out: Booking[] = [];
+  for (const e of f.events) {
+    if (e.type !== 'Card') continue;
+    const side = e.team.id === f.teams.home.id ? 0 : e.team.id === f.teams.away.id ? 1 : null;
+    if (side == null || !e.time?.elapsed) return null;
+    const d = e.detail.toLowerCase();
+    out.push([e.time.elapsed, side, d.includes('second') ? 1 : d.includes('red') ? 2 : 0]);
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
 /** Quem jogou (a API dá null em vez de 0 nas contagens; suplentes que não entraram ficam de fora). */
 function appearances(f: ApiFixture, names: Record<string, string>): Game['p'] {
   if (!f.players?.length) return null;
@@ -181,10 +197,10 @@ async function loadStore(league: number, season: number): Promise<{ store: Store
     return g?.k === undefined || g.s === undefined;
   };
   const batches = chunks(ids.filter(isNew), MAX_CHUNKS);
-  // Os jogadores e os minutos dos golos chegaram depois: os jogos já guardados sem eles voltam a ser pedidos uma vez,
+  // Os jogadores, os minutos dos golos e os dos cartões chegaram depois: os jogos já guardados sem eles voltam a ser pedidos uma vez,
   // dos mais recentes para trás, no máximo 6 pedidos por atualização e só enquanto o dia vai abaixo de metade do teto
   // (nunca tira quota ao resto).
-  const old = ids.filter((id) => !isNew(id) && (store.games[id].p === undefined || store.games[id].g === undefined)).sort((a, b) => b - a);
+  const old = ids.filter((id) => !isNew(id) && (store.games[id].p === undefined || store.games[id].g === undefined || store.games[id].y === undefined)).sort((a, b) => b - a);
   if (old.length) {
     const u = await usageToday();
     const spare = Math.floor(u.limit / 2) - u.calls - batches.length;
@@ -209,6 +225,7 @@ async function loadStore(league: number, season: number): Promise<{ store: Store
         s: teamStat(f, 'Shots on Goal'),
         p: appearances(f, names),
         g: goals(f, store),
+        y: bookings(f),
       };
   }
 
@@ -242,7 +259,7 @@ export async function refereeStats(league: number, season: number): Promise<Resu
 export async function matchStats(league: number, season: number): Promise<Result> {
   const s = await loadStore(league, season);
   return result(
-    Object.entries(s.store.games).map(([id, g]) => ({ id: Number(id), r: g.r, h: g.h, a: g.a, c: g.c, k: g.k ?? null, s: g.s ?? null, g: g.g ?? null })),
+    Object.entries(s.store.games).map(([id, g]) => ({ id: Number(id), r: g.r, h: g.h, a: g.a, c: g.c, k: g.k ?? null, s: g.s ?? null, g: g.g ?? null, y: g.y ?? null })),
     s,
   );
 }
