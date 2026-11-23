@@ -416,7 +416,7 @@ function PushCard() {
         <p className="text-xs text-sub">
           {state === 'unsupported'
             ? ios
-              ? 'No iPhone: Partilhar → Adicionar ao ecrã principal, abre a Stakely a partir daí e volta aqui.'
+              ? 'No iPhone: Partilhar → Adicionar ao ecrã principal, abre a EPC a partir daí e volta aqui.'
               : 'Este browser não suporta notificações push.'
             : state === 'denied'
               ? 'Bloqueaste as notificações deste site. Ativa-as nas definições do browser.'
@@ -695,7 +695,7 @@ function BotForm({ rule, liveGames, onClose, onSaved }: { rule: Draft; liveGames
               <img src="/icon-192.png" alt="" className="h-8 w-8 rounded-lg" />
               <div className="min-w-0 flex-1">
                 <p className="flex items-center justify-between text-[10px] text-dim">
-                  Stakely <span>agora</span>
+                  EPC <span>agora</span>
                 </p>
                 <p className="truncate text-sm font-bold">{r.name.trim() || 'O teu bot'}</p>
                 <p className="nums text-xs text-sub">

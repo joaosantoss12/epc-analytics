@@ -11,6 +11,12 @@ const CHUNK = 20;
 const MAX_CHUNKS = 25; // teto por atualização (500 jogos)
 /** Jogos guardados antes de haver jogadores ou minutos dos golos: voltam a ser pedidos aos poucos (teto por atualização e por liga). */
 const BACKFILL_CHUNKS = 6;
+/**
+ * Cantos da 1ª parte: só `fixtures/statistics?half=true` os dá, um pedido por jogo (só há dados desde a época 2024).
+ * Recolhem-se aos poucos, dos jogos mais recentes para trás: no máximo isto por atualização e só com o dia abaixo de metade do teto.
+ */
+const HALF_PER_UPDATE = 24;
+const HALF_FROM_SEASON = 2024;
 
 /** Jogador que entrou em campo: [id, lado (0 casa, 1 fora), minutos, levou amarelo (0/1), faltas cometidas, titular (0/1)]. */
 type Appearance = [number, 0 | 1, number, 0 | 1, number, 0 | 1];
@@ -22,7 +28,7 @@ type Booking = [number, 0 | 1, 0 | 1 | 2];
  * Por jogo: árbitro, equipas, [amarelos casa, vermelhos casa, amarelos fora, vermelhos fora] [cantos casa, cantos fora], [remates à baliza casa, fora],
  * os jogadores e os golos com minuto (null = sem dados; `k`/`s`/`p`/`g` ausente = guardado antes de haver esse dado, volta a ser pedido uma vez).
  */
-type Game = { r: string; h: number; a: number; c: [number, number, number, number] | null; k?: [number, number] | null; s?: [number, number] | null; p?: Appearance[] | null; g?: Goal[] | null; y?: Booking[] | null };
+type Game = { r: string; h: number; a: number; c: [number, number, number, number] | null; k?: [number, number] | null; s?: [number, number] | null; p?: Appearance[] | null; g?: Goal[] | null; y?: Booking[] | null; kh?: [number, number] | null };
 /** `names`: nome de cada jogador (por id), guardado uma vez e não em cada jogo. `og`: de que lado a API põe os autogolos (ver `goals`). */
 type Store = { games: Record<string, Game>; names?: Record<string, string>; og?: 'team' | 'flip' };
 
@@ -229,11 +235,48 @@ async function loadStore(league: number, season: number): Promise<{ store: Store
       };
   }
 
+  // Cantos da 1ª parte (casa, fora), aos poucos. `kh` null = a API não tem esse dado para o jogo (não volta a ser pedido).
+  if (!error && season >= HALF_FROM_SEASON) {
+    const want = ids.filter((id) => store.games[id]?.k && store.games[id].kh === undefined).sort((a, b) => b - a);
+    if (want.length) {
+      const u = await usageToday();
+      const take = want.slice(0, Math.max(0, Math.min(HALF_PER_UPDATE, Math.floor(u.limit / 2) - u.calls)));
+      for (let i = 0; i < take.length && !error; i += 4) {
+        const part = take.slice(i, i + 4);
+        const got = await Promise.all(part.map((id) => callApi('fixtures/statistics', { fixture: id, half: 'true' })));
+        got.forEach((r, j) => {
+          if (r.error) error = r.error;
+          else store.games[part[j]].kh = halfCorners(r.data?.response, store.games[part[j]]);
+        });
+      }
+    }
+  }
+
   const now = new Date().toISOString();
   // Se falhou, volta a tentar daqui a 1h (e não em cada pedido).
   const at = error ? new Date(Date.now() - (TTL - 3600) * 1000).toISOString() : now;
   await admin.from('api_cache').upsert({ key, data: { store }, fetched_at: at });
   return { store, cached: false, fetchedAt: now, error };
+}
+
+type HalfStats = { team: { id: number }; statistics_1h?: { type: string; value: number | string | null }[] }[];
+
+/** Cantos da 1ª parte [casa, fora] da resposta de `fixtures/statistics?half=true`; null se a API não tiver o dado. */
+function halfCorners(response: unknown, g: Game): [number, number] | null {
+  const rows = (response as HalfStats) ?? [];
+  const one = (team: number) => {
+    const list = rows.find((x) => x.team?.id === team)?.statistics_1h;
+    const stat = list?.find((x) => x.type === 'Corner Kicks');
+    if (!stat) return null;
+    const v = stat.value == null ? 0 : Number(stat.value);
+    return Number.isFinite(v) ? v : null;
+  };
+  const h = one(g.h);
+  const a = one(g.a);
+  if (h == null || a == null) return null;
+  // Não pode passar o total do jogo.
+  if (g.k && (h > g.k[0] || a > g.k[1])) return null;
+  return [h, a];
 }
 
 /** Até `max` grupos de 20 jogos (um pedido cada). */
@@ -259,7 +302,7 @@ export async function refereeStats(league: number, season: number): Promise<Resu
 export async function matchStats(league: number, season: number): Promise<Result> {
   const s = await loadStore(league, season);
   return result(
-    Object.entries(s.store.games).map(([id, g]) => ({ id: Number(id), r: g.r, h: g.h, a: g.a, c: g.c, k: g.k ?? null, s: g.s ?? null, g: g.g ?? null, y: g.y ?? null })),
+    Object.entries(s.store.games).map(([id, g]) => ({ id: Number(id), r: g.r, h: g.h, a: g.a, c: g.c, k: g.k ?? null, s: g.s ?? null, g: g.g ?? null, y: g.y ?? null, kh: g.kh ?? null })),
     s,
   );
 }

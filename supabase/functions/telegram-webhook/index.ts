@@ -12,11 +12,11 @@ Deno.serve(async (req) => {
 
   const [cmd, code] = String(msg.text).trim().split(/\s+/);
   if (cmd !== '/start') {
-    await sendTelegram(msg.chat.id, 'Liga a tua conta nas Definições do Stakely → Telegram.');
+    await sendTelegram(msg.chat.id, 'Liga a tua conta nas Definições da app EPC → Telegram.');
     return json({ ok: true });
   }
   if (!code || !/^[a-f0-9]{12}$/.test(code)) {
-    await sendTelegram(msg.chat.id, 'Olá! Para receberes alertas, usa o botão "Ligar Telegram" nas Definições do Stakely.');
+    await sendTelegram(msg.chat.id, 'Olá! Para receberes alertas, usa o botão "Ligar Telegram" nas Definições da app EPC.');
     return json({ ok: true });
   }
 

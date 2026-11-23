@@ -103,6 +103,20 @@ body {
 }
 .rise { animation: rise 0.28s ease-out both; }
 
+/* Rodapé deslizante (Ticker): o texto que não cabe passa como num noticiário. */
+@keyframes ticker {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.ticker[data-run] {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6px, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 6px, #000 calc(100% - 14px), transparent);
+}
+.ticker[data-run] .ticker-track { animation: ticker var(--ticker-d, 10s) linear infinite; will-change: transform; }
+.ticker[data-run]:hover .ticker-track { animation-play-state: paused; }
+
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  .ticker[data-run] .ticker-track { animation: none !important; }
+  .ticker-copy { display: none; }
 }

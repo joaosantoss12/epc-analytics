@@ -6,7 +6,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
  */
 const config: CapacitorConfig = {
   appId: 'app.stakely',
-  appName: 'Stakely',
+  appName: 'EPC',
   webDir: 'dist',
   backgroundColor: '#0B0F1A',
   ios: {

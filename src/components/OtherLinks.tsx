@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Icon, type IconName } from './Icon';
+import { Ticker } from './Ticker';
 
 /** Sites da família El Pedrito (abrem noutra tab). */
 export const OTHER_LINKS: { label: string; hint: string; href: string; icon: IconName }[] = [
@@ -55,7 +56,7 @@ export function OtherLinks({ compact = false }: { compact?: boolean }) {
                 className={`group flex min-h-[40px] items-center gap-3 rounded-xl py-2 ${compact ? 'justify-center' : 'px-3'} text-sm font-medium text-sub transition-colors hover:bg-white/[0.04] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber`}
               >
                 <Icon name={l.icon} />
-                <span className={compact ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{l.label}</span>
+                {compact ? <span className="sr-only">{l.label}</span> : <Ticker className="flex-1">{l.label}</Ticker>}
                 {!compact && <Icon name="external" className="h-3.5 w-3.5 text-dim opacity-0 transition-opacity group-hover:opacity-100" />}
               </a>
             </li>

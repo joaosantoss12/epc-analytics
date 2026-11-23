@@ -44,7 +44,7 @@ export default function Pro() {
       <div className="relative text-center">
         <div className="pointer-events-none absolute inset-x-0 -top-10 mx-auto h-40 w-[28rem] max-w-full rounded-full bg-amber/10 blur-3xl" />
         <span className="relative inline-flex items-center gap-1.5 rounded-full bg-amber-soft px-3 py-1 text-xs font-bold tracking-wider text-amber ring-1 ring-inset ring-amber/25">
-          <Icon name="crown" className="h-3.5 w-3.5" /> STAKELY PRO
+          <Icon name="crown" className="h-3.5 w-3.5" /> EPC PRO
         </span>
         <h1 className="relative mt-4 text-3xl font-extrabold tracking-tight sm:text-5xl">
           Aposta com dados,

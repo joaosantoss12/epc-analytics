@@ -41,7 +41,7 @@ export function Onboarding() {
         <div className="rounded-t-2xl border-b border-line bg-[radial-gradient(400px_160px_at_0%_0%,rgba(245,179,0,0.14),transparent)] px-6 pb-5 pt-6">
           <Logo />
           <h2 id="onb-title" className="mt-5 text-xl font-extrabold tracking-tight">
-            Bem-vindo ao Stakely
+            Bem-vindo à EPC
           </h2>
           <p className="mt-1 text-sm text-sub">Configura o teu perfil em 10 segundos. Podes mudar tudo depois nas Definições.</p>
         </div>

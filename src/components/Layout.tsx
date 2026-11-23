@@ -10,6 +10,7 @@ import { Icon, type IconName } from "./Icon";
 import { InstallButton } from "./InstallApp";
 import { Logo } from "./Logo";
 import { Crest } from "./LogoSelect";
+import { Ticker } from "./Ticker";
 import { OtherLinks } from "./OtherLinks";
 import { PaneBridge, SplitView, useDesktop, useSplit } from "./SplitPane";
 import { EMBED } from "../lib/embed";
@@ -123,7 +124,7 @@ export const PREMIUM_NAV: NavItem = { to: "/premium", label: "Apostas Premium EP
 
 /** Texto de um item do menu; no menu encolhido fica só para leitores de ecrã. */
 function Label({ narrow, children }: { narrow: boolean; children: ReactNode }) {
-  return <span className={narrow ? "sr-only" : "min-w-0 truncate"}>{children}</span>;
+  return narrow ? <span className="sr-only">{children}</span> : <Ticker>{children}</Ticker>;
 }
 
 /** Menu lateral encolhido (só ícones), lembrado neste browser. */
@@ -285,7 +286,7 @@ function FullLayout() {
                 </span>
                 <Label narrow={narrow}>{n.label}</Label>
                 {n.pro && !narrow && (
-                  <span className="ml-auto rounded bg-amber-soft px-1 py-px text-[9px] font-bold tracking-wider text-amber">
+                  <span className="ml-auto shrink-0 rounded bg-amber-soft px-1 py-px text-[9px] font-bold tracking-wider text-amber">
                     PRO
                   </span>
                 )}
@@ -326,7 +327,7 @@ function FullLayout() {
             >
               {name.slice(0, 2)}
             </span>
-            {!narrow && <span className="min-w-0 flex-1 truncate text-sm">{name}</span>}
+            {!narrow && <Ticker className="flex-1 text-sm">{name}</Ticker>}
             {!narrow &&
               profile?.favorite_team &&
               teamLogo(

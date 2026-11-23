@@ -34,9 +34,9 @@ export default function Privacy() {
           <p className="mt-2 text-sm text-dim">Atualizado a {UPDATED}.</p>
         </div>
 
-        <Section title="O que é o Stakely">
+        <Section title="O que é a EPC">
           <p>
-            O Stakely é uma ferramenta para organizares a tua banca de apostas desportivas e veres estatística dos jogos. Não é uma casa de apostas: não
+            A EPC é uma ferramenta para organizares a tua banca de apostas desportivas e veres estatística dos jogos. Não é uma casa de apostas: não
             aceita apostas nem dinheiro para apostar. É só para maiores de 18 anos.
           </p>
         </Section>

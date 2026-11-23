@@ -14,7 +14,7 @@ import { useTab, type Tab } from '../game/nav';
 import { GameProvider, useGame } from '../game/store';
 import { fmt } from '../game/util';
 
-// Craques: o jogo de cartas do Stakely. Packs, onze, jogos contra clubes reais e contra outros jogadores.
+// Craques: o jogo de cartas da EPC. Packs, onze, jogos contra clubes reais e contra outros jogadores.
 // Tudo o que vale fichas, cartas ou Elo é decidido na função `game`; esta página só mostra e pede.
 
 const NAV: { id: Tab; label: string; icon: IconName }[] = [

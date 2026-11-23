@@ -89,7 +89,7 @@ export default function Traffic() {
       <PageHeader
         icon="eye"
         title="Tráfego"
-        subtitle="Visitas ao Stakely (site e apps). Visitante único = um browser ou dispositivo; horas e dias na hora de Lisboa."
+        subtitle="Visitas à EPC (site e apps). Visitante único = um browser ou dispositivo; horas e dias na hora de Lisboa."
         actions={<Segmented label="Período" value={days} onChange={setDays} options={RANGES} />}
       />
 

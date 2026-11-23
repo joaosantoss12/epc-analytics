@@ -10,7 +10,7 @@ self.addEventListener('push', (e) => {
     d = { body: e.data && e.data.text() };
   }
   e.waitUntil(
-    self.registration.showNotification(d.title || 'Stakely', {
+    self.registration.showNotification(d.title || 'EPC', {
       body: d.body || '',
       icon: '/icon-192.png',
       badge: '/favicon-32.png',

@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { APK_URL, InstallSheet, installed } from '../components/InstallApp';
-import { Logo } from '../components/Logo';
 import { authRedirect, isIOSApp, isNative } from '../lib/native';
 import { appleNative, googleNative, onAuthResult } from '../lib/nativeAuth';
 import { supabase } from '../lib/supabase';
@@ -78,7 +77,21 @@ export default function Login() {
       <div className="mx-auto grid max-w-[calc(21.6rem_+_70%)] gap-8 px-4 py-10 lg:grid-cols-[1.1fr_0.9fr] lg:grid-rows-[auto_1fr] lg:gap-x-10 lg:gap-y-10 lg:py-20">
         {/* Telemóvel: título → login → funcionalidades. Computador: título e funcionalidades à esquerda, login à direita. */}
         <header className="lg:col-start-1 lg:row-start-1">
-          <Logo size="lg" />
+          <div className="flex items-center gap-4">
+            <img
+              src="/epc-logo.png"
+              alt="EPC — El Pedrito Company"
+              width={183}
+              height={160}
+              className="h-24 w-auto shrink-0 drop-shadow-[0_6px_28px_rgba(245,179,0,0.28)] sm:h-32"
+            />
+            <div>
+              <p className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+                E<span className="text-amber">PC</span>
+              </p>
+              <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-dim">El Pedrito Company</p>
+            </div>
+          </div>
           <h1 className="mt-8 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
             Aposta com números,
             <br />
@@ -164,7 +177,7 @@ export default function Login() {
             <div className="mt-6 border-t border-line pt-4">
               <p className="text-xs text-sub">Também há app (grátis):</p>
               <div className="mt-2 grid grid-cols-2 gap-2">
-                <a href={APK_URL} download="Stakely.apk" className="btn-ghost min-h-[44px] text-sm">
+                <a href={APK_URL} download="EPC.apk" className="btn-ghost min-h-[44px] text-sm">
                   <Icon name="download" className="h-4 w-4" /> Android
                 </a>
                 <button type="button" onClick={() => setIosHelp(true)} className="btn-ghost min-h-[44px] text-sm" aria-haspopup="dialog">
@@ -175,7 +188,7 @@ export default function Login() {
           )}
           {iosHelp && <InstallSheet show="ios" onClose={() => setIosHelp(false)} />}
           <p className="mt-3 text-xs text-dim">
-            A gestão de banca é grátis para sempre. O Stakely não é uma casa de apostas e não processa apostas. +18
+            A gestão de banca é grátis para sempre. A EPC não é uma casa de apostas e não processa apostas. +18
           </p>
         </section>
       </div>

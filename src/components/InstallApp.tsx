@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { isNative } from '../lib/native';
+import { Ticker } from './Ticker';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
 
@@ -36,7 +37,7 @@ export function InstallApp() {
         </span>
         <div>
           <h2 className="font-bold">App instalada</h2>
-          <p className="text-sm text-sub">Estás a usar o Stakely como app neste dispositivo.</p>
+          <p className="text-sm text-sub">Estás a usar a EPC como app neste dispositivo.</p>
         </div>
       </section>
     );
@@ -76,7 +77,7 @@ function AndroidSteps({ highlight }: { highlight: boolean }) {
   return (
     <div className="bg-card p-5">
       <p className="font-semibold">Android</p>
-      <a href={APK_URL} download="Stakely.apk" className={`${highlight ? 'btn-primary' : 'btn-ghost'} mt-3 min-h-[44px] w-full`}>
+      <a href={APK_URL} download="EPC.apk" className={`${highlight ? 'btn-primary' : 'btn-ghost'} mt-3 min-h-[44px] w-full`}>
         <Icon name="download" className="h-4 w-4" /> Descarregar APK <span className="font-normal opacity-70">· {APK_SIZE}</span>
       </a>
       <Steps
@@ -123,7 +124,7 @@ function IosSteps({ highlight }: { highlight: boolean }) {
       <p className="font-semibold">iPhone e iPad</p>
       {inApp ? (
         <>
-          <p className="mt-2 rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber">Estás dentro de outra app. Abre o Stakely no Safari para o poderes instalar.</p>
+          <p className="mt-2 rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber">Estás dentro de outra app. Abre a EPC no Safari para o poderes instalar.</p>
           <CopyLink />
         </>
       ) : (
@@ -137,7 +138,7 @@ function IosSteps({ highlight }: { highlight: boolean }) {
           Desce e escolhe <b className="text-fg">Adicionar ao Ecrã Principal</b>.
         </IosStep>
         <IosStep n={3} icon="check">
-          Toca em <b className="text-fg">Adicionar</b>. O Stakely fica com ícone próprio no ecrã principal.
+          Toca em <b className="text-fg">Adicionar</b>. A EPC fica com ícone próprio no ecrã principal.
         </IosStep>
       </ol>
       <p className="mt-3 text-xs text-dim">As notificações no iPhone só funcionam com a app aberta a partir do ecrã principal (iOS 16.4 ou mais recente).</p>
@@ -164,7 +165,7 @@ export function InstallSheet({ onClose, show }: { onClose: () => void; show?: Pl
   const ios = <IosSteps key="i" highlight={p === 'ios'} />;
   const only = p === 'ios' ? [ios] : p === 'android' ? [android] : [android, ios];
   return (
-    <Modal title="Instalar a app Stakely" onClose={onClose}>
+    <Modal title="Instalar a app EPC" onClose={onClose}>
       <p className="-mt-1 mb-4 text-sm text-sub">Abre em ecrã inteiro, com ícone próprio e notificações. A conta e os dados são os mesmos do site.</p>
       <div className={`grid gap-px overflow-hidden rounded-xl border border-line bg-line ${only.length > 1 ? 'sm:grid-cols-2' : ''}`}>{only}</div>
       {p !== 'other' && (
@@ -205,16 +206,18 @@ export function InstallButton({
     ) : (
       <>
         <Icon name="download" className={variant === 'header' ? 'h-4 w-4' : undefined} />{' '}
-        <span className={variant === 'side' && narrow ? 'sr-only' : variant === 'side' ? 'min-w-0 truncate' : undefined}>
-          {variant === 'header' ? 'Instalar app' : label}
-        </span>
+        {variant === 'side' && !narrow ? (
+          <Ticker>{label}</Ticker>
+        ) : (
+          <span className={variant === 'side' ? 'sr-only' : undefined}>{variant === 'header' ? 'Instalar app' : label}</span>
+        )}
       </>
     );
   const title = narrow ? label : undefined;
 
   if (p === 'android')
     return (
-      <a href={APK_URL} download="Stakely.apk" className={cls} title={title} aria-label={`${label} (APK para Android)`}>
+      <a href={APK_URL} download="EPC.apk" className={cls} title={title} aria-label={`${label} (APK para Android)`}>
         {content}
       </a>
     );

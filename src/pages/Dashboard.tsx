@@ -25,7 +25,7 @@ const PAGES: PageGuide[] = [
     to: '/banca',
     icon: 'wallet',
     title: 'Banca',
-    intro: 'O centro do Stakely: o resumo da tua banca e a lista de todas as apostas. A gestão de banca é grátis para sempre.',
+    intro: 'O centro da EPC: o resumo da tua banca e a lista de todas as apostas. A gestão de banca é grátis para sempre.',
     steps: [
       'Em “Gerir banca” crias uma ou mais bancas, com valor inicial, meta e depósitos ou levantamentos.',
       'Em “Nova aposta” registas simples, múltiplas, BetBuilders ou apostas em jogadores. Ao lado do mercado escolhes PRE (pré-jogo) ou LIVE (ao vivo).',
@@ -304,7 +304,7 @@ export default function Dashboard() {
         <div className="relative">
           <p className="text-xs font-bold uppercase tracking-widest text-amber">Uma ferramenta da EPC</p>
           <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
-            Bem-vindo ao Stakely{profile?.nickname ? `, ${profile.nickname}` : ''}
+            Bem-vindo à EPC{profile?.nickname ? `, ${profile.nickname}` : ''}
           </h1>
           <p className="mt-3 max-w-2xl leading-relaxed text-sub">
             Aqui organizas a tua banca, lês os jogos com números e recebes alertas ao vivo. Esta página explica o que é a EPC e mostra, com exemplos, como usar cada parte do site.
@@ -324,7 +324,7 @@ export default function Dashboard() {
       <section id="epc" className="scroll-mt-20 lg:scroll-mt-6 space-y-4">
         <h2 className="text-xl font-extrabold">O que é a EPC</h2>
         <p className="max-w-3xl leading-relaxed text-sub">
-          A <strong className="text-fg">EPC — El Pedrito Company</strong> é a empresa por trás do Stakely e da comunidade El Pedrito: tips, análise e conteúdo sobre apostas desportivas. O Stakely
+          A <strong className="text-fg">EPC — El Pedrito Company</strong> é a empresa por trás desta app e da comunidade El Pedrito: tips, análise e conteúdo sobre apostas desportivas. A app EPC
           nasceu para dar à comunidade as ferramentas que usamos no dia a dia: registar cada aposta, medir os resultados com honestidade e decidir com dados em vez de palpites.
         </p>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -341,7 +341,7 @@ export default function Dashboard() {
             </div>
           ))}
         </div>
-        <p className="text-xs text-dim">O Stakely não é uma casa de apostas e não processa apostas. Joga com responsabilidade. +18</p>
+        <p className="text-xs text-dim">A EPC não é uma casa de apostas e não processa apostas. Joga com responsabilidade. +18</p>
       </section>
 
       {/* Primeiros passos */}

@@ -20,7 +20,7 @@ import { useAsync } from '../lib/useAsync';
 // cartões e os cantos vêm do resumo por jogo do servidor (o mesmo do Construtor), por isso não há pedidos novos à API.
 
 type Tab = 'goals' | 'cards' | 'corners';
-type MarketKey = 'g2h' | 'g1h05' | 'g1h15' | 'glate' | 'y2h' | 'y1h05' | 'y1h15' | 'ylate' | 'ctot';
+type MarketKey = 'g2h' | 'g1h05' | 'g1h15' | 'glate' | 'y2h' | 'y1h05' | 'y1h15' | 'ylate' | 'c2h' | 'c1h35' | 'c1h45' | 'ctot';
 
 /** Um jogo terminado, com o que interessa a cada mercado (ausente = sem esse dado). */
 interface Game {
@@ -35,6 +35,9 @@ interface Game {
   y2?: number;
   ylate?: number;
   corners?: number;
+  /** Cantos por parte (só nos jogos com os cantos da 1ª parte já recolhidos). */
+  c1?: number;
+  c2?: number;
 }
 
 interface Market {
@@ -62,13 +65,16 @@ const MARKETS: Market[] = [
   { key: 'y1h05', tab: 'cards', label: '+0.5 amarelos na 1ª parte', metric: 'Média de amarelos na 1ª parte', short: 'Amarelos 1ªP', def: 1.2, max: 4, step: 0.1, value: (g) => g.y1, hitLabel: 'Amarelo na 1ª parte', hit: (v) => v >= 1 },
   { key: 'y1h15', tab: 'cards', label: '+1.5 amarelos na 1ª parte', metric: 'Média de amarelos na 1ª parte', short: 'Amarelos 1ªP', def: 2, max: 4, step: 0.1, value: (g) => g.y1, hitLabel: '2+ amarelos na 1ª parte', hit: (v) => v >= 2 },
   { key: 'ylate', tab: 'cards', label: '+1 amarelo limite', metric: 'Média de amarelos nos últimos 20 min', short: 'Amarelos 71′+', def: 1.3, max: 3, step: 0.1, value: (g) => g.ylate, hitLabel: 'Amarelo depois dos 70′', hit: (v) => v >= 1 },
+  { key: 'c2h', tab: 'corners', label: 'Mais cantos na 2ª parte', metric: 'Média de cantos na 2ª parte', short: 'Cantos 2ªP', def: 6, max: 10, step: 0.1, value: (g) => g.c2, hitLabel: '5+ cantos na 2ª parte', hit: (v) => v >= 5 },
+  { key: 'c1h35', tab: 'corners', label: '+3.5 cantos na 1ª parte', metric: 'Média de cantos na 1ª parte', short: 'Cantos 1ªP', def: 4.8, max: 9, step: 0.1, value: (g) => g.c1, hitLabel: '4+ cantos na 1ª parte', hit: (v) => v >= 4 },
+  { key: 'c1h45', tab: 'corners', label: '+4.5 cantos na 1ª parte', metric: 'Média de cantos na 1ª parte', short: 'Cantos 1ªP', def: 5.5, max: 9, step: 0.1, value: (g) => g.c1, hitLabel: '5+ cantos na 1ª parte', hit: (v) => v >= 5 },
   { key: 'ctot', tab: 'corners', label: 'Cantos no jogo', metric: 'Média de cantos por jogo', short: 'Cantos', def: 10, max: 16, step: 0.25, value: (g) => g.corners, hitLabel: '10+ cantos', hit: (v) => v >= 10 },
 ];
 const byKey = new Map(MARKETS.map((m) => [m.key, m]));
 const TABS: { value: Tab; label: string; icon: IconName; first: MarketKey }[] = [
   { value: 'goals', label: 'Golos', icon: 'ball', first: 'g2h' },
   { value: 'cards', label: 'Amarelos', icon: 'cards', first: 'y2h' },
-  { value: 'corners', label: 'Cantos', icon: 'flag', first: 'ctot' },
+  { value: 'corners', label: 'Cantos', icon: 'flag', first: 'c2h' },
 ];
 const DEFAULT_MIN = Object.fromEntries(MARKETS.map((m) => [m.key, m.def])) as Record<MarketKey, number>;
 
@@ -106,7 +112,13 @@ function collect(fixtures: Fixture[], stats: MatchStat[]): Map<number, Game> {
       g.y2 = yellow.length - g.y1;
       g.ylate = yellow.filter(([m]) => m >= LATE_FROM).length;
     }
-    if (s.k) g.corners = s.k[0] + s.k[1];
+    if (s.k) {
+      g.corners = s.k[0] + s.k[1];
+      if (s.kh) {
+        g.c1 = s.kh[0] + s.kh[1];
+        g.c2 = Math.max(0, g.corners - g.c1);
+      }
+    }
     games.set(g.id, g);
   }
   return games;
@@ -141,7 +153,7 @@ export default function LiveEntry() {
   const statLeagues = useMemo(() => [...new Set(f.leagues.flatMap((id) => [id, ...relatedLeagues(id)]))], [leaguesKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const stats = useAsync(() => Promise.all(statLeagues.map(leagueMatchStats)), [statLeagues.join(',')]);
 
-  const { byTeam, cardCov } = useMemo(() => {
+  const { byTeam, cardCov, cornerCov } = useMemo(() => {
     const all = new Map<number, Game>();
     for (const r of res.data ?? []) for (const [id, g] of collect(modelInput(r)[0], [])) all.set(id, g);
     for (const [id, g] of collect([], (stats.data ?? []).flatMap((s) => s.response))) all.set(id, { ...all.get(id), ...g });
@@ -159,7 +171,10 @@ export default function LiveEntry() {
     // Minutos dos cartões: chegaram depois ao resumo do servidor e vão sendo recolhidos aos poucos.
     const withStats = [...all.values()].filter((g) => g.corners != null || g.late != null || g.y1 != null);
     const cardCov = withStats.length ? withStats.filter((g) => g.y1 != null).length / withStats.length : 1;
-    return { byTeam: teams, cardCov };
+    // Cantos por parte: um pedido por jogo, recolhidos aos poucos no servidor.
+    const withCorners = [...all.values()].filter((g) => g.corners != null);
+    const cornerCov = withCorners.length ? withCorners.filter((g) => g.c1 != null).length / withCorners.length : 1;
+    return { byTeam: teams, cardCov, cornerCov };
   }, [res.data, stats.data]);
 
   const rows = useMemo(() => {
@@ -261,10 +276,16 @@ export default function LiveEntry() {
               A recolher o minuto dos cartões dos jogos desta época ({plainPct(cardCov * 100)} já feito). Fica completo em 1–2 dias; até lá entram menos jogos.
             </p>
           )}
+          {tab === 'corners' && !stats.loading && cornerCov < 0.9 && market.key !== 'ctot' && (
+            <p className="flex gap-2 rounded-xl border border-amber/30 bg-amber-soft px-3 py-2.5 text-xs text-sub">
+              <Icon name="clock" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber" />
+              A recolher os cantos por parte dos jogos desta época ({plainPct(cornerCov * 100)} já feito), dos mais recentes para trás. Até estar completo entram menos jogos.
+            </p>
+          )}
           {tab === 'corners' && (
             <p className="flex gap-2 rounded-xl border border-line bg-white/[0.02] px-3 py-2.5 text-xs text-sub">
               <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Os dados da API não trazem o minuto dos cantos, por isso aqui só há o total do jogo (sem 1ª parte nem últimos minutos).
+              A API não dá o minuto de cada canto: há 1ª parte, 2ª parte e total, mas não os últimos 20 minutos.
             </p>
           )}
 

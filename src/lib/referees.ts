@@ -44,6 +44,8 @@ export interface MatchStat {
   g?: [number, 0 | 1][] | null;
   /** Cartões: [minuto, lado (0 casa, 1 fora), tipo (0 amarelo, 1 segundo amarelo, 2 vermelho)]; null/ausente = sem dados. */
   y?: [number, 0 | 1, 0 | 1 | 2][] | null;
+  /** Cantos da 1ª parte [casa, fora]; null/ausente = ainda sem dados (vão sendo recolhidos aos poucos). */
+  kh?: [number, number] | null;
 }
 
 /** Cartões, cantos e minutos dos golos de cada jogo da época atual (mesmo resumo do servidor que os árbitros, sem pedidos extra). */
