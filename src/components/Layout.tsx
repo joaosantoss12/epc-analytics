@@ -85,13 +85,6 @@ export const TOOLS_NAV: NavItem[] = [
     hint: "O que a tua banca diz",
   },
   {
-    to: "/quadro",
-    label: "Quadro tático",
-    icon: "pitch",
-    admin: true,
-    hint: "Notas e jogadas",
-  },
-  {
     to: "/comunidade",
     label: "Comunidade",
     icon: "users",

@@ -19,7 +19,7 @@ export interface Profile {
   odds_bookmaker?: number | null;
   /** Mercados predefinidos que o utilizador tirou das sugestões (Definições). */
   hidden_markets?: string[] | null;
-  /** Administrador (páginas internas: tráfego, tips do modelo, quadro). Só a base de dados o pode ligar. */
+  /** Administrador (páginas internas: tráfego, tips do modelo). Só a base de dados o pode ligar. */
   is_admin?: boolean;
 }
 

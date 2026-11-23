@@ -26,7 +26,6 @@ const Builder = lazy(() => import("./pages/Builder"));
 const Alerts = lazy(() => import("./pages/Alerts"));
 const Diagnosis = lazy(() => import("./pages/Diagnosis"));
 const TipStats = lazy(() => import("./pages/TipStats"));
-const Board = lazy(() => import("./pages/Board"));
 const Community = lazy(() => import("./pages/Community"));
 const Pro = lazy(() => import("./pages/Pro"));
 const Craques = lazy(() => import("./pages/Craques"));
@@ -138,7 +137,6 @@ function Shell() {
               <Diagnosis />,
             )}
           />
-          <Route path="quadro" element={page(<AdminGate><Board /></AdminGate>)} />
           <Route path="admin/trafego" element={page(<AdminGate><Traffic /></AdminGate>)} />
           <Route path="comunidade" element={page(<Community />)} />
           <Route path="pro" element={page(<Pro />)} />
