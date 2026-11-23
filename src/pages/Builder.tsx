@@ -16,6 +16,7 @@ import { leagueMatchStats } from '../lib/referees';
 import { leagueTopScorers } from '../lib/scorers';
 import { slip } from '../lib/slip';
 import { supabase } from '../lib/supabase';
+import { readToday, usePersisted, writeToday } from '../lib/persist';
 
 /** Intervalo máximo de datas: cada dia com jogos é um pedido de odds por liga. */
 const MAX_DAYS = 14;
@@ -133,14 +134,20 @@ const DATE_QUICK: { label: string; range: () => [string, string] }[] = [
 const dayLabel = (d: string) => new Date(`${d}T12:00`).toLocaleDateString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit' });
 const dateSummary = (a: string, b: string) => (a === b ? dayLabel(a) : `${dayLabel(a)} – ${dayLabel(b)}`);
 
+type BuildState = { status: 'idle' | 'loading' | 'done'; picks: Pick[]; pool: number; games: number; error?: string; stale?: boolean; ran?: Filters };
+
 export default function Builder() {
-  const [f, setF] = useState<Filters>(DEFAULTS);
+  const [f, setF] = usePersisted<Filters>('builder:filters', DEFAULTS);
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((p) => ({ ...p, [k]: v }));
   const book = useBookmaker();
-  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'done'; picks: Pick[]; pool: number; games: number; error?: string; stale?: boolean; ran?: Filters }>({ status: 'idle', picks: [], pool: 0, games: 0 });
-  const [customDates, setCustomDates] = useState(false);
+  // Última geração do dia: volta a aparecer ao regressar à página (só se terminou; um pedido a meio não fica preso em "a carregar").
+  const [state, setState] = useState<BuildState>(() => readToday<BuildState>('builder:result') ?? { status: 'idle', picks: [], pool: 0, games: 0 });
+  useEffect(() => {
+    if (state.status === 'done') writeToday('builder:result', state);
+  }, [state]);
+  const [customDates, setCustomDates] = usePersisted('builder:customDates', false);
   const resultsRef = useRef<HTMLElement>(null);
-  const [marketTab, setMarketTab] = useState(0);
+  const [marketTab, setMarketTab] = usePersisted('builder:marketTab', 0);
   const [open, setOpen] = useState<Fixture | null>(null);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [naming, setNaming] = useState<string | null>(null);
@@ -168,7 +175,7 @@ export default function Builder() {
     const legs = legsOf(p);
     const id = favIds.get(pickId(legs));
     if (id) return removeFav(id);
-    const data: FavData = { strategy: p.strategy, rank: p.rank, odd: p.odd, avgQ: p.avgQ, book: book.name, filters, legs };
+    const data: FavData = { strategy: p.strategy, rank: p.rank, odd: p.odd, avgQ: p.avgQ, book: book.label, filters, legs };
     const name = `${legs.length} jogos · odd ${p.odd.toFixed(2)}`;
     const { data: row } = await supabase.from('saved_filters').insert({ kind: 'builder_fav', name, data }).select('id, created_at, data').single();
     if (row) setFavs((x) => [row as Favorite, ...x]);
@@ -257,7 +264,7 @@ export default function Builder() {
         icon="zap"
         title="Construtor de Múltiplas"
         pro
-        subtitle={`Múltiplas sugeridas com odds reais da ${book.name} e probabilidades do modelo. Começa por um perfil ou ajusta cada passo.`}
+        subtitle={`Múltiplas sugeridas com odds reais da tua casa e probabilidades do modelo. Começa por um perfil ou ajusta cada passo.`}
       />
 
       {/* ───── Começo rápido ───── */}
@@ -597,7 +604,7 @@ export default function Builder() {
               </p>
             )}
             {state.picks.map((p, i) => (
-              <PickCard key={pickId(legsOf(p))} pick={p} filters={state.ran!} book={book.name} onOpen={setOpen} delay={i * 60} fav={favIds.has(pickId(legsOf(p)))} onFav={() => toggleFav(p, state.ran!)} />
+              <PickCard key={pickId(legsOf(p))} pick={p} filters={state.ran!} book={book.label} onOpen={setOpen} delay={i * 60} fav={favIds.has(pickId(legsOf(p)))} onFav={() => toggleFav(p, state.ran!)} />
             ))}
           </>
         )}
@@ -663,7 +670,7 @@ function FavCard({ fav, onReuse, onRemove }: { fav: Favorite; onReuse: () => voi
               </span>
             )}
             <span className="text-dim">
-              Guardada a {new Date(fav.created_at).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: '2-digit' })} · {d.book}
+              Guardada a {new Date(fav.created_at).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: '2-digit' })}
             </span>
             {done && <span className="rounded-md bg-white/[0.05] px-1.5 py-0.5 font-semibold text-dim">Jogos já começaram</span>}
           </p>
@@ -819,7 +826,7 @@ function PickCard({ pick, filters, book, onOpen, delay, fav, onFav }: { pick: Pi
                 <span className="rounded-md border border-line bg-white/[0.03] px-2 py-1 text-xs font-semibold" title={marketLabel(l.key)}>
                   {marketShort(l.key)}
                 </span>
-                <span className="rounded-lg bg-white/[0.06] px-2 py-1 text-center ring-1 ring-inset ring-white/10" title={`Odd da ${book}`}>
+                <span className="rounded-lg bg-white/[0.06] px-2 py-1 text-center ring-1 ring-inset ring-white/10" title="Odd da casa">
                   <span className="nums block text-sm font-bold leading-tight">{fmtOdd(l.odd)}</span>
                   <span className="block max-w-[56px] truncate text-[9px] font-semibold uppercase tracking-wider text-dim">{book}</span>
                 </span>

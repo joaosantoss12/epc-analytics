@@ -15,7 +15,7 @@ import { DEFAULT_MARKETS, isPro, type ListKind } from '../lib/types';
 const BOT = import.meta.env.VITE_TELEGRAM_BOT as string | undefined;
 
 const LIST_SECTIONS: { kind: ListKind; title: string; hint: string; placeholder: string }[] = [
-  { kind: 'bookmaker', title: '🏦 Casas de apostas', hint: 'Aparecem como sugestão ao registar uma aposta.', placeholder: 'Betano' },
+  { kind: 'bookmaker', title: '🏦 Casas de apostas', hint: 'Aparecem como sugestão ao registar uma aposta.', placeholder: 'Nome da casa' },
   { kind: 'strategy', title: '🏷️ Estratégias', hint: 'Marca padrões teus (ex.: "Favorito em casa") e filtra por eles na Banca.', placeholder: 'Favorito em casa' },
   { kind: 'competition', title: '🏆 Competições', hint: 'Ligas ou taças que usas com frequência.', placeholder: 'Liga Portugal' },
 ];
@@ -142,7 +142,7 @@ export default function Settings() {
           </>
         ) : (
           <>
-            <p className="text-sm text-sub">Plano gratuito. O PRO desbloqueia Previsões, Value Bets, Planeamento Live, Alertas e Diagnóstico.</p>
+            <p className="text-sm text-sub">Plano gratuito. O PRO desbloqueia Previsões, Value Bets, Planeamento, Alertas e Diagnóstico.</p>
             {canPurchase && (
               <Link to="/pro" className="btn-primary">
                 Ver planos PRO

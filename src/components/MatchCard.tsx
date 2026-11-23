@@ -5,7 +5,7 @@ import { FavStar } from './FavStar';
 import { Icon, type IconName } from './Icon';
 import { Crest } from './LogoSelect';
 
-/** Cabeçalho comum dos cards de jogo (Previsões, Value Bets, Planeamento Live): data, equipas e um extra por equipa. */
+/** Cabeçalho comum dos cards de jogo (Previsões, Value Bets, Planeamento): data, equipas e um extra por equipa. */
 export function MatchHead({ f, onOpen, aside, league }: { f: Fixture; onOpen: () => void; aside?: (s: 'home' | 'away') => ReactNode; league?: boolean }) {
   return (
     <button onClick={onOpen} className="group w-full rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber">

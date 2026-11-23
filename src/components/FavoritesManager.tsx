@@ -40,7 +40,7 @@ export function FavoritesManager() {
         </span>
         <div>
           <h2 className="font-bold">Favoritos</h2>
-          <p className="text-xs text-sub">Aparecem primeiro e podes filtrar por eles em Jogos, Previsões, Value Bets e Planeamento Live.</p>
+          <p className="text-xs text-sub">Aparecem primeiro e podes filtrar por eles em Jogos, Previsões, Value Bets e Planeamento.</p>
         </div>
       </header>
 

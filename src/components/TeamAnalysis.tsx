@@ -223,17 +223,26 @@ function highlight(d: GoalDist) {
 }
 
 /**
- * Golos marcados e sofridos de cada equipa por blocos de 15' (minutos dos golos da loja do servidor). "Casa / fora" =
- * a equipa da casa só em casa e a de fora só fora, como neste jogo.
+ * Golos marcados e sofridos de cada equipa por blocos de 15', com todos os jogos da competição na época (minutos dos
+ * golos da loja do servidor). Casa / Fora = só esses jogos das duas equipas; "Como neste jogo" = a da casa só em casa
+ * e a de fora só fora.
  */
+type GoalVenue = 'all' | 'home' | 'away' | 'venue';
+const VENUE_NOTE: Record<GoalVenue, (s: 'home' | 'away') => string> = {
+  all: () => '',
+  home: () => ' em casa',
+  away: () => ' fora',
+  venue: (s) => (s === 'home' ? ' em casa' : ' fora'),
+};
+
 function GoalTiming({ f, stats }: { f: Fixture; stats: MatchStat[] }) {
-  const [venue, setVenue] = useState<'all' | 'venue'>('all');
+  const [venue, setVenue] = useState<GoalVenue>('all');
   const sides = useMemo(
     () =>
       (['home', 'away'] as const).map((s) => ({
         s,
         team: f.teams[s],
-        d: goalDist(stats, f.teams[s].id, venue === 'all' ? 'all' : s),
+        d: goalDist(stats, f.teams[s].id, venue === 'venue' ? s : venue),
       })),
     [stats, venue, f.teams],
   );
@@ -254,13 +263,15 @@ function GoalTiming({ f, stats }: { f: Fixture; stats: MatchStat[] }) {
           label="Jogos a contar"
           options={[
             { value: 'all', label: 'Todos' },
-            { value: 'venue', label: 'Casa / fora' },
+            { value: 'home', label: 'Casa' },
+            { value: 'away', label: 'Fora' },
+            { value: 'venue', label: 'Como neste jogo' },
           ]}
         />
       </div>
       {empty ? (
         <p className="mt-3 rounded-xl border border-dashed border-line px-3 py-3 text-xs text-dim">
-          Ainda não há minutos dos golos destas equipas{venue === 'venue' ? ' nestes jogos' : ''}. A app vai buscá-los aos poucos, nas próximas atualizações da liga.
+          Ainda não há minutos dos golos destas equipas{venue !== 'all' ? ' nestes jogos' : ''}. A app vai buscá-los aos poucos, nas próximas atualizações da liga.
         </p>
       ) : (
         <>
@@ -289,8 +300,8 @@ function GoalTiming({ f, stats }: { f: Fixture; stats: MatchStat[] }) {
                         <Crest src={team.logo} size="xs" />
                         <span className="truncate">{team.name}</span>
                         <span className="nums shrink-0 font-medium normal-case tracking-normal text-dim">
-                          {d.games} {d.games === 1 ? 'jogo' : 'jogos'}
-                          {venue === 'venue' ? (s === 'home' ? ' em casa' : ' fora') : ''}
+                          {d.games} {d.games === 1 ? 'jogo' : 'jogos'} da competição
+                          {VENUE_NOTE[venue](s)}
                         </span>
                       </span>
                     </th>
@@ -324,7 +335,7 @@ function GoalTiming({ f, stats }: { f: Fixture; stats: MatchStat[] }) {
             })}
           </table>
           <p className="mt-2 text-[11px] text-dim">
-            Os descontos contam no último bloco de cada parte. Só entram os jogos com os minutos dos golos.
+            Contam todos os jogos da competição nesta época (com os minutos dos golos); os descontos entram no último bloco de cada parte.
             {few ? ' Amostra pequena: lê como tendência, não como regra.' : ''}
           </p>
         </>

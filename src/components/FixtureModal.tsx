@@ -2,11 +2,12 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { leagueMeta } from '../lib/competitions';
 import { ahead, football, headToHead, isFinished, isLive, latest, modelFixtures, modelInput, statusLabel, type Fixture } from '../lib/football';
 import { odd as fmtOdd, plainPct } from '../lib/format';
-import { buildModel, expectedGoals, fairOdd, h2hAdjust, MARKET_LABEL, predict, prob, proven, type Backtest, type Weights } from '../lib/poisson';
+import { buildModel, expectedGoals, fairOdd, h2hAdjust, MARKET_LABEL, predict, prob, proven, type Backtest } from '../lib/poisson';
 import { asianFair, assess, devig, shareBetween, type Tier } from '../lib/engine';
 import { fixtureOdds, marketOdds, useBookmaker } from '../lib/odds';
 import { fmStatistics, fotmobMatch, withFotmob, type FmMatch } from '../lib/fotmob';
-import { slip } from '../lib/slip';
+import { addBet } from '../lib/slip';
+import { SingleBtn } from './SingleBet';
 import { useAsync } from '../lib/useAsync';
 import { cardsPerGame, findReferee, leagueMatchStats, leagueReferees } from '../lib/referees';
 import { buildContext, countDist, countHcapKey, countHcapProb, fixtureExpected, fixtureInsight, lineMarket, lineProbability, marketLabel, type Disp, type Insight } from '../lib/builder';
@@ -160,7 +161,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
   // Odds da casa (1 pedido; cache de 1h). Num jogo já começado são as de pré-jogo,
   // comparáveis com a previsão (que também é de pré-jogo).
   const odds = useAsync(() => fixtureOdds(base.fixture.id, book.id), [base.fixture.id, book.id]);
-  const bookLabel = started ? `${book.name} pré-jogo` : book.name;
+  const bookLabel = started ? `${book.label} pré-jogo` : book.label;
   const bo = marketOdds(odds.data?.response[0]);
   // Estatísticas por jogo (cantos/cartões) da loja do servidor: sem pedidos extra à API quando já existem.
   const matchStats = useAsync(() => leagueMatchStats(base.league.id), [base.league.id]);
@@ -229,7 +230,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
           stats: matchStats.data?.response ?? [],
         }
       : null;
-  const aiAsk = (onStep: (s: AiStep) => void) => aiTips('pre', f.fixture.id, null, aiStamp, preSnapshot(preIn()!), aiOptions, onStep);
+  const aiAsk = (onStep: (s: AiStep) => void, fresh: boolean) => aiTips('pre', f.fixture.id, null, aiStamp, preSnapshot(preIn()!), aiOptions, onStep, fresh);
   const livePre = () => {
     const i = preIn();
     return i ? preContext(i) : null;
@@ -302,12 +303,11 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
                   market={p1x2![k].market}
                   top={p1x2![k].p === Math.max(p1x2!.home.p, p1x2!.draw.p, p1x2!.away.p)}
                   book={bo[k] ? { name: bookLabel, odd: bo[k] } : undefined}
-                  onAdd={() => slip.add({ match, market: MARKET_LABEL[k], odd: bo[k] ?? +fairOdd(p1x2![k].p).toFixed(2), competition: meta.label })}
+                  onAdd={(single) => addBet({ match, market: MARKET_LABEL[k], odd: bo[k] ?? +fairOdd(p1x2![k].p).toFixed(2), competition: meta.label }, single)}
                 />
               ))}
             </div>
 
-            {m?.backtest && <BacktestStrip bt={m.backtest} rho={m.rho} weights={m.weights} calibrated={!!m.cal} />}
 
             <TopPicks
               rows={rows}
@@ -317,7 +317,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
               book={bookLabel}
               started={started}
               oddsLoading={odds.loading}
-              onAdd={(p, odd) => slip.add({ match, market: /^(sc|yc)-/.test(p.key) ? p.full : marketLabel(p.key), odd, competition: meta.label })}
+              onAdd={(p, odd, single) => addBet({ match, market: /^(sc|yc)-/.test(p.key) ? p.full : marketLabel(p.key), odd, competition: meta.label }, single)}
               logAs={started ? undefined : f.fixture.id}
             />
 
@@ -331,7 +331,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
                 pool={aiPool}
                 ask={aiAsk}
                 onAnswer={aiLog}
-                onAdd={(o) => slip.add({ match, market: /^(sc|yc)-/.test(o.key) ? o.full : marketLabel(o.key), odd: o.odd ?? +fairOdd(o.q).toFixed(2), competition: meta.label })}
+                onAdd={(o, single) => addBet({ match, market: /^(sc|yc)-/.test(o.key) ? o.full : marketLabel(o.key), odd: o.odd ?? +fairOdd(o.q).toFixed(2), competition: meta.label }, single)}
               />
             )}
 
@@ -677,40 +677,6 @@ function TeamHead({ team }: { team: Fixture['teams']['home'] }) {
 
 type BookOdd = { name: string; odd: number };
 
-/** Como o modelo se portou nesta liga no teste às cegas (cada semana prevista só com os jogos anteriores). */
-function BacktestStrip({ bt, rho, weights, calibrated }: { bt: Backtest; rho: number; weights: Weights; calibrated: boolean }) {
-  const band = bt.bands.find((b) => b.min === 0.7);
-  const top = bt.bands.find((b) => b.min === 0.8);
-  return (
-    <div className="flex items-start gap-2.5 rounded-xl border border-line bg-white/[0.02] px-3 py-2.5 text-[11px] text-sub">
-      <Icon name="shield" className="mt-px h-4 w-4 shrink-0 text-amber" />
-      <p className="nums leading-relaxed">
-        Modelo testado às cegas em <b className="text-fg">{bt.games}</b> jogos desta liga: 1X2 <b className="text-fg">{plainPct(bt.acc1x2 * 100)}</b> · +/− 2.5{' '}
-        <b className="text-fg">{plainPct(bt.accOU * 100)}</b> · Ambas marcam <b className="text-fg">{plainPct(bt.accBtts * 100)}</b>
-        {band && band.n >= 20 && (
-          <>
-            {' '}· previsões de 70–80% acertaram <b className="text-win">{plainPct((band.hits / band.n) * 100)}</b>
-          </>
-        )}
-        {top && top.n >= 20 && (
-          <>
-            {' '}· de 80%+ acertaram <b className="text-win">{plainPct((top.hits / top.n) * 100)}</b>
-          </>
-        )}
-        {' '}·{' '}
-        <span title="Distância média entre a probabilidade dita e o que aconteceu, por faixa (0 = quando diz 70%, acontece 70%)">
-          calibração <b className="text-fg">±{(bt.calError * 100).toFixed(1)} pp</b>
-        </span>
-        <span className="text-dim"> (ρ {rho.toFixed(2)})</span>
-        <span className="mt-0.5 block text-dim">
-          {calibrated ? 'Probabilidades corrigidas pelo teste desta liga' : 'Teste ainda curto: probabilidades sem correção'} · 3 épocas, as antigas com menos peso (meia-vida de{' '}
-          {weights.half} dias, escolhida por este teste)
-        </span>
-      </p>
-    </div>
-  );
-}
-
 function ProbCell({
   label,
   sub,
@@ -730,7 +696,7 @@ function ProbCell({
   market?: number | null;
   top: boolean;
   book?: BookOdd;
-  onAdd: () => void;
+  onAdd: (single?: boolean) => void;
 }) {
   return (
     <div className={`flex flex-col rounded-xl border p-3 text-center ${top ? 'border-amber/40 bg-amber-soft' : 'border-line bg-white/[0.02]'}`}>
@@ -758,13 +724,16 @@ function ProbCell({
           </div>
         )}
       </dl>
-      <button
-        onClick={onAdd}
-        className="mt-2.5 inline-flex min-h-[32px] items-center justify-center gap-1 rounded-lg border border-line text-xs font-semibold text-amber transition-colors hover:border-amber/40 hover:bg-amber-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
-        aria-label={`Adicionar ${label} à múltipla`}
-      >
-        <Icon name="plus" className="h-3.5 w-3.5" /> Múltipla
-      </button>
+      <div className="mt-2.5 flex gap-1.5">
+        <button
+          onClick={() => onAdd()}
+          className="inline-flex min-h-[32px] flex-1 items-center justify-center gap-1 rounded-lg border border-line text-xs font-semibold text-amber transition-colors hover:border-amber/40 hover:bg-amber-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+          aria-label={`Adicionar ${label} à múltipla`}
+        >
+          <Icon name="plus" className="h-3.5 w-3.5" /> Múltipla
+        </button>
+        <SingleBtn icon label={label} onClick={() => onAdd(true)} />
+      </div>
     </div>
   );
 }
@@ -794,7 +763,7 @@ function TopPicks({
   book: string;
   started: boolean;
   oddsLoading: boolean;
-  onAdd: (p: TopPick, odd: number) => void;
+  onAdd: (p: TopPick, odd: number, single?: boolean) => void;
   /** Antes do apito: guarda a Previsão #1 (e a hardcore) no histórico do jogo. */
   logAs?: number;
 }) {

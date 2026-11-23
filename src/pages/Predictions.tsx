@@ -14,11 +14,34 @@ import { odd as fmtOdd, plainPct } from '../lib/format';
 import { bestPick, buildModel, expectedGoals, fairOdd, MARKET_LABEL, predict, prob, type Prediction } from '../lib/poisson';
 import { assess, blendAll, devig, type Assessment } from '../lib/engine';
 import { leagueOdds, marketOdds, useBookmaker } from '../lib/odds';
-import { slip } from '../lib/slip';
+import { singleBet, slip } from '../lib/slip';
+import { SingleBtn } from '../components/SingleBet';
 import { useAsync } from '../lib/useAsync';
 import { cardsPerGame, leagueMatchStats, leagueReferees, refereeKey } from '../lib/referees';
 import { leagueMeta } from '../lib/competitions';
 import { useData, useFavoriteFixture } from '../context/DataContext';
+import { usePersisted } from '../lib/persist';
+import { buildContext, fixtureExpected, lineMarket, lineProbability, marketLabel, type BuilderContext } from '../lib/builder';
+
+/** Cantos, cartões e remates: a linha mais interessante de cada um (entre 60% e 85%, a de odd mais alta). */
+const EXTRA_GROUPS = [
+  { metric: 'corners', prefix: 'corners', title: 'Cantos', icon: 'flag', lines: [7.5, 8.5, 9.5, 10.5, 11.5] },
+  { metric: 'cards', prefix: 'cards', title: 'Cartões', icon: 'alert', lines: [2.5, 3.5, 4.5, 5.5, 6.5] },
+  { metric: 'sot', prefix: 'sot', title: 'Remates à baliza', icon: 'target', lines: [5.5, 6.5, 7.5, 8.5, 9.5, 10.5] },
+] as const;
+
+function extraMarkets(ctx: BuilderContext, f: Fixture, xg: [number, number]) {
+  const exp = fixtureExpected(ctx, f, xg);
+  return EXTRA_GROUPS.flatMap((g) => {
+    const e = exp[g.metric];
+    if (!e) return [];
+    const opts = g.lines
+      .flatMap((l) => [true, false].map((over) => ({ key: lineMarket(g.prefix, over, l), q: lineProbability(lineMarket(g.prefix, over, l), exp, ctx.disp) })))
+      .filter((o): o is { key: string; q: number } => o.q != null);
+    const best = opts.filter((o) => o.q >= 0.6 && o.q <= 0.85).sort((a, b) => a.q - b.q)[0] ?? opts.sort((a, b) => b.q - a.q)[0];
+    return best ? [{ ...g, mean: e[0] + e[1], key: best.key, q: best.q }] : [];
+  });
+}
 
 /** Mercados de resultado: o vencedor tem caixa própria, por isso a outra dica sai dos golos. */
 const RESULT_KEYS = ['home', 'draw', 'away', '1X', 'X2', '12'];
@@ -26,17 +49,17 @@ const RESULT_KEYS = ['home', 'draw', 'away', '1X', 'X2', '12'];
 const SORTS = ['best', 'home', 'draw', 'away', 'over_2_5', 'under_2_5', 'btts_yes', 'btts_no'] as const;
 
 export default function Predictions() {
-  const [leagues, setLeagues] = useState<number[]>([94]);
+  const [leagues, setLeagues] = usePersisted<number[]>('pred:leagues', [94]);
   // Equipas e árbitros são por liga: com várias escolhidas, mostra uma de cada vez.
-  const [pick, setPick] = useState<number | null>(null);
+  const [pick, setPick] = usePersisted<number | null>('pred:pick', null);
   const league = pick != null && leagues.includes(pick) ? pick : (leagues[0] ?? 94);
   const leaguesKey = leagues.join(',');
-  const [period, setPeriod] = useState<Period>('7');
-  const [sort, setSort] = useState<(typeof SORTS)[number]>('best');
-  const [view, setView] = useState<'games' | 'teams' | 'refs'>('games');
+  const [period, setPeriod] = usePersisted<Period>('pred:period', '7');
+  const [sort, setSort] = usePersisted<(typeof SORTS)[number]>('pred:sort', 'best');
+  const [view, setView] = usePersisted<'games' | 'teams' | 'refs'>('pred:view', 'games');
   const [open, setOpen] = useState<Fixture | null>(null);
   const [added, setAdded] = useState<string | null>(null);
-  const [favOnly, setFavOnly] = useState(false);
+  const [favOnly, setFavOnly] = usePersisted('pred:favOnly', false);
   const [cols, setCols] = useColumns('predictions');
   const { isFavorite } = useData();
   const isFav = useFavoriteFixture();
@@ -71,6 +94,12 @@ export default function Predictions() {
   const bookOdds = useMemo(() => new Map((odds.data ?? []).flatMap((r) => r.response).map((o) => [o.fixture.id, marketOdds(o)])), [odds.data]);
 
   const models = useMemo(() => (res.data ?? []).map((r) => (r.response.length ? buildModel(...modelInput(r)) : null)), [res.data]);
+  // Modelo de cantos/cartões/remates de cada liga (o do Construtor), com o árbitro e o confronto direto.
+  const ctxs = useMemo(
+    () => (res.data ?? []).map((r, i) => (models[i] && stats.data?.[i] ? buildContext(models[i]!, ...modelInput(r), stats.data[i].response) : null)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [res.data, stats.data],
+  );
   const model = models[Math.max(0, leagues.indexOf(league))] ?? null;
   const analysed = models.reduce((n, m) => n + (m?.matches ?? 0), 0);
   const rows = useMemo(() => {
@@ -117,7 +146,7 @@ export default function Predictions() {
         icon="sparkles"
         title="Previsões"
         pro
-        subtitle="Modelo Dixon-Coles: força de ataque e defesa de cada equipa ajustada aos adversários, fator casa e correção dos resultados baixos, testado semana a semana às cegas. Onde a casa cota, a probabilidade final mistura o modelo com o mercado sem margem. Probabilidades, não certezas."
+        subtitle="Modelo Dixon-Coles: força de ataque e defesa de cada equipa ajustada aos adversários, fator casa e correção dos resultados baixos. Onde a casa cota, a probabilidade final mistura o modelo com o mercado sem margem. Cantos, cartões (com o árbitro) e remates vêm das médias da época. Probabilidades, não certezas."
       />
 
       <LeaguePicker multi value={leagues} onChange={setLeagues} />
@@ -251,7 +280,7 @@ export default function Predictions() {
                         <>
                           {' · '}
                           <b className={q * o > 1 ? 'text-win' : 'text-fg'}>
-                            {book.name} @{fmtOdd(o)}
+                            {book.label} @{fmtOdd(o)}
                           </b>
                         </>
                       ) : null}
@@ -280,6 +309,11 @@ export default function Predictions() {
                     <Icon name={added === id ? 'check' : 'plus'} className="h-3.5 w-3.5" strokeWidth={2.2} />
                     {added === id ? 'Adicionado' : 'Múltipla'}
                   </button>
+                  <SingleBtn
+                    icon
+                    label={`${MARKET_LABEL[key]} de ${match}`}
+                    onClick={() => singleBet.open({ match, market: MARKET_LABEL[key], odd: o ?? +fairOdd(q).toFixed(2), competition: leagueMeta(f.league).label, date: f.fixture.date.slice(0, 10) })}
+                  />
                 </div>
               );
             };
@@ -304,8 +338,8 @@ export default function Predictions() {
                           <span className={`nums font-bold ${best ? 'text-fg' : 'text-sub'}`}>{plainPct(pred.p[k] * 100)}</span>
                         </p>
                         {bo[k] && (
-                          <p className="nums mt-0.5 text-right text-[10px] text-dim" title={book.name}>
-                            {book.name} @{fmtOdd(bo[k])}
+                          <p className="nums mt-0.5 text-right text-[10px] text-dim" title="Odd da casa">
+                            {book.label} @{fmtOdd(bo[k])}
                           </p>
                         )}
                         <div className="mt-1.5">
@@ -341,6 +375,47 @@ export default function Predictions() {
                     </span>
                   )}
                 </div>
+
+                {(() => {
+                  const ctx = ctxs[leagues.indexOf(f.league.id)];
+                  const extra = ctx ? extraMarkets(ctx, f, [pred.xg.home, pred.xg.away]) : [];
+                  if (!extra.length) return null;
+                  return (
+                    <ul className="mb-3 divide-y divide-line rounded-lg border border-line bg-white/[0.02]" aria-label="Cantos, cartões e remates">
+                      {extra.map((x) => {
+                        const id = `${f.fixture.id}:${x.key}`;
+                        const o = bo[x.key];
+                        const label = marketLabel(x.key);
+                        const item = { match, market: label, odd: o ?? +fairOdd(x.q).toFixed(2), competition: leagueMeta(f.league).label, date: f.fixture.date.slice(0, 10) };
+                        return (
+                          <li key={x.metric} className="flex items-center gap-2.5 px-2.5 py-2">
+                            <Icon name={x.icon} className="h-4 w-4 shrink-0 text-dim" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-semibold text-fg">{label}</span>
+                              <span className="nums block truncate text-[11px] text-sub">
+                                {x.title}: {x.mean.toFixed(1)} esperados · <b className={x.q >= 0.7 ? 'text-win' : 'text-fg'}>{plainPct(x.q * 100)}</b> · @{fmtOdd(o ?? fairOdd(x.q))}
+                                {o ? ` ${book.label}` : ' justa'}
+                              </span>
+                            </span>
+                            <button
+                              onClick={() => {
+                                slip.add(item);
+                                setAdded(id);
+                              }}
+                              aria-label={`Adicionar ${label} de ${match} à múltipla`}
+                              className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
+                                added === id ? 'border-win/40 bg-win-soft text-win' : 'border-line text-amber hover:border-amber/40 hover:bg-amber-soft'
+                              }`}
+                            >
+                              <Icon name={added === id ? 'check' : 'plus'} className="h-4 w-4" />
+                            </button>
+                            <SingleBtn icon label={`${label} de ${match}`} onClick={() => singleBet.open(item)} />
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  );
+                })()}
 
                 <div className="mt-auto space-y-2">
                   {tip(winner, winnerLabel, pred.p[winner], true)}

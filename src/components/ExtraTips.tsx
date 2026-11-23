@@ -14,7 +14,8 @@ import { aiTips, type AiAnswer, type AiOption, type AiStep } from '../lib/ai';
 import { AiPanel } from './AiPanel';
 import { decayedMomentum, remainingShare, shareBetween, type Tier } from '../lib/engine';
 import { leagueCardTakers, leagueTopScorers } from '../lib/scorers';
-import { slip } from '../lib/slip';
+import { addBet } from '../lib/slip';
+import { SingleBtn } from './SingleBet';
 import { nameOdd, scorerOdd } from '../lib/odds';
 import { fotmobMatch, type FmMatch } from '../lib/fotmob';
 import { useAsync } from '../lib/useAsync';
@@ -601,9 +602,9 @@ export function ExtraTips({
           });
       }
   }
-  const aiAsk = (onStep: (s: AiStep) => void) => {
+  const aiAsk = (onStep: (s: AiStep) => void, fresh: boolean) => {
     const options: AiOption[] = [...aiPool.values()].map((o) => ({ k: o.key, g: o.group, l: o.full.replace(/ · ao vivo$/, ''), q: +o.q.toFixed(3), o: o.odd, c: o.conf ?? null }));
-    return aiTips('live', id, c!.minute, String(c!.minute), liveSnapshot(liveIn!, why, pre?.()), options, onStep);
+    return aiTips('live', id, c!.minute, String(c!.minute), liveSnapshot(liveIn!, why, pre?.()), options, onStep, fresh);
   };
   // No histórico, com o preço do motor no minuto da análise.
   const aiLog = (a: AiAnswer) =>
@@ -648,13 +649,13 @@ export function ExtraTips({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerSig, ready.scorer, ready.yellow]);
   const match = `${f.teams.home.name} vs ${f.teams.away.name}`;
-  const add = (market: string, q: number, odd?: number) => slip.add({ match, market, odd: odd ?? +fairOdd(q).toFixed(2), competition });
+  const add = (market: string, q: number, odd?: number, single?: boolean) => addBet({ match, market, odd: odd ?? +fairOdd(q).toFixed(2), competition }, single);
   const hardBox = (pick: PickCand | undefined, bookName: string, note: string, empty: string) =>
     prefs.hardcore && (
       <div className="sm:col-span-2">
         <p className="eyebrow mb-2">Aposta hardcore</p>
         {pick ? (
-          <PickBox kind="hardcore" pick={pick} book={bookName} note={note} onAdd={(p, odd) => add(p.full, p.q, odd)} />
+          <PickBox kind="hardcore" pick={pick} book={bookName} note={note} onAdd={(p, odd, single) => add(p.full, p.q, odd, single)} />
         ) : (
           <Filtered>
             {empty} com odd ≥ {fmtOdd(hl.minOdd)} e pelo menos {plainPct(hl.minProb * 100)} de hipótese.
@@ -687,8 +688,8 @@ export function ExtraTips({
           hardWhy(playerHard, `O jogador mais provável com odd alta${c ? ', no tempo que falta' : ''}. Jogadores não entram no teste às cegas: é a tip de mais risco.`),
           'Nenhum jogador',
         )}
-        {scorerTips.length > 0 && <TipList icon="ball" title="Marcador" note={c ? 'Marca no tempo que falta.' : 'Marca a qualquer momento.'} tips={scorerTips} onAdd={(t) => add(`Marcador: ${t.label}`, t.q, t.odd)} />}
-        {yellowTips.length > 0 && <TipList icon="flag" title="Cartão amarelo" note={c ? 'Leva amarelo no tempo que falta.' : 'Leva amarelo no jogo.'} tips={yellowTips} onAdd={(t) => add(`Amarelo: ${t.label}`, t.q)} />}
+        {scorerTips.length > 0 && <TipList icon="ball" title="Marcador" note={c ? 'Marca no tempo que falta.' : 'Marca a qualquer momento.'} tips={scorerTips} onAdd={(t, single) => add(`Marcador: ${t.label}`, t.q, t.odd, single)} />}
+        {yellowTips.length > 0 && <TipList icon="flag" title="Cartão amarelo" note={c ? 'Leva amarelo no tempo que falta.' : 'Leva amarelo no jogo.'} tips={yellowTips} onAdd={(t, single) => add(`Amarelo: ${t.label}`, t.q, undefined, single)} />}
       </div>
     );
   }
@@ -721,10 +722,12 @@ export function ExtraTips({
           minute={c?.minute ?? null}
           why={why}
           minOdd={prefs.minOdd}
-          onAdd={(s, who) =>
+          onAdd={(s, who, single) =>
             add(
               `${who ? `Golo ${f.teams[who].name}` : 'Golo'} até ao ${s.to === 90 ? 'fim (90\'+)' : `${s.to}'`}${c ? ' · ao vivo' : ''}`,
               who ? s[who] : s.q,
+              undefined,
+              single,
             )
           }
         />
@@ -737,7 +740,7 @@ export function ExtraTips({
           why={why}
           oddsLoading={lodds.loading}
           hasOdds={Object.keys(lo).length > 0}
-          onAdd={(b) => add(`${b.label}${b.sub.startsWith('1ª parte') ? ' (1ª parte)' : ''} · ao vivo`, b.q, b.odd ?? undefined)}
+          onAdd={(b, single) => add(`${b.label}${b.sub.startsWith('1ª parte') ? ' (1ª parte)' : ''} · ao vivo`, b.q, b.odd ?? undefined, single)}
         />
       )}
       {c && lm && (
@@ -747,10 +750,10 @@ export function ExtraTips({
           onChange={setForce}
           opts={forced}
           loading={!!force && playersLoading(force)}
-          onAdd={(o) => add(o.full, o.q, o.odd ?? undefined)}
+          onAdd={(o, single) => add(o.full, o.q, o.odd ?? undefined, single)}
         />
       )}
-      {c && lm && live && <AiPanel key={id} mode="live" fixture={id} stamp={String(c.minute)} minute={c.minute} pool={aiPool} ask={aiAsk} onAnswer={aiLog} onAdd={(o) => add(o.full, o.q, o.odd ?? undefined)} className="sm:col-span-2" />}
+      {c && lm && live && <AiPanel key={id} mode="live" fixture={id} stamp={String(c.minute)} minute={c.minute} pool={aiPool} ask={aiAsk} onAnswer={aiLog} onAdd={(o, single) => add(o.full, o.q, o.odd ?? undefined, single)} className="sm:col-span-2" />}
     </div>
   );
 }
@@ -773,10 +776,11 @@ function GoalLadder({
   why: string[];
   /** Odd mínima da Previsão: abaixo dela o minuto fica esbatido e não pode ser o ponto ideal. */
   minOdd: number;
-  onAdd: (s: LadderStep, who?: Side) => void;
+  onAdd: (s: LadderStep, who?: Side, single?: boolean) => void;
 }) {
   const [added, setAdded] = useState<Set<string>>(new Set());
   const [who, setWho] = useState<Side | 'any'>('any');
+  const [asSingle, setAsSingle] = useState(false);
   const qOf = (s: LadderStep) => (who === 'any' ? s.q : s[who]);
   const target = who === 'any' ? SWEET_SPOT : SWEET_SIDE;
   const sweet = steps.find((s) => qOf(s) >= target && fairOdd(qOf(s)) >= minOdd);
@@ -788,7 +792,21 @@ function GoalLadder({
         <Icon name="clock" className={`h-4 w-4 ${live ? 'text-win' : 'text-amber'}`} />
         <h3 className="text-sm font-bold">Golo até ao minuto</h3>
         {live && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-win motion-reduce:animate-none" aria-hidden />}
-        <div className="ml-auto flex gap-1" role="group" aria-label="Golo de quem">
+        <div className="ml-auto flex gap-1" role="group" aria-label="Registar como">
+          {([false, true] as const).map((v) => (
+            <button
+              key={String(v)}
+              onClick={() => setAsSingle(v)}
+              aria-pressed={asSingle === v}
+              className={`min-h-8 rounded-md px-2.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
+                asSingle === v ? 'bg-white/[0.12] text-fg' : 'bg-white/[0.04] text-dim hover:text-fg'
+              }`}
+            >
+              {v ? 'Simples' : 'Múltipla'}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-1" role="group" aria-label="Golo de quem">
           {(['any', 'home', 'away'] as const).map((k) => (
             <button
               key={k}
@@ -821,10 +839,10 @@ function GoalLadder({
             <li key={s.to}>
               <button
                 onClick={() => {
-                  onAdd(s, who === 'any' ? undefined : who);
+                  onAdd(s, who === 'any' ? undefined : who, asSingle);
                   setAdded((x) => new Set(x).add(key));
                 }}
-                aria-label={`Adicionar golo${who === 'any' ? '' : ` do ${f.teams[who].name}`} até ao ${label(s.to)} à múltipla (${plainPct(q * 100)})`}
+                aria-label={`${asSingle ? 'Registar' : 'Adicionar'} golo${who === 'any' ? '' : ` do ${f.teams[who].name}`} até ao ${label(s.to)} ${asSingle ? 'como aposta simples' : 'à múltipla'} (${plainPct(q * 100)})`}
                 title={low ? `Odd abaixo da mínima (@${fmtOdd(minOdd)})` : undefined}
                 className={`nums relative w-full rounded-lg border px-2 py-2 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
                   isSweet ? 'border-amber bg-amber/10' : done ? 'border-win/40 bg-win-soft' : 'border-line bg-white/[0.03] hover:border-amber/60'
@@ -861,7 +879,7 @@ function TipList({
   title: string;
   note: string;
   tips: Tip[];
-  onAdd: (t: Tip) => void;
+  onAdd: (t: Tip, single?: boolean) => void;
 }) {
   const [added, setAdded] = useState<Set<string>>(new Set());
   return (
@@ -902,6 +920,7 @@ function TipList({
             >
               <Icon name={added.has(t.key) ? 'check' : 'plus'} className="h-4 w-4" />
             </button>
+            <SingleBtn icon label={t.label} onClick={() => onAdd(t, true)} />
           </li>
         ))}
       </ul>
@@ -930,13 +949,14 @@ function LiveMarkets({
   why: string[];
   oddsLoading: boolean;
   hasOdds: boolean;
-  onAdd: (b: LiveBet) => void;
+  onAdd: (b: LiveBet, single?: boolean) => void;
 }) {
   const [added, setAdded] = useState<Set<string>>(new Set());
   // Uma "arrisca" nunca é a melhor aposta: sem outras, aparecem só na lista.
   const top = bets[0] && !bets[0].risk ? bets[0] : undefined;
   const rest = top ? bets.slice(1) : bets;
   const addBtn = (b: LiveBet, big = false) => (
+    <span className="flex shrink-0 gap-1.5">
     <button
       onClick={() => {
         onAdd(b);
@@ -949,6 +969,8 @@ function LiveMarkets({
     >
       <Icon name={added.has(b.key) ? 'check' : 'plus'} className="h-4 w-4" />
     </button>
+    <SingleBtn icon big={big} label={b.label} onClick={() => onAdd(b, true)} />
+    </span>
   );
   const price = (b: LiveBet) =>
     b.odd ? (
@@ -1075,13 +1097,14 @@ function ForceMarket({
   onChange: (k: string | null) => void;
   opts: ForceOpt[];
   loading: boolean;
-  onAdd: (o: ForceOpt) => void;
+  onAdd: (o: ForceOpt, single?: boolean) => void;
 }) {
   const [added, setAdded] = useState<Set<string>>(new Set());
   const [top, ...others] = opts;
   const rest = others.slice(0, 6);
   const name = markets.find((m) => m.key === value)?.label ?? '';
   const addBtn = (o: ForceOpt, big = false) => (
+    <span className="flex shrink-0 gap-1.5">
     <button
       onClick={() => {
         onAdd(o);
@@ -1094,6 +1117,8 @@ function ForceMarket({
     >
       <Icon name={added.has(o.key) ? 'check' : 'plus'} className="h-4 w-4" />
     </button>
+    <SingleBtn icon big={big} label={o.label} onClick={() => onAdd(o, true)} />
+    </span>
   );
   const price = (o: ForceOpt) =>
     o.odd ? (

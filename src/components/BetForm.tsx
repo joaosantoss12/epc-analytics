@@ -192,7 +192,7 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
           </div>
         )}
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
           {/* div e não label: dentro de um label, clicar no título carregava no botão PRE. */}
           <div>
             <span className="label" id="bet-market">
@@ -238,7 +238,7 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
             <NumberInput value={f.stake} onChange={(v) => set('stake', v)} step="0.01" />
           </Field>
           <Field label="Casa de apostas">
-            <Datalist id="dl-book" value={f.bookmaker} onChange={(v) => set('bookmaker', v)} options={options('bookmaker')} placeholder="Betano" />
+            <Datalist id="dl-book" value={f.bookmaker} onChange={(v) => set('bookmaker', v)} options={options('bookmaker')} placeholder="Nome da casa" />
           </Field>
           <Field label="Estratégia">
             <Datalist id="dl-strat" value={f.strategy} onChange={(v) => set('strategy', v)} options={options('strategy')} placeholder="Opcional" />

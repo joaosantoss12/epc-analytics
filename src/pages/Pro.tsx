@@ -2,20 +2,22 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Icon, type IconName } from '../components/Icon';
 import { useData } from '../context/DataContext';
-import { openBilling, type Plan } from '../lib/billing';
+import { openBilling } from '../lib/billing';
 import { canPurchase } from '../lib/native';
 import { isPro } from '../lib/types';
 
-const PLANS: { id: Plan; name: string; price: number; per: string; months: number; tag?: string }[] = [
-  { id: 'monthly', name: 'Mensal', price: 15, per: '/mês', months: 1 },
-  { id: 'quarterly', name: 'Trimestral', price: 36, per: '/3 meses', months: 3, tag: 'Poupa 20%' },
-  { id: 'yearly', name: 'Anual', price: 120, per: '/ano', months: 12, tag: 'Melhor valor' },
+// Planos mensais (preços de Black Friday). Por agora só a apresentação: a compra abre quando os planos estiverem ligados ao Stripe.
+const PLANS: { id: string; name: string; price: number; was: number; ai: number; perks: string[]; hero?: boolean }[] = [
+  { id: 'pro', name: 'PRO', price: 7.99, was: 10.99, ai: 1, perks: ['Diagnóstico da banca', 'Construtor de múltiplas', 'Previsões, Value Bets e Planeamento'] },
+  { id: 'master', name: 'MASTER', price: 10.99, was: 14.99, ai: 3, perks: ['Tudo do PRO', 'Bots de alertas ao vivo', 'Clonar bots da Comunidade'], hero: true },
+  { id: 'elite', name: 'ELITE', price: 20.99, was: 27.99, ai: 5, perks: ['Tudo do MASTER', 'Todas as ferramentas e novidades', 'Prioridade no suporte'] },
 ];
+const eur = (n: number) => `${n.toFixed(2).replace('.', ',')}€`;
 
 const FEATURES: [IconName, string, string][] = [
   ['sparkles', 'Previsões', 'Probabilidades de Poisson para cada mercado dos próximos jogos.'],
   ['gem', 'Value Bets', 'Odds das casas acima da odd justa do modelo, ordenadas por valor.'],
-  ['activity', 'Planeamento Live', 'Filtra os jogos do dia pelo perfil de golos das equipas.'],
+  ['activity', 'Planeamento', 'Filtra os jogos do dia pelo perfil de golos das equipas.'],
   ['bell', 'Alertas no Telegram', 'Bots que vigiam os jogos ao vivo com as tuas regras.'],
   ['stethoscope', 'Diagnóstico', 'Descobre onde ganhas, onde perdes e quando entras em tilt.'],
 ];
@@ -79,42 +81,12 @@ export default function Pro() {
             </button>
           )}
         </div>
-      ) : !canPurchase ? (
+      ) : null}
+      {canPurchase ? (
+        <PlanGrid pro={pro} />
+      ) : !pro ? (
         <div className="card mx-auto max-w-md p-6 text-center text-sm text-sub">A tua conta está no plano gratuito.</div>
-      ) : (
-        <div className="grid items-stretch gap-4 md:grid-cols-3">
-          {PLANS.map((p) => {
-            const hero = p.id === 'yearly';
-            return (
-              <div
-                key={p.id}
-                className={`card relative flex flex-col p-6 ${hero ? 'border-amber/50 shadow-[0_20px_60px_-25px_rgba(245,179,0,0.45)] md:-translate-y-2' : ''}`}
-              >
-                {p.tag && (
-                  <span className={`absolute -top-3 left-6 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${hero ? 'bg-amber text-ink' : 'bg-white/10 text-fg'}`}>{p.tag}</span>
-                )}
-                <p className="font-semibold">{p.name}</p>
-                <p className="mt-4 flex items-baseline gap-1">
-                  <span className="nums text-4xl font-extrabold tracking-tight">{p.price}€</span>
-                  <span className="text-sub">{p.per}</span>
-                </p>
-                <p className="nums mt-1 text-xs text-dim">{(p.price / p.months).toFixed(2).replace('.', ',')}€ por mês</p>
-                <ul className="mt-5 space-y-2 text-sm text-sub">
-                  {['Todas as ferramentas PRO', 'Alertas ilimitados', 'Cancela quando quiseres'].map((t) => (
-                    <li key={t} className="flex items-center gap-2">
-                      <Icon name="check" className="h-4 w-4 text-win" strokeWidth={2.2} /> {t}
-                    </li>
-                  ))}
-                </ul>
-                <button className={`${hero ? 'btn-primary' : 'btn-ghost'} mt-6 min-h-[48px] w-full`} disabled={!!busy} onClick={() => go({ action: 'checkout', plan: p.id }, p.id)}>
-                  {busy === p.id ? 'A abrir…' : 'Escolher'}
-                  {busy !== p.id && <Icon name="arrowRight" className="h-4 w-4" />}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      ) : null}
 
       <div>
         <p className="eyebrow mb-4 text-center">O que está incluído</p>
@@ -134,6 +106,45 @@ export default function Pro() {
         <Icon name="shield" className="h-3.5 w-3.5" />
         {canPurchase && 'Pagamento seguro via Stripe. '}As previsões são estimativas estatísticas e não garantem lucro. Aposta com responsabilidade (18+).
       </p>
+    </div>
+  );
+}
+
+/** Os três planos mensais. Quem já é PRO vê os botões desativados. */
+function PlanGrid({ pro }: { pro: boolean }) {
+  return (
+    <div>
+      <p className="mb-4 flex items-center justify-center gap-2 text-center text-sm font-semibold text-amber">
+        <Icon name="tag" className="h-4 w-4" /> Preços Black Friday · plano mensal
+      </p>
+      <div className="grid items-stretch gap-4 md:grid-cols-3">
+        {PLANS.map((p) => (
+          <div key={p.id} className={`card relative flex flex-col p-6 ${p.hero ? 'border-amber/50 shadow-[0_20px_60px_-25px_rgba(245,179,0,0.45)] md:-translate-y-2' : ''}`}>
+            {p.hero && <span className="absolute -top-3 left-6 rounded-full bg-amber px-2.5 py-0.5 text-[11px] font-bold text-ink">Mais escolhido</span>}
+            <p className="font-extrabold tracking-wide">{p.name}</p>
+            <p className="mt-4 flex items-baseline gap-2">
+              <span className="nums text-4xl font-extrabold tracking-tight">{eur(p.price)}</span>
+              <span className="text-sub">/mês</span>
+            </p>
+            <p className="nums mt-1 text-xs text-dim">
+              <span className="line-through">{eur(p.was)}</span> · poupas {Math.round((1 - p.price / p.was) * 100)}%
+            </p>
+            <ul className="mt-5 flex-1 space-y-2 text-sm text-sub">
+              <li className="flex items-center gap-2 font-semibold text-fg">
+                <Icon name="sparkles" className="h-4 w-4 text-amber" /> {p.ai} {p.ai === 1 ? 'análise diária' : 'análises diárias'} com IA
+              </li>
+              {p.perks.map((t) => (
+                <li key={t} className="flex items-center gap-2">
+                  <Icon name="check" className="h-4 w-4 text-win" strokeWidth={2.2} /> {t}
+                </li>
+              ))}
+            </ul>
+            <button className={`${p.hero ? 'btn-primary' : 'btn-ghost'} mt-6 min-h-[48px] w-full`} disabled>
+              {pro ? 'Já és PRO' : 'Em breve'}
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

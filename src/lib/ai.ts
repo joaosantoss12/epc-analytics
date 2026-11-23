@@ -60,6 +60,9 @@ export interface AiAnswer {
   stamp: string;
   /** Resumo do que a IA pensou (só a Gemini o dá), em parágrafos com títulos a `**negrito**`. */
   thought?: string;
+  /** Veio já feita, ao abrir o jogo (a última análise deste jogo); `mine` se foi este utilizador que a pediu. */
+  shared?: boolean;
+  mine?: boolean;
 }
 
 export type AiResult = AiAnswer | { error: string; left?: number };
@@ -114,6 +117,8 @@ export async function aiTips(
   snapshot: object,
   options: AiOption[],
   onStep?: (s: AiStep) => void,
+  /** Reanalisar: ignora a análise guardada e gasta a do dia. */
+  fresh = false,
 ): Promise<AiResult> {
   const { data: auth } = await supabase.auth.getSession();
   let res: Response;
@@ -121,7 +126,7 @@ export async function aiTips(
     res = await fetch(`${functionsUrl}/ai-tips`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: anonKey, Authorization: `Bearer ${auth.session?.access_token ?? anonKey}` },
-      body: JSON.stringify({ mode, fixture, minute, snapshot, options, stream: true }),
+      body: JSON.stringify({ mode, fixture, minute, snapshot, options, stream: true, ...(fresh ? { fresh: true } : {}) }),
     });
   } catch {
     return { error: 'Não foi possível contactar a IA. Vê a ligação à internet.' };
@@ -148,6 +153,27 @@ export async function aiTips(
     return out;
   }
   return { error: typeof data?.error === 'string' ? data.error : 'Não foi possível contactar a IA.', left: typeof data?.left === 'number' ? data.left : undefined };
+}
+
+/**
+ * A última análise deste jogo (de qualquer utilizador), se ainda for recente, sem gastar nada. `answer: null` se não
+ * houver; `left` são as análises que restam hoje a este utilizador. Falhar aqui não é erro: fica só o botão.
+ */
+export async function aiPeek(mode: AiMode, fixture: number): Promise<{ answer: AiAnswer | null; left: number | null }> {
+  try {
+    const { data: auth } = await supabase.auth.getSession();
+    const res = await fetch(`${functionsUrl}/ai-tips`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: anonKey, Authorization: `Bearer ${auth.session?.access_token ?? anonKey}` },
+      body: JSON.stringify({ mode, fixture, peek: true }),
+    });
+    const d = (await res.json()) as Record<string, unknown>;
+    const left = typeof d.left === 'number' ? d.left : null;
+    if (!res.ok || d.none || !Array.isArray(d.picks)) return { answer: null, left };
+    return { answer: { ...(d as unknown as AiAnswer), stamp: '' }, left };
+  } catch {
+    return { answer: null, left: null };
+  }
 }
 
 /** Marca curta (hash FNV-1a) de um texto: serve para saber se as odds/linhas mudaram desde a última análise. */

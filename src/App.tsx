@@ -4,10 +4,12 @@ import { NewPassword } from "./components/NewPassword";
 import { Onboarding } from "./components/Onboarding";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { DataProvider } from "./context/DataContext";
+import { SingleBetHost } from "./components/SingleBet";
 import { hasSupabase } from "./lib/supabase";
 import { EMBED } from "./lib/embed";
-import { lazy, Suspense, type ReactNode } from "react";
-import { ProGate } from "./components/ProGate";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { AdminGate, ProGate } from "./components/ProGate";
+import { trackView } from "./lib/track";
 import { SkeletonList } from "./components/ui";
 import Bets from "./pages/Bets";
 import Dashboard from "./pages/Dashboard";
@@ -30,6 +32,9 @@ const Pro = lazy(() => import("./pages/Pro"));
 const Craques = lazy(() => import("./pages/Craques"));
 const Carreira = lazy(() => import("./pages/Carreira"));
 const Privacy = lazy(() => import("./pages/Privacy"));
+const BankEvolution = lazy(() => import("./pages/BankEvolution"));
+const Premium = lazy(() => import("./pages/Premium"));
+const Traffic = lazy(() => import("./pages/Traffic"));
 
 const page = (el: ReactNode) => (
   <Suspense
@@ -52,6 +57,10 @@ const pro = (title: string, hint: string, el: ReactNode) =>
 function Shell() {
   const { session, loading, recovery } = useAuth();
   const { pathname } = useLocation();
+  // Tráfego: cada página vista (também o login e a privacidade); o painel dividido não conta.
+  useEffect(() => {
+    if (!EMBED && !loading && hasSupabase) trackView(session ? pathname : pathname === "/privacidade" ? pathname : "/login");
+  }, [pathname, loading, session]);
   if (!hasSupabase)
     return (
       <p className="p-8 text-loss">
@@ -75,6 +84,8 @@ function Shell() {
         <Route element={<Layout />}>
           <Route index element={<Dashboard />} />
           <Route path="banca" element={<Bets />} />
+          <Route path="evolucao" element={page(<BankEvolution />)} />
+          <Route path="premium" element={page(<Premium />)} />
           <Route path="definicoes" element={<Settings />} />
           <Route path="jogos" element={page(<Games />)} />
           <Route path="multiplas" element={page(<Multiples />)} />
@@ -105,7 +116,7 @@ function Shell() {
           <Route
             path="live"
             element={pro(
-              "Planeamento Live",
+              "Planeamento",
               "Filtra os jogos pelo perfil de golos das equipas.",
               <LivePlan />,
             )}
@@ -118,14 +129,7 @@ function Shell() {
               <Alerts />,
             )}
           />
-          <Route
-            path="tips"
-            element={pro(
-              "Tips do modelo",
-              "Green, red e profit de todas as tips da Previsão.",
-              <TipStats />,
-            )}
-          />
+          <Route path="tips" element={page(<AdminGate><TipStats /></AdminGate>)} />
           <Route
             path="diagnostico"
             element={pro(
@@ -134,7 +138,8 @@ function Shell() {
               <Diagnosis />,
             )}
           />
-          <Route path="quadro" element={page(<Board />)} />
+          <Route path="quadro" element={page(<AdminGate><Board /></AdminGate>)} />
+          <Route path="admin/trafego" element={page(<AdminGate><Traffic /></AdminGate>)} />
           <Route path="comunidade" element={page(<Community />)} />
           <Route path="pro" element={page(<Pro />)} />
           <Route path="craques" element={page(<Craques />)} />
@@ -143,6 +148,7 @@ function Shell() {
         </Route>
       </Routes>
       {!EMBED && (recovery ? <NewPassword /> : <Onboarding />)}
+      <SingleBetHost />
     </DataProvider>
   );
 }

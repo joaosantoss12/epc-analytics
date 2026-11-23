@@ -4,6 +4,7 @@ import { odd as fmtOdd, plainPct } from '../lib/format';
 import { betScore, fairOdd, FAMILY_LABEL, provenQ, type Backtest, type Proof } from '../lib/poisson';
 import type { Tier } from '../lib/engine';
 import type { Settle } from '../lib/tipLog';
+import { SingleBtn } from './SingleBet';
 import { Icon, type IconName } from './Icon';
 import { MarketIcon } from './MarketIcon';
 
@@ -95,7 +96,7 @@ export function PickBox({
   note?: string;
   /** Taxa de acerto comprovada no teste às cegas desta liga, para este tipo de mercado e faixa. */
   proof?: Proof | null;
-  onAdd: (p: PickCand, odd: number) => void;
+  onAdd: (p: PickCand, odd: number, single?: boolean) => void;
 }) {
   const [added, setAdded] = useState(false);
   const st = PICK_STYLE[kind];
@@ -126,6 +127,7 @@ export function PickBox({
           <Icon name={added ? 'check' : 'plus'} className="h-3.5 w-3.5" strokeWidth={2.2} />
           {added ? 'Adicionado' : 'Múltipla'}
         </button>
+        <SingleBtn icon label={pick.full} onClick={() => onAdd(pick, odd, true)} />
       </div>
       <p className="nums flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-sub">
         <span>
@@ -176,7 +178,7 @@ export function PickBox({
 }
 
 /** Alternativa do Top 5 (#2 a #5): o essencial da caixa principal numa linha, com o botão da múltipla. */
-export function PickRow({ rank, pick, book, onAdd }: { rank: number; pick: PickCand; book: string; onAdd: (p: PickCand, odd: number) => void }) {
+export function PickRow({ rank, pick, book, onAdd }: { rank: number; pick: PickCand; book: string; onAdd: (p: PickCand, odd: number, single?: boolean) => void }) {
   const [added, setAdded] = useState(false);
   const odd = pick.odd ?? +fairOdd(pick.q).toFixed(2);
   return (
@@ -221,6 +223,7 @@ export function PickRow({ rank, pick, book, onAdd }: { rank: number; pick: PickC
       >
         <Icon name={added ? 'check' : 'plus'} className="h-4 w-4" strokeWidth={2.2} />
       </button>
+      <SingleBtn icon label={pick.full} onClick={() => onAdd(pick, odd, true)} />
     </li>
   );
 }

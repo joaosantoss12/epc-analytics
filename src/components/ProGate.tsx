@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { useData } from '../context/DataContext';
 import { canPurchase } from '../lib/native';
 import { isPro } from '../lib/types';
@@ -28,4 +28,12 @@ export function ProGate({ title, hint, children }: { title: string; hint: string
       </div>
     </div>
   );
+}
+
+/** Páginas internas: só administradores (os outros vão para o início). */
+export function AdminGate({ children }: { children: ReactNode }) {
+  const { profile, loading } = useData();
+  if (loading && !profile) return null;
+  if (!profile?.is_admin) return <Navigate to="/" replace />;
+  return <>{children}</>;
 }

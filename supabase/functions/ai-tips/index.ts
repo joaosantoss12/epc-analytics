@@ -7,16 +7,17 @@
 // Cache partilhada por conteúdo (o mesmo retrato = a mesma resposta, sem gastar) e teto diário por utilizador e total.
 // Com `stream: true` no pedido responde aos bocados (SSE, um evento JSON de cada vez), para a ficha mostrar o resumo
 // do pensamento da IA enquanto ela trabalha (só a Gemini o dá; com as outras chega só o fim).
-// Fornecedor: o que `AI_PROVIDER` disser (gemini | mistral | claude); sem ele, o primeiro com chave: Gemini
+// Fornecedor: o que `AI_PROVIDER` disser (groq | gemini | mistral | claude); sem ele, o primeiro com chave: Groq
+// (`GROQ_API_KEY`, plano grátis, não treina com os pedidos; a lista de mercados é cortada para caber), Gemini
 // (`GEMINI_API_KEY`, pago com faturação no AI Studio: o grátis não pode servir utilizadores no Espaço Económico
 // Europeu, Portugal incluído), Mistral (`MISTRAL_API_KEY`, plano grátis) e, por fim, a Claude (`ANTHROPIC_API_KEY`).
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { admin, cors, json } from '../_shared/apifootball.ts';
 
-type Provider = 'gemini' | 'mistral' | 'claude';
-const KEYS: Record<Provider, string> = { gemini: 'GEMINI_API_KEY', mistral: 'MISTRAL_API_KEY', claude: 'ANTHROPIC_API_KEY' };
+type Provider = 'groq' | 'gemini' | 'mistral' | 'claude';
+const KEYS: Record<Provider, string> = { groq: 'GROQ_API_KEY', gemini: 'GEMINI_API_KEY', mistral: 'MISTRAL_API_KEY', claude: 'ANTHROPIC_API_KEY' };
 const FORCED = Deno.env.get('AI_PROVIDER') ?? '';
-const PROVIDER: Provider = Object.hasOwn(KEYS, FORCED) ? (FORCED as Provider) : (['gemini', 'mistral'] as const).find((p) => Deno.env.get(KEYS[p])) ?? 'claude';
+const PROVIDER: Provider = Object.hasOwn(KEYS, FORCED) ? (FORCED as Provider) : (['groq', 'gemini', 'mistral'] as const).find((p) => Deno.env.get(KEYS[p])) ?? 'claude';
 const CLAUDE_MODEL = 'claude-opus-5-5';
 /** Troca o modelo principal do fornecedor ativo sem novo deploy (um nome que não exista cai no de reserva). */
 const MODEL = Deno.env.get('AI_MODEL');
@@ -443,6 +444,100 @@ async function mistral(mode: Mode, content: string): Promise<Gen> {
   });
 }
 
+// --- Groq (plano grátis, API de chat no formato da OpenAI; não treina com os pedidos; não mostra pensamento) --------
+// Grátis: por modelo, 30 pedidos/min, 8 mil tokens/min e 200 mil tokens/dia. Cada modelo tem a sua quota, por isso o
+// de reserva (20b) dobra o que há por dia. O pedido tem de caber nos tokens/min: a lista de mercados é cortada.
+
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODELS = [MODEL || 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+/** Tokens por minuto do plano (8 mil no grátis); `AI_TPM` sobe-o num plano pago, sem novo deploy. */
+const GROQ_TPM = Number(Deno.env.get('AI_TPM') ?? 8000);
+const GROQ_OUT = 3000;
+
+/** 429 por minuto ou por dia (os dois passam ao modelo de reserva, que tem quota própria); 413 = pedido maior que o limite. */
+const groqFail = (status: number, msg: string): Fail | null =>
+  status === 429
+    ? /per day|TPD|RPD/i.test(msg)
+      ? { error: 'A IA grátis chegou ao limite de hoje. Tenta amanhã.', status: 503, retry: true }
+      : busy(true)
+    : status === 413
+      ? { error: 'O retrato do jogo é grande demais para a IA grátis.', status: 502 }
+      : null;
+
+/** Tokens estimados (português e JSON dão ~3 caracteres por token; por excesso, para não passar o limite). */
+const toks = (s: string) => Math.ceil(s.length / 3);
+
+/**
+ * Os mercados mais úteis primeiro, um de cada grupo à vez (para não ficar só com golos): dentro do grupo, os com odd,
+ * probabilidade entre 15% e 90% e mais confiança. A IA só vê os primeiros que couberem no orçamento.
+ */
+function ranked(options: Opt[]): Opt[] {
+  const score = (o: Opt) => (o.c ?? 40) + (o.o ? 20 : 0) - (o.q > 0.9 || o.q < 0.15 ? 60 : 0);
+  const groups = new Map<string, Opt[]>();
+  for (const o of options) groups.set(o.g, [...(groups.get(o.g) ?? []), o]);
+  const lists = [...groups.values()].map((g) => g.sort((a, b) => score(b) - score(a)));
+  const out: Opt[] = [];
+  for (let i = 0; out.length < options.length; i++) for (const g of lists) if (g[i]) out.push(g[i]);
+  return out;
+}
+
+async function groq(mode: Mode, snapshot: string, options: Opt[]): Promise<Gen> {
+  const system = mode === 'pre' ? SYSTEM_PRE : SYSTEM;
+  // O que sobra para a lista depois do sistema, do retrato, da resposta e de uma margem.
+  let room = (GROQ_TPM - GROQ_OUT - 300 - toks(system) - toks(contentFor(mode, snapshot, ''))) * 3;
+  const rows: string[] = [];
+  for (const o of ranked(options)) {
+    const r = row(o);
+    if (r.length + 1 > room) break;
+    rows.push(r);
+    room -= r.length + 1;
+  }
+  if (rows.length < 5) return { error: 'O retrato do jogo é grande demais para a IA grátis.', status: 502 };
+  const content = contentFor(mode, snapshot, rows.join('\n'));
+  return withReserve(GROQ_MODELS, async (model) => {
+    let res: Response;
+    try {
+      res = await fetch(GROQ_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${Deno.env.get(KEYS.groq)}` },
+        body: JSON.stringify({
+          model,
+          max_completion_tokens: GROQ_OUT,
+          reasoning_effort: mode === 'pre' ? 'medium' : 'low',
+          include_reasoning: false,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content },
+          ],
+          response_format: { type: 'json_schema', json_schema: { name: 'analise', schema: schemaFor(mode), strict: true } },
+        }),
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch {
+      return SLOW;
+    }
+    const b = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = errMessage(b);
+      console.error('ai-tips', mode, model, res.status, msg);
+      return httpFail(res.status, msg, groqFail(res.status, msg));
+    }
+    const c = b?.choices?.[0];
+    console.log('ai-tips usage', model, rows.length, '/', options.length, JSON.stringify(b?.usage));
+    if (c?.finish_reason === 'length') return { error: 'A análise ficou a meio. Tenta outra vez.', status: 502, retry: true };
+    if (c?.finish_reason === 'content_filter') return { error: 'A IA recusou analisar este jogo.', status: 502 };
+    return parsed(c?.message?.content);
+  });
+}
+
+const row = (o: Opt) => `${o.k} | ${o.g} | ${o.l} | q ${(o.q * 100).toFixed(1)}% | odd ${o.o ?? '—'} | conf ${o.c ?? '—'}`;
+
+function contentFor(mode: Mode, snapshot: string, table: string) {
+  return mode === 'pre'
+    ? `Antevisão do jogo (JSON):\n${snapshot}\n\nMercados (chave | mercado | aposta | probabilidade do modelo | odd da casa | confiança):\n${table}`
+    : `Retrato do jogo (JSON):\n${snapshot}\n\nMercados (chave | mercado | aposta | probabilidade do motor | odd ao vivo | confiança):\n${table}`;
+}
+
 function parseOptions(raw: unknown): Opt[] | null {
   if (!Array.isArray(raw) || !raw.length || raw.length > MAX_OPTIONS) return null;
   const out: Opt[] = [];
@@ -487,37 +582,55 @@ Deno.serve(async (req) => {
   const fixture = body.fixture;
   const mode: Mode = body.mode === 'pre' ? 'pre' : 'live';
   const minute = body.minute;
+  const uid = user.user.id;
+  const usedKey = `ai-usage:${day()}:${uid}`;
+  const totalKey = `ai-usage:${day()}`;
+  /** A última análise feita a este jogo (por qualquer utilizador): é a que aparece a quem abre o jogo depois. */
+  const lastKey = `ai:last:${mode}:${fixture}`;
+
+  // `peek`: só mostra a última análise do jogo, se ainda for recente (pré-jogo 6 h, ao vivo 15 min). Não gasta nada.
+  if (body.peek === true) {
+    if (!Number.isInteger(fixture)) return json({ error: 'Pedido inválido.' }, 400);
+    const [{ data: l }, used] = await Promise.all([admin.from('api_cache').select('data, fetched_at').eq('key', lastKey).maybeSingle(), count(usedKey)]);
+    const left = Math.max(0, USER_DAILY - used);
+    const maxAge = mode === 'pre' ? CACHE_S : 15 * 60;
+    if (!l || (Date.now() - new Date(l.fetched_at).getTime()) / 1000 >= maxAge) return json({ none: true, left });
+    const { by, minute: m, ...saved } = l.data as Saved & { by?: string; minute?: number | null };
+    return json({ ...saved, cached: true, shared: true, mine: by === uid, minute: m ?? null, at: l.fetched_at, left });
+  }
+
   const options = parseOptions(body.options);
   const snapshot = body.snapshot && typeof body.snapshot === 'object' && !Array.isArray(body.snapshot) ? JSON.stringify(body.snapshot) : '';
   // Pré-jogo não tem minuto; ao vivo tem de ter.
   const okMinute = mode === 'pre' ? minute == null : isNum(minute) && minute >= 0 && minute <= 130;
   if (!Number.isInteger(fixture) || !okMinute || !options || !snapshot || snapshot.length > MAX_SNAPSHOT) return json({ error: 'Pedido inválido.' }, 400);
-
-  const uid = user.user.id;
-  const usedKey = `ai-usage:${day()}:${uid}`;
-  const totalKey = `ai-usage:${day()}`;
+  /** `fresh`: reanalisar mesmo que já haja análise igual guardada (gasta a análise do dia). */
+  const fresh = body.fresh === true;
 
   // Cache por conteúdo: só o mesmo retrato e a mesma lista dão a mesma resposta (ninguém mexe na de outro).
   // No pré-jogo isto faz com que quem abre o mesmo jogo com as mesmas odds receba a análise já feita, sem gastar.
   const cacheKey = `ai:${mode}:${fixture}:${await sha(`${snapshot}\n${JSON.stringify(options)}`)}`;
-  const { data: hit } = await admin.from('api_cache').select('data, fetched_at').eq('key', cacheKey).maybeSingle();
+  const { data: hit } = fresh ? { data: null } : await admin.from('api_cache').select('data, fetched_at').eq('key', cacheKey).maybeSingle();
   if (hit && (Date.now() - new Date(hit.fetched_at).getTime()) / 1000 < CACHE_S) {
     return json({ ...(hit.data as Saved), cached: true, at: hit.fetched_at, left: Math.max(0, USER_DAILY - (await count(usedKey))) });
   }
 
   const [used, total] = await Promise.all([count(usedKey), count(totalKey)]);
-  if (used >= USER_DAILY) return json({ error: `Chegaste às ${USER_DAILY} análises com IA de hoje. Amanhã há mais.`, left: 0 }, 429);
+  if (used >= USER_DAILY)
+    return json({ error: USER_DAILY === 1 ? 'Já usaste a análise com IA de hoje. Amanhã há mais.' : `Chegaste às ${USER_DAILY} análises com IA de hoje. Amanhã há mais.`, left: 0 }, 429);
   if (total >= TOTAL_DAILY) return json({ error: 'A IA atingiu o limite de hoje. Tenta amanhã.', left: USER_DAILY - used }, 429);
 
   const keys = options.map((o) => o.k);
-  const table = options.map((o) => `${o.k} | ${o.g} | ${o.l} | q ${(o.q * 100).toFixed(1)}% | odd ${o.o ?? '—'} | conf ${o.c ?? '—'}`).join('\n');
-  const content =
-    mode === 'pre'
-      ? `Antevisão do jogo (JSON):\n${snapshot}\n\nMercados (chave | mercado | aposta | probabilidade do modelo | odd da casa | confiança):\n${table}`
-      : `Retrato do jogo (JSON):\n${snapshot}\n\nMercados (chave | mercado | aposta | probabilidade do motor | odd ao vivo | confiança):\n${table}`;
+  const content = contentFor(mode, snapshot, options.map(row).join('\n'));
 
   const generate = (step?: (s: Step) => void) =>
-    PROVIDER === 'gemini' ? gemini(mode, content, step) : PROVIDER === 'mistral' ? mistral(mode, content) : claude(mode, content);
+    PROVIDER === 'groq'
+      ? groq(mode, snapshot, options)
+      : PROVIDER === 'gemini'
+        ? gemini(mode, content, step)
+        : PROVIDER === 'mistral'
+          ? mistral(mode, content)
+          : claude(mode, content);
 
   /** Valida a resposta, guarda-a na cache e conta a análise: o corpo para o cliente e o código HTTP. */
   const finish = async (gen: Gen): Promise<{ out: Record<string, unknown>; status: number }> => {
@@ -535,7 +648,12 @@ Deno.serve(async (req) => {
     const thought = (gen.thought ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, MAX_THOUGHT);
     const saved: Saved = { read: str(answer.read, 400), picks, ...(thought ? { thought } : {}) };
     const at = new Date().toISOString();
-    await Promise.all([admin.from('api_cache').upsert({ key: cacheKey, data: saved, fetched_at: at }), setCount(usedKey, used + 1), setCount(totalKey, total + 1)]);
+    await Promise.all([
+      admin.from('api_cache').upsert({ key: cacheKey, data: saved, fetched_at: at }),
+      admin.from('api_cache').upsert({ key: lastKey, data: { ...saved, by: uid, minute: mode === 'live' ? minute : null }, fetched_at: at }),
+      setCount(usedKey, used + 1),
+      setCount(totalKey, total + 1),
+    ]);
     return { out: { ...saved, cached: false, at, left: Math.max(0, USER_DAILY - used - 1) }, status: 200 };
   };
 

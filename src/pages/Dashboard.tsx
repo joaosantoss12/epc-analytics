@@ -29,8 +29,9 @@ const PAGES: PageGuide[] = [
     steps: [
       'Em “Gerir banca” crias uma ou mais bancas, com valor inicial, meta e depósitos ou levantamentos.',
       'Em “Nova aposta” registas simples, múltiplas, BetBuilders ou apostas em jogadores. Ao lado do mercado escolhes PRE (pré-jogo) ou LIVE (ao vivo).',
-      'Os períodos (Sempre, 7 dias, 30 dias, Este mês, Este ano) mudam as estatísticas, a meta e a evolução da banca.',
-      'Mais abaixo tens a lista de apostas (pré-jogo com risco azul, ao vivo com risco amarelo), os rankings por mercado, casa e competição, e o calendário de resultados.',
+      'Os períodos (Sempre, 7 dias, 30 dias, Este mês, Este ano) mudam as estatísticas do topo.',
+      'Mais abaixo tens a lista de apostas (pré-jogo com risco azul, ao vivo com risco amarelo). Clica com o botão direito numa aposta para a marcar como ganha, perdida ou anulada sem a abrir.',
+      'A meta, o gráfico de evolução, os rankings por mercado, casa e competição e o calendário estão em “Evolução Banca”.',
       'Nas Definições ficas só com os mercados que usas: os que escreves ficam guardados e podes tirar os predefinidos.',
     ],
     shots: [shot('banca', 'Resumo da banca com lucro, ROI, meta e evolução'), shot('banca-nova', 'Formulário de nova aposta'), shot('banca-lista', 'Lista de apostas com resultados e lucro')],
@@ -95,7 +96,7 @@ const PAGES: PageGuide[] = [
     id: 'live',
     to: '/live',
     icon: 'activity',
-    title: 'Planeamento Live',
+    title: 'Planeamento',
     pro: true,
     intro: 'Encontra os jogos certos para entrar ao vivo, com base no que as equipas fazem esta época.',
     steps: [
@@ -135,20 +136,6 @@ const PAGES: PageGuide[] = [
     shots: [shot('alertas', 'Lista de bots de alertas')],
   },
   {
-    id: 'tips',
-    to: '/tips',
-    icon: 'chart',
-    title: 'Tips do modelo',
-    pro: true,
-    intro: 'Todas as tips que a Previsão mostrou e como acabaram. É a prova dos números do modelo.',
-    steps: [
-      'Filtra por origem (Pré-jogo, Ao vivo, Jogadores…) e período.',
-      'Vês profit, ROI e acerto com uma stake fixa que podes mudar.',
-      'A secção “Qualidade do valor” mostra se o modelo bate a odd de fecho.',
-    ],
-    shots: [shot('tips', 'Resultados das tips do modelo')],
-  },
-  {
     id: 'diagnostico',
     to: '/diagnostico',
     icon: 'stethoscope',
@@ -160,19 +147,6 @@ const PAGES: PageGuide[] = [
       'Os pontos fortes e os pontos “a corrigir” vêm com os números que os justificam.',
     ],
     shots: [shot('diagnostico', 'Diagnóstico da banca com conclusões')],
-  },
-  {
-    id: 'quadro',
-    to: '/quadro',
-    icon: 'pitch',
-    title: 'Quadro tático',
-    intro: 'Arrasta os jogadores, desenha movimentos e guarda a tua leitura do jogo.',
-    steps: [
-      'Escolhe as formações das duas equipas.',
-      'Usa Mover, Seta e Desenho para marcar jogadas; escreve notas ao lado.',
-      'Guarda o quadro para o reabrir mais tarde.',
-    ],
-    shots: [shot('quadro', 'Quadro tático com duas formações')],
   },
   {
     id: 'comunidade',

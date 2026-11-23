@@ -1,19 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { BankrollManager } from '../components/BankrollManager';
 import { BankrollSelect } from '../components/BankrollSelect';
 import { BetForm } from '../components/BetForm';
-import { Calendar } from '../components/Calendar';
-import { EvolutionChart } from '../components/EvolutionChart';
+import { BetMenu, useLongPress, type BetMenuState } from '../components/BetMenu';
 import { FilterPanel } from '../components/FilterPanel';
-import { Rankings } from '../components/Rankings';
+import { Icon } from '../components/Icon';
 import { Stat } from '../components/Stat';
 import { useData, useScoped } from '../context/DataContext';
 import { exportCsv, printReport } from '../lib/export';
 import { EMPTY_FILTERS, applyFilters, countActive, type BetFilters } from '../lib/filters';
 import { fmtDate, money, odd, pct, plainPct, signed, toneOf } from '../lib/format';
-import { evolution, summarize } from '../lib/stats';
+import { summarize } from '../lib/stats';
+import { PERIODS, periodStart } from '../lib/periods';
 import { BetMatch } from '../components/BetMatch';
-import { BET_TYPE_LABEL, MOMENT_LABEL, MOMENT_STYLE, STATUS_LABEL, STATUS_STYLE, type Bet, type BetStatus, type Moment } from '../lib/types';
+import { BET_TYPE_LABEL, MOMENT_LABEL, MOMENT_STYLE, STATUS_LABEL, STATUS_STYLE, type Bet, type BetInput, type BetStatus, type Moment } from '../lib/types';
 
 const QUICK: { key: string; label: string; statuses: BetStatus[] }[] = [
   { key: 'all', label: 'Todas', statuses: [] },
@@ -22,29 +23,16 @@ const QUICK: { key: string; label: string; statuses: BetStatus[] }[] = [
   { key: 'pending', label: 'Pendentes', statuses: ['pending'] },
 ];
 
-const PERIODS = [
-  { key: 'all', label: 'Sempre' },
-  { key: '7', label: '7 dias' },
-  { key: '30', label: '30 dias' },
-  { key: 'month', label: 'Este mês' },
-  { key: 'year', label: 'Este ano' },
-] as const;
-
-function periodStart(key: (typeof PERIODS)[number]['key']) {
-  const now = new Date();
-  if (key === 'all') return '';
-  if (key === 'month') return new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString('sv-SE');
-  if (key === 'year') return `${now.getFullYear()}-01-01`;
-  return new Date(now.getTime() - Number(key) * 86400000).toLocaleDateString('sv-SE');
-}
-
-/** Banca: resumo (estatísticas, meta, evolução, rankings, calendário) e a lista de apostas, com os mesmos filtros. */
+/** Banca: resumo (estatísticas) e o histórico de apostas, com os mesmos filtros. Meta, evolução, rankings e calendário estão em Evolução Banca. */
 export default function Bets() {
   const { profile, loading, deleteBets, setBetStatus } = useData();
   const scoped = useScoped();
   const [filters, setFilters] = useState<BetFilters>(EMPTY_FILTERS);
   const [panel, setPanel] = useState(false);
   const [editing, setEditing] = useState<Bet | 'new' | null>(null);
+  const [copy, setCopy] = useState<Bet | null>(null);
+  const [menu, setMenu] = useState<BetMenuState | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const [manage, setManage] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [limit, setLimit] = useState(50);
@@ -56,11 +44,7 @@ export default function Bets() {
   const active = countActive(filters);
   const quick = QUICK.find((q) => q.statuses.join() === filters.statuses.join())?.key;
   const period = filters.to ? undefined : PERIODS.find((p) => periodStart(p.key) === filters.from)?.key;
-  const evo = useMemo(
-    () => evolution(scoped.bets, balance.initial, scoped.movements).filter((p) => (!filters.from || p.date >= filters.from) && (!filters.to || p.date <= filters.to)),
-    [scoped.bets, scoped.movements, balance.initial, filters.from, filters.to],
-  );
-  const goal = scoped.bankrolls.length === 1 ? scoped.bankrolls[0].goal : null;
+  const openMenu = (bet: Bet, x: number, y: number) => setMenu({ bet, x, y });
 
   const toggle = (id: string) =>
     setSelected((prev) => {
@@ -85,6 +69,9 @@ export default function Bets() {
         </div>
         <div className="flex flex-wrap gap-2">
           <BankrollSelect />
+          <Link to="/evolucao" className="btn-ghost">
+            <Icon name="trendUp" className="h-4 w-4" /> Evolução
+          </Link>
           <button className="btn-ghost" onClick={() => setManage(true)}>
             Gerir banca
           </button>
@@ -133,25 +120,6 @@ export default function Bets() {
         <Stat label="Pendentes" value={s.pending} tone="text-wait" />
       </div>
 
-      {goal ? (
-        <div className="card p-4">
-          <div className="flex justify-between text-sm">
-            <span className="font-semibold">🎯 Meta da banca</span>
-            <span className="nums text-sub">
-              {money(balance.current, profile)} / {money(goal, profile)}
-            </span>
-          </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.06]">
-            <div className="h-full rounded-full bg-amber" style={{ width: `${Math.max(0, Math.min(100, (balance.current / goal) * 100))}%` }} />
-          </div>
-        </div>
-      ) : null}
-
-      <div className="card p-5">
-        <h2 className="mb-3 font-bold">Evolução da banca</h2>
-        <EvolutionChart data={evo} />
-      </div>
-
       <div className="flex items-end justify-between gap-3 pt-2">
         <h2 className="text-lg font-extrabold">Apostas</h2>
         <p className="flex items-center gap-3 text-xs text-sub" aria-label="Legenda das cores">
@@ -161,6 +129,7 @@ export default function Bets() {
           <span className="flex items-center gap-1.5">
             <span className="h-3 w-1 rounded-full bg-amber" aria-hidden /> Ao vivo
           </span>
+          <span className="hidden lg:inline">· Botão direito numa aposta para ações rápidas</span>
         </p>
       </div>
       <div className="!mt-3 flex flex-wrap items-center gap-2">
@@ -245,7 +214,14 @@ export default function Bets() {
               </thead>
               <tbody>
                 {rows.slice(0, limit).map((b) => (
-                  <tr key={b.id} onClick={() => setEditing(b)} className={`cursor-pointer border-b border-line/60 transition-colors ${MOMENT_STYLE[b.moment].row}`}>
+                  <tr
+                    key={b.id}
+                    onClick={() => setEditing(b)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      openMenu(b, e.clientX, e.clientY);
+                    }}
+                    className={`cursor-pointer border-b border-line/60 transition-colors ${MOMENT_STYLE[b.moment].row}`}>
                     <td className={`p-3 ${MOMENT_STYLE[b.moment].stripe}`} onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" className="accent-amber" checked={selected.has(b.id)} onChange={() => toggle(b.id)} />
                     </td>
@@ -275,24 +251,7 @@ export default function Bets() {
           {/* Cartões (mobile) */}
           <div className="space-y-2 md:hidden">
             {rows.slice(0, limit).map((b) => (
-              <button key={b.id} onClick={() => setEditing(b)} className={`card w-full p-4 text-left ${MOMENT_STYLE[b.moment].row} ${MOMENT_STYLE[b.moment].stripe}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <BetMatch b={b} className="font-semibold" />
-                  <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[b.status]}`}>{STATUS_LABEL[b.status]}</span>
-                </div>
-                <div className="mt-1 flex items-center gap-1.5 text-xs text-dim">
-                  <MomentTag m={b.moment} />
-                  <span className="truncate">
-                    {fmtDate(b.event_date)} · {b.market || '—'} · {b.bookmaker ?? '—'}
-                  </span>
-                </div>
-                <div className="nums mt-2 flex justify-between text-sm">
-                  <span>
-                    @{odd(b.odd)} · {money(b.stake, profile)}
-                  </span>
-                  <span className={`font-semibold ${toneOf(b.profit)}`}>{b.status === 'pending' ? '—' : signed(b.profit, profile)}</span>
-                </div>
-              </button>
+              <BetCard key={b.id} b={b} onOpen={() => setEditing(b)} onMenu={(x, y) => openMenu(b, x, y)} />
             ))}
           </div>
 
@@ -304,14 +263,83 @@ export default function Bets() {
         </>
       )}
 
-      <div className="grid gap-5 pt-2 xl:grid-cols-2">
-        <Rankings bets={rows} />
-        <Calendar bets={scoped.bets} />
-      </div>
-
       {panel && <FilterPanel value={filters} onApply={setFilters} onClose={() => setPanel(false)} />}
       {editing && <BetForm bet={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+      {copy && <BetForm initial={dupe(copy)} onClose={() => setCopy(null)} />}
+      {menu && (
+        <BetMenu
+          state={menu}
+          onClose={closeMenu}
+          onEdit={(b, patch) => setEditing(patch ? { ...b, ...patch } : b)}
+          onDuplicate={setCopy}
+          onSelect={(b) => toggle(b.id)}
+        />
+      )}
       {manage && <BankrollManager onClose={() => setManage(false)} />}
+    </div>
+  );
+}
+
+/** Cópia de uma aposta para registar de novo (pendente, sem id nem lucro). */
+function dupe(b: Bet): Partial<BetInput> {
+  const { id: _id, profit: _p, created_at: _c, ...rest } = b;
+  void _id;
+  void _p;
+  void _c;
+  return { ...rest, status: 'pending', cashout_amount: null };
+}
+
+/** Cartão de aposta (telemóvel): toque abre a edição; toque longo ou o botão de menu abre as ações rápidas. */
+function BetCard({ b, onOpen, onMenu }: { b: Bet; onOpen: () => void; onMenu: (x: number, y: number) => void }) {
+  const { profile } = useData();
+  const press = useLongPress(onMenu);
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => !press.fired.current && onOpen()}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        onOpen();
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu(e.clientX, e.clientY);
+      }}
+      {...press.handlers}
+      className={`card w-full cursor-pointer select-none p-4 text-left [-webkit-touch-callout:none] ${MOMENT_STYLE[b.moment].row} ${MOMENT_STYLE[b.moment].stripe}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <BetMatch b={b} className="font-semibold" />
+        <span className="flex shrink-0 items-center gap-1">
+          <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[b.status]}`}>{STATUS_LABEL[b.status]}</span>
+          <button
+            type="button"
+            aria-label="Ações rápidas"
+            className="-mr-2 grid h-9 w-9 place-items-center rounded-lg text-dim hover:bg-white/[0.06] hover:text-fg"
+            onClick={(e) => {
+              e.stopPropagation();
+              const r = e.currentTarget.getBoundingClientRect();
+              onMenu(r.right - 224, r.bottom + 4);
+            }}
+          >
+            <Icon name="menu" className="h-4 w-4" />
+          </button>
+        </span>
+      </div>
+      <div className="mt-1 flex items-center gap-1.5 text-xs text-dim">
+        <MomentTag m={b.moment} />
+        <span className="truncate">
+          {fmtDate(b.event_date)} · {b.market || '—'} · {b.bookmaker ?? '—'}
+        </span>
+      </div>
+      <div className="nums mt-2 flex justify-between text-sm">
+        <span>
+          @{odd(b.odd)} · {money(b.stake, profile)}
+        </span>
+        <span className={`font-semibold ${toneOf(b.profit)}`}>{b.status === 'pending' ? '—' : signed(b.profit, profile)}</span>
+      </div>
     </div>
   );
 }

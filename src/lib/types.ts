@@ -19,6 +19,8 @@ export interface Profile {
   odds_bookmaker?: number | null;
   /** Mercados predefinidos que o utilizador tirou das sugestões (Definições). */
   hidden_markets?: string[] | null;
+  /** Administrador (páginas internas: tráfego, tips do modelo, quadro). Só a base de dados o pode ligar. */
+  is_admin?: boolean;
 }
 
 /** Ligas, equipas e jogos usam o ID da API-Football; mercados e desportos usam `textRef(nome)`. */

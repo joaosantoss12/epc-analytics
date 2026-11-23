@@ -31,6 +31,10 @@ interface Rule {
   config: Partial<BotConfig>;
   push: boolean;
   telegram: boolean;
+  /** Aparece no ranking de bots da Comunidade (se a banca for pública). */
+  shared: boolean;
+  /** Bot original de onde esta cópia veio (clonado da Comunidade). */
+  cloned_from: string | null;
 }
 type Draft = Omit<Rule, 'id' | 'config'> & { id?: string; config: BotConfig };
 interface Hit {
@@ -49,7 +53,7 @@ const TEMPLATES: { name: string; hint: string; market: string; config: Partial<B
   { name: 'Favorito a perder', hint: "Casa a perder depois dos 55'", market: 'next_goal', config: { period: '2h', minFrom: 55, minTo: 80, score: 'away' } },
 ];
 
-const blank = (): Draft => ({ name: '', active: true, leagues: [], market: 'none', config: { ...DEFAULT_CONFIG }, push: true, telegram: false });
+const blank = (): Draft => ({ name: '', active: true, leagues: [], market: 'none', config: { ...DEFAULT_CONFIG }, push: true, telegram: false, shared: true, cloned_from: null });
 const toDraft = (r: Rule): Draft => ({ ...r, config: { ...DEFAULT_CONFIG, ...r.config } });
 
 /** % de acerto dos disparos já liquidados (anulados não contam). */
@@ -68,7 +72,7 @@ export default function Alerts() {
   async function load() {
     setLoading(true);
     const [r, h] = await Promise.all([
-      supabase.from('alert_rules').select('id, name, active, leagues, market, config, push, telegram').order('created_at'),
+      supabase.from('alert_rules').select('id, name, active, leagues, market, config, push, telegram, shared, cloned_from').order('created_at'),
       supabase.from('alert_hits').select('id, rule_id, created_at, market, result, payload').order('created_at', { ascending: false }).limit(500),
     ]);
     setRules((r.data as Rule[]) ?? []);
@@ -177,7 +181,7 @@ export default function Alerts() {
               liveNow={r.active ? liveGames.filter((f) => matches(r.config, r.leagues, f)) : []}
               onToggle={() => toggle(r)}
               onEdit={() => setEdit(toDraft(r))}
-              onCopy={() => setEdit({ ...toDraft(r), id: undefined, name: `${r.name} (cópia)`.slice(0, 60) })}
+              onCopy={() => setEdit({ ...toDraft(r), id: undefined, cloned_from: null, name: `${r.name} (cópia)`.slice(0, 60) })}
               onRemove={() => remove(r)}
             />
           ))}
@@ -284,6 +288,16 @@ function BotCard({
           <p className="flex flex-wrap items-center gap-2 font-semibold">
             {r.name}
             <span className="rounded-md bg-amber-soft px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber">{marketName(r.market)}</span>
+            {r.cloned_from && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sub" title="Copiado do ranking de bots da Comunidade">
+                <Icon name="layers" className="h-3 w-3" /> Clonado
+              </span>
+            )}
+            {!r.cloned_from && r.shared && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sub" title="Aparece no ranking de bots da Comunidade (com a banca pública)">
+                <Icon name="users" className="h-3 w-3" /> Partilhado
+              </span>
+            )}
           </p>
           <p className="mt-0.5 flex items-center gap-1.5 text-xs text-sub">
             <Icon name="trophy" className="h-3.5 w-3.5" />
@@ -530,7 +544,7 @@ function BotForm({ rule, liveGames, onClose, onSaved }: { rule: Draft; liveGames
   async function save() {
     if (!r.name.trim()) return setErr('Dá um nome ao bot.');
     setSaving(true);
-    const row = { name: r.name.trim().slice(0, 60), active: r.active, leagues: r.leagues, market: r.market, config: r.config, conditions: [], push: r.push, telegram: false };
+    const row = { name: r.name.trim().slice(0, 60), active: r.active, leagues: r.leagues, market: r.market, config: r.config, conditions: [], push: r.push, telegram: false, shared: r.shared };
     const { error } = r.id ? await supabase.from('alert_rules').update(row).eq('id', r.id) : await supabase.from('alert_rules').insert(row);
     setSaving(false);
     if (error) return setErr(error.message);
@@ -656,6 +670,15 @@ function BotForm({ rule, liveGames, onClose, onSaved }: { rule: Draft; liveGames
               <Switch icon="eye" label="Modo silencioso" hint="Notifica sem som" on={c.silent} onChange={(silent) => set({ silent })} disabled={!r.push} />
               <Switch icon="refresh" label="Reenviar no mesmo jogo" hint="Se voltar a bater depois do intervalo de espera" on={c.refire != null} onChange={(v) => set({ refire: v ? 10 : null })} />
               <Switch icon="send" label="Telegram" hint="Em breve" on={false} onChange={() => {}} disabled />
+              {!r.cloned_from && (
+                <Switch
+                  icon="users"
+                  label="Partilhar na Comunidade"
+                  hint="Entra no ranking de bots (com a banca pública) e outros PRO podem cloná-lo"
+                  on={r.shared}
+                  onChange={(shared) => setR({ ...r, shared })}
+                />
+              )}
             </div>
             {c.refire != null && (
               <Field label="Esperar antes de reenviar">

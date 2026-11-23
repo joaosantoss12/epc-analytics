@@ -44,3 +44,26 @@ export function useSlip() {
     () => items,
   );
 }
+
+// Aposta simples: o mesmo item, mas abre logo o formulário de registo na banca (um só formulário, montado no App).
+let pending: Omit<SlipItem, 'id'> | null = null;
+const singleSubs = new Set<() => void>();
+export const singleBet = {
+  open: (i: Omit<SlipItem, 'id'>) => {
+    pending = i;
+    singleSubs.forEach((f) => f());
+  },
+  close: () => {
+    pending = null;
+    singleSubs.forEach((f) => f());
+  },
+};
+export function useSingleBet() {
+  return useSyncExternalStore(
+    (f) => (singleSubs.add(f), () => singleSubs.delete(f)),
+    () => pending,
+  );
+}
+
+/** Junta à múltipla ou, com `single`, abre o registo como aposta simples. */
+export const addBet = (i: Omit<SlipItem, 'id'>, single?: boolean) => (single ? singleBet.open(i) : slip.add(i));

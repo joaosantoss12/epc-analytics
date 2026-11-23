@@ -4,6 +4,7 @@ import { BetMatch } from '../components/BetMatch';
 import { Icon, type IconName } from '../components/Icon';
 import { Crest } from '../components/LogoSelect';
 import { Modal } from '../components/Modal';
+import { BotBoard } from '../components/BotBoard';
 import { EmptyState, PageHeader, Segmented, Skeleton } from '../components/ui';
 import { useData } from '../context/DataContext';
 import { fmtDate, odd, pct, plainPct, toneOf } from '../lib/format';
@@ -40,7 +41,7 @@ async function leaderboard(from: string | null, to: string | null, min: number) 
 }
 
 export default function Community() {
-  const [tab, setTab] = useState<'ranking' | 'challenge' | 'trophies'>('ranking');
+  const [tab, setTab] = useState<'ranking' | 'challenge' | 'bots' | 'trophies'>('ranking');
   const { profile } = useData();
   const month = monthRange();
 
@@ -68,6 +69,7 @@ export default function Community() {
         options={[
           { value: 'ranking', label: 'Ranking', icon: 'trophy' },
           { value: 'challenge', label: 'Desafio do mês', icon: 'flame' },
+          { value: 'bots', label: 'Bots', icon: 'bell' },
           { value: 'trophies', label: 'Troféus', icon: 'medal' },
         ]}
       />
@@ -93,6 +95,7 @@ export default function Community() {
           <Ranking from={month.from} to={month.to} min={10} hint="Ranking atualizado em tempo real." me={profile?.nickname} />
         </>
       )}
+      {tab === 'bots' && <BotBoard />}
       {tab === 'trophies' && <Trophies />}
     </div>
   );

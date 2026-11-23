@@ -20,11 +20,16 @@ export interface NavItem {
   icon: IconName;
   pro?: boolean;
   hint?: string;
+  /** Só para administradores. */
+  admin?: boolean;
+  /** No telemóvel fica no "Mais" em vez da barra de baixo. */
+  more?: boolean;
 }
 
 export const MAIN_NAV: NavItem[] = [
   { to: "/", label: "Início", icon: "home" },
   { to: "/banca", label: "Banca", icon: "wallet" },
+  { to: "/evolucao", label: "Evolução Banca", icon: "trendUp", more: true },
   { to: "/jogos", label: "Jogos", icon: "ball" },
   { to: "/multiplas", label: "Múltiplas", icon: "layers" },
 ];
@@ -46,7 +51,7 @@ export const TOOLS_NAV: NavItem[] = [
   },
   {
     to: "/live",
-    label: "Planeamento Live",
+    label: "Planeamento",
     icon: "activity",
     pro: true,
     hint: "Jogos que batem nos teus filtros",
@@ -69,7 +74,7 @@ export const TOOLS_NAV: NavItem[] = [
     to: "/tips",
     label: "Tips do modelo",
     icon: "chart",
-    pro: true,
+    admin: true,
     hint: "Green, red e profit das tips",
   },
   {
@@ -83,6 +88,7 @@ export const TOOLS_NAV: NavItem[] = [
     to: "/quadro",
     label: "Quadro tático",
     icon: "pitch",
+    admin: true,
     hint: "Notas e jogadas",
   },
   {
@@ -103,7 +109,17 @@ export const TOOLS_NAV: NavItem[] = [
     icon: "compass",
     hint: "Modo treinador: plantel, mercado e temporadas",
   },
+  {
+    to: "/admin/trafego",
+    label: "Tráfego",
+    icon: "eye",
+    admin: true,
+    hint: "Visitas e visitantes do site",
+  },
 ];
+
+/** Página de topo (fora das ferramentas): só onde se pode comprar. */
+export const PREMIUM_NAV: NavItem = { to: "/premium", label: "Apostas Premium EPC", icon: "ticket", hint: "As apostas premium do dia" };
 
 /** Texto de um item do menu; no menu encolhido fica só para leitores de ecrã. */
 function Label({ narrow, children }: { narrow: boolean; children: ReactNode }) {
@@ -143,7 +159,7 @@ const linkCls = ({ isActive }: { isActive: boolean }) =>
 /** Páginas que se podem abrir do lado direito do ecrã dividido. */
 const SPLIT_PAGES: NavItem[] = [
   ...MAIN_NAV,
-  ...TOOLS_NAV,
+  ...TOOLS_NAV.filter((n) => !n.admin),
   { to: "/definicoes", label: "Definições", icon: "settings" },
 ];
 
@@ -181,6 +197,8 @@ function FullLayout() {
   const desktop = useDesktop();
   const splitOn = split.open && desktop;
   const name = profile?.nickname || session?.user.email?.split("@")[0] || "";
+  const admin = !!profile?.is_admin;
+  const tools = TOOLS_NAV.filter((n) => admin || !n.admin);
 
   function toggleSplit() {
     if (split.open) return setSplit({ open: false });
@@ -220,6 +238,17 @@ function FullLayout() {
           </button>
         </div>
         <nav className={`space-y-1 ${narrow ? "mt-4" : "mt-8"}`}>
+          {canPurchase && (
+            <NavLink
+              to={PREMIUM_NAV.to}
+              className={(a) =>
+                side(a) + (a.isActive ? "" : " !text-amber ring-1 ring-inset ring-amber/25")
+              }
+              title={narrow ? PREMIUM_NAV.label : PREMIUM_NAV.hint}
+            >
+              <Icon name={PREMIUM_NAV.icon} /> <Label narrow={narrow}>{PREMIUM_NAV.label}</Label>
+            </NavLink>
+          )}
           {MAIN_NAV.map((n) => (
             <NavLink
               key={n.to}
@@ -241,7 +270,7 @@ function FullLayout() {
             </p>
           )}
           <nav className="space-y-1">
-            {TOOLS_NAV.map((n) => (
+            {tools.map((n) => (
               <NavLink
                 key={n.to}
                 to={n.to}
@@ -355,7 +384,7 @@ function FullLayout() {
 
       {/* Navegação inferior (mobile) */}
       <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
-        {MAIN_NAV.map((n) => (
+        {MAIN_NAV.filter((n) => !n.more).map((n) => (
           <NavLink
             key={n.to}
             to={n.to}
@@ -387,7 +416,7 @@ function FullLayout() {
             className="absolute inset-x-0 bottom-[calc(60px+env(safe-area-inset-bottom))] max-h-[75vh] overflow-y-auto rounded-t-2xl border-t border-line bg-panel p-3"
             onClick={(e) => e.stopPropagation()}
           >
-            {TOOLS_NAV.map((n) => (
+            {[...(canPurchase ? [PREMIUM_NAV] : []), ...MAIN_NAV.filter((n) => n.more), ...tools].map((n) => (
               <NavLink
                 key={n.to}
                 to={n.to}

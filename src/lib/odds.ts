@@ -42,11 +42,12 @@ export const BOOKMAKERS: { id: number; name: string; pt?: boolean }[] = [
 export const DEFAULT_BOOKMAKER = 32;
 export const bookmakerName = (id: number) => BOOKMAKERS.find((b) => b.id === id)?.name ?? `Casa ${id}`;
 
-/** Casa escolhida pelo utilizador (Betano se ainda não escolheu). */
+/** Casa escolhida pelo utilizador (a predefinida se ainda não escolheu). */
 export function useBookmaker() {
   const { profile } = useData();
   const id = profile?.odds_bookmaker ?? DEFAULT_BOOKMAKER;
-  return { id, name: bookmakerName(id) };
+  // `label`: o que se mostra no ecrã. Não publicitamos casas: o nome real só aparece nas Definições.
+  return { id, name: bookmakerName(id), label: 'Casa' };
 }
 
 /** Apostas de linha (Over/Under X.5) → prefixo da chave de mercado (golos do jogo não têm prefixo: `over_2_5`). */

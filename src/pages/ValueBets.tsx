@@ -14,11 +14,13 @@ import { odd as fmtOdd, plainPct } from '../lib/format';
 import { betScore, buildModel, expectedGoals, fairOdd, MARKET_LABEL, predict } from '../lib/poisson';
 import { assess, devig, type Assessment } from '../lib/engine';
 import { marketLabel } from '../lib/builder';
-import { slip } from '../lib/slip';
+import { singleBet, slip } from '../lib/slip';
+import { SingleBtn } from '../components/SingleBet';
 import { useAsync } from '../lib/useAsync';
 import { leagueMeta } from '../lib/competitions';
 import { useFavoriteFixture } from '../context/DataContext';
 import { tipLog } from '../lib/tipLog';
+import { usePersisted } from '../lib/persist';
 
 const label = (k: string) => MARKET_LABEL[k] ?? marketLabel(k);
 /** Por jogo mostra só as melhores (evita 6 mercados do mesmo jogo seguidos). */
@@ -30,14 +32,14 @@ const PER_GAME = 2;
 const LOG = { edge: 0.03, minOdd: 1.3, maxOdd: 5 };
 
 export default function ValueBets() {
-  const [leagues, setLeagues] = useState<number[]>([94]);
-  const [period, setPeriod] = useState<Period>('today');
-  const [edge, setEdge] = useState(2);
-  const [minOdd, setMinOdd] = useState(1.3);
-  const [maxOdd, setMaxOdd] = useState(5);
+  const [leagues, setLeagues] = usePersisted<number[]>('value:leagues', [94]);
+  const [period, setPeriod] = usePersisted<Period>('value:period', 'today');
+  const [edge, setEdge] = usePersisted('value:edge', 2);
+  const [minOdd, setMinOdd] = usePersisted('value:minOdd', 1.3);
+  const [maxOdd, setMaxOdd] = usePersisted('value:maxOdd', 5);
   const [open, setOpen] = useState<Fixture | null>(null);
   const [added, setAdded] = useState<Set<string>>(new Set());
-  const [favOnly, setFavOnly] = useState(false);
+  const [favOnly, setFavOnly] = usePersisted('value:favOnly', false);
   const isFav = useFavoriteFixture();
   const book = useBookmaker();
   const [cols, setCols] = useColumns('value');
@@ -108,7 +110,7 @@ export default function ValueBets() {
 
   return (
     <div className="mx-auto max-w-[calc(21.6rem_+_70%)] space-y-5">
-      <PageHeader icon="gem" title="Value Bets" pro subtitle={`Odds da ${book.name} acima da odd justa. A probabilidade final junta o modelo Dixon-Coles ao preço do mercado sem margem; valor = probabilidade × odd − 1 e a stake sugerida é ¼ de Kelly. Muda a casa nas Definições.`} />
+      <PageHeader icon="gem" title="Value Bets" pro subtitle={`Odds da tua casa acima da odd justa. A probabilidade final junta o modelo Dixon-Coles ao preço do mercado sem margem; valor = probabilidade × odd − 1 e a stake sugerida é ¼ de Kelly. Muda a casa nas Definições.`} />
 
       <LeaguePicker multi value={leagues} onChange={setLeagues} />
 
@@ -194,8 +196,8 @@ export default function ValueBets() {
                     <dt className="font-bold text-dim">Justa</dt>
                     <dd className="nums mt-0.5 text-sm font-semibold text-sub">{fmtOdd(fairOdd(r.q))}</dd>
                   </div>
-                  <div className="rounded-lg bg-white/[0.06] px-2 py-2 ring-1 ring-inset ring-white/10" title={book.name}>
-                    <dt className="truncate font-bold text-dim">{book.name}</dt>
+                  <div className="rounded-lg bg-white/[0.06] px-2 py-2 ring-1 ring-inset ring-white/10" title="Odd da casa">
+                    <dt className="truncate font-bold text-dim">{book.label}</dt>
                     <dd className="nums mt-0.5 text-sm font-bold">{fmtOdd(r.best)}</dd>
                   </div>
                 </dl>
@@ -224,6 +226,11 @@ export default function ValueBets() {
                     <Icon name={added.has(key) ? 'check' : 'plus'} className="h-3.5 w-3.5" strokeWidth={2.2} />
                     {added.has(key) ? 'Adicionado' : 'Múltipla'}
                   </button>
+                  <SingleBtn
+                    icon
+                    label={`${label(r.key)} de ${match}`}
+                    onClick={() => singleBet.open({ match, market: label(r.key), odd: r.best, competition: leagueMeta(r.f.league).label, date: r.f.fixture.date.slice(0, 10) })}
+                  />
                 </div>
               </article>
             );

@@ -7,7 +7,7 @@ import { LeaguePicker } from '../components/LeaguePicker';
 import { gridCols, useColumns } from '../components/Columns';
 import { FilterCard, InfoPill, MatchHead } from '../components/MatchCard';
 import { PeriodPicker } from '../components/PeriodPicker';
-import { EmptyState, Meter, PageHeader, Range, Skeleton } from '../components/ui';
+import { EmptyState, Meter, PageHeader, Range, Segmented, Skeleton } from '../components/ui';
 import { inPeriod, modelFixtures, modelInput, type Fixture, type Period } from '../lib/football';
 import { plainPct } from '../lib/format';
 import { buildModel, expectedGoals, predict, type TeamForm } from '../lib/poisson';
@@ -16,6 +16,7 @@ import { useAsync } from '../lib/useAsync';
 import { cardsPerGame, findReferee, leagueReferees, type RefereeRow } from '../lib/referees';
 import { useFavoriteFixture } from '../context/DataContext';
 import { Form } from './Predictions';
+import { usePersisted } from '../lib/persist';
 
 interface Filters {
   leagues: number[];
@@ -99,11 +100,12 @@ const fromPreset = ({ days, ...d }: Preset['data']): Filters => ({ ...DEFAULTS, 
 const rate = (t: TeamForm, n: number) => (t.played ? (n / t.played) * 100 : 0);
 
 export default function LivePlan() {
-  const [f, setF] = useState<Filters>(DEFAULTS);
+  const [f, setF] = usePersisted<Filters>('plan:filters', DEFAULTS);
   const [open, setOpen] = useState<Fixture | null>(null);
   const [presets, setPresets] = useState<Preset[]>([]);
   const [naming, setNaming] = useState<string | null>(null);
-  const [favOnly, setFavOnly] = useState(false);
+  const [favOnly, setFavOnly] = usePersisted('plan:favOnly', false);
+  const [sort, setSort] = usePersisted<'prob' | 'time'>('plan:sort', 'prob');
   const isFav = useFavoriteFixture();
   const [cols, setCols] = useColumns('live');
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((p) => ({ ...p, [k]: v }));
@@ -161,8 +163,16 @@ export default function LivePlan() {
         out.push({ ...row, ref, extra });
       }
     }
-    return out.sort((x, y) => Number(isFav(y.fx)) - Number(isFav(x.fx)) || x.fx.fixture.timestamp - y.fx.fixture.timestamp);
-  }, [res.data, f, favOnly, isFav, refOn, refByLeague]);
+    // Mais provável primeiro: média dos mercados ativos (os mínimos ligados e os mercados do modelo escolhidos).
+    const score = (r: (typeof out)[number]) => {
+      const parts = [r.o, r.b, ...(f.goal1H > 0 ? [r.g1] : []), ...r.extra.map((e) => e.v)];
+      return parts.reduce((a, v) => a + v, 0) / parts.length;
+    };
+    const sorted = out.map((r) => ({ ...r, score: score(r) }));
+    return sort === 'prob'
+      ? sorted.sort((x, y) => y.score - x.score || x.fx.fixture.timestamp - y.fx.fixture.timestamp)
+      : sorted.sort((x, y) => Number(isFav(y.fx)) - Number(isFav(x.fx)) || x.fx.fixture.timestamp - y.fx.fixture.timestamp);
+  }, [res.data, f, favOnly, isFav, refOn, refByLeague, sort]);
 
   async function savePreset() {
     const name = naming?.trim();
@@ -180,7 +190,7 @@ export default function LivePlan() {
 
   return (
     <div className="mx-auto max-w-[calc(21.6rem_+_70%)] space-y-5">
-      <PageHeader icon="activity" title="Planeamento Live" pro subtitle="Encontra os jogos certos para entrar ao vivo, com base no que as equipas fazem esta época." />
+      <PageHeader icon="activity" title="Planeamento" pro subtitle="Encontra os jogos certos para entrar, com base no que as equipas fazem esta época. Em taças e provas europeias contam também os jogos do campeonato." />
 
       <div>
         <LeaguePicker multi value={f.leagues} onChange={(ids) => set('leagues', ids)} />
@@ -315,16 +325,30 @@ export default function LivePlan() {
       )}
 
       {!res.loading && !refs.loading && rows.length > 0 && (
-        <div className="flex flex-wrap gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <InfoPill icon="ball" label="Jogos encontrados" value={rows.length} />
           <InfoPill icon="layers" label="Ligas" value={new Set(rows.map((r) => r.fx.league.id)).size} />
+          <div className="ml-auto">
+            <Segmented
+              label="Ordenar"
+              value={sort}
+              onChange={setSort}
+              options={[
+                { value: 'prob', label: 'Mais prováveis', icon: 'percent' },
+                { value: 'time', label: 'Hora', icon: 'clock' },
+              ]}
+            />
+          </div>
         </div>
       )}
 
       <div className={gridCols(cols)}>
-        {rows.map(({ fx, h, a, o, b, g1, xg, ref, extra }, i) => (
+        {rows.map(({ fx, h, a, o, b, g1, xg, ref, extra, score }, i) => (
           <article key={fx.fixture.id} className="card card-hover rise flex flex-col p-4" style={{ animationDelay: `${Math.min(i, 10) * 35}ms` }}>
             <MatchHead f={fx} league onOpen={() => setOpen(fx)} aside={(s) => <Form form={(s === 'home' ? h : a).form} />} />
+            <p className="nums mt-3 flex items-center gap-1.5 text-[11px] text-sub" title="Média das probabilidades dos mercados filtrados">
+              <Icon name="percent" className="h-3.5 w-3.5 text-amber" /> Probabilidade média <span className={`ml-auto font-bold ${score >= 65 ? 'text-win' : 'text-fg'}`}>{plainPct(score)}</span>
+            </p>
             <dl className="mt-4 grid grid-cols-4 gap-1.5 text-center text-[11px]">
               <Metric label="+2.5" value={o} />
               <Metric label="BTTS" value={b} />

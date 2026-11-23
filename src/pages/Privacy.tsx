@@ -4,7 +4,7 @@ import { Logo } from '../components/Logo';
 import { useAuth } from '../context/AuthContext';
 
 /** Email de contacto para pedidos de privacidade (vazio = a linha não aparece). */
-const CONTACT = '';
+const CONTACT = 'elpedritomembros@gmail.com';
 const UPDATED = '7 de novembro de 2026';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

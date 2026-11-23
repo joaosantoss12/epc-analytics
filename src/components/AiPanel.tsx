@@ -4,9 +4,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { odd as fmtOdd, plainPct } from '../lib/format';
 import { fairOdd } from '../lib/poisson';
-import { lastAiAnswer, type AiAnswer, type AiMode, type AiResult, type AiStep, type AiStrength } from '../lib/ai';
+import { aiPeek, lastAiAnswer, type AiAnswer, type AiMode, type AiResult, type AiStep, type AiStrength } from '../lib/ai';
 import type { Tier } from '../lib/engine';
 import type { Settle } from '../lib/tipLog';
+import { SingleBtn } from './SingleBet';
 import { Icon } from './Icon';
 import { MarketIcon } from './MarketIcon';
 import { Skeleton } from './ui';
@@ -83,10 +84,10 @@ export function AiPanel({
   /** Pré-jogo: falso enquanto as odds/jogadores ainda carregam (a lista ficaria incompleta). */
   ready?: boolean;
   pool: Map<string, AiPoolItem>;
-  /** Pede a análise; `onStep` recebe o pensamento da IA à medida que chega. */
-  ask: (onStep: (s: AiStep) => void) => Promise<AiResult>;
+  /** Pede a análise; `onStep` recebe o pensamento da IA à medida que chega; `fresh` reanalisa (gasta a do dia). */
+  ask: (onStep: (s: AiStep) => void, fresh: boolean) => Promise<AiResult>;
   onAnswer: (a: AiAnswer) => void;
-  onAdd: (o: AiPoolItem) => void;
+  onAdd: (o: AiPoolItem, single?: boolean) => void;
   className?: string;
 }) {
   const [answer, setAnswer] = useState<AiAnswer | null>(() => lastAiAnswer(mode, fixture));
@@ -100,8 +101,27 @@ export function AiPanel({
   const box = useRef<HTMLDivElement>(null);
   /** Segue o fim do pensamento, a menos que quem lê tenha subido para trás. */
   const follow = useRef(true);
-  const done = answer?.stamp === stamp;
+  /** Já se pediu uma análise nesta abertura: a que vier do `peek` chega tarde e não a substitui. */
+  const asked = useRef(false);
+  /** Análise que já estava feita (por outro utilizador, ou guardada): pode reanalisar-se, gastando a do dia. */
+  const reuse = !!answer && (!!answer.shared || answer.cached);
+  const done = !reuse && answer?.stamp === stamp;
   const live = mode === 'live';
+
+  // Ao abrir o jogo, mostra a última análise feita (por qualquer utilizador), sem gastar.
+  useEffect(() => {
+    if (answer) return;
+    let on = true;
+    aiPeek(mode, fixture).then((p) => {
+      if (!on || asked.current) return;
+      if (p.answer) setAnswer(p.answer);
+      if (p.left != null) setLeft(p.left);
+    });
+    return () => {
+      on = false;
+    };
+    // Só ao abrir este jogo.
+  }, [mode, fixture]);
 
   useEffect(() => {
     const el = box.current;
@@ -109,12 +129,13 @@ export function AiPanel({
   }, [thought]);
 
   const run = async () => {
+    asked.current = true;
     setLoading(true);
     setError(null);
     setThought('');
     setWriting(false);
     follow.current = true;
-    const r = await ask((s) => (s.type === 'thought' ? setThought((t) => t + s.text) : setWriting(true)));
+    const r = await ask((s) => (s.type === 'thought' ? setThought((t) => t + s.text) : setWriting(true)), reuse);
     setLoading(false);
     if ('error' in r) {
       setError(r.error);
@@ -127,12 +148,17 @@ export function AiPanel({
     onAnswer(r);
   };
 
+  /** Quem fez a análise mostrada, quando já vinha feita. */
+  const by = !answer ? '' : answer.shared ? (answer.mine ? 'A tua análise' : 'Feita por outro utilizador') : answer.cached ? 'Já analisado' : '';
+  /** Reanalisar gasta a análise do dia: diz-se sempre, e porque está bloqueado quando já não há. */
+  const reHint = left === 0 ? 'Já usaste a análise de hoje: amanhã podes reanalisar.' : 'Reanalisar gasta a tua análise de hoje.';
+
   const t = live
     ? {
         about: 'A IA lê o jogo (pressão, posse, remates, momentum, eventos) e escolhe as apostas que a história do jogo sustenta, além do valor da odd. O preço é sempre o do motor.',
-        button: done ? `Analisado aos ${minute}'` : answer ? `Nova análise aos ${minute}'` : `Analisar aos ${minute}'`,
-        hint: done ? 'Nova análise quando o minuto mudar.' : 'Uma análise por minuto de jogo.',
-        eyebrow: `Leitura aos ${answer?.minute}'`,
+        button: reuse ? `Reanalisar aos ${minute}'` : done ? `Analisado aos ${minute}'` : answer ? `Nova análise aos ${minute}'` : `Analisar aos ${minute}'`,
+        hint: reuse ? reHint : done ? 'Nova análise quando o minuto mudar.' : 'Uma análise por minuto de jogo.',
+        eyebrow: `${by ? `${by} · ` : ''}Leitura aos ${answer?.minute}'`,
         empty: 'Nada convincente neste momento: melhor não forçar.',
         price: 'Motor',
         noOdd: 'Sem odd ao vivo: só tem valor a partir desta odd',
@@ -140,9 +166,9 @@ export function AiPanel({
       }
     : {
         about: 'A IA lê a antevisão (forma, casa e fora, classificação, confrontos, árbitro, o que o modelo espera) e diz o que acha do jogo e onde apostaria. O preço é sempre o do modelo.',
-        button: !ready ? 'A carregar as odds…' : done ? 'Jogo analisado' : answer ? 'Nova análise' : 'Analisar o jogo',
-        hint: !ready ? 'A IA espera pelas odds e pelos jogadores.' : done ? 'Nova análise só se as odds mudarem.' : 'Uma análise por jogo; nova se as odds mudarem.',
-        eyebrow: `O que a IA acha${answer ? ` · ${hhmm(answer.at)}` : ''}`,
+        button: !ready ? 'A carregar as odds…' : reuse ? 'Reanalisar o jogo' : done ? 'Jogo analisado' : answer ? 'Nova análise' : 'Analisar o jogo',
+        hint: !ready ? 'A IA espera pelas odds e pelos jogadores.' : reuse ? reHint : done ? 'Nova análise só se as odds mudarem.' : 'Uma análise por jogo; nova se as odds mudarem.',
+        eyebrow: `${by || 'O que a IA acha'}${answer ? ` · ${hhmm(answer.at)}` : ''}`,
         empty: 'Nada que valha a pena antes do jogo: melhor esperar pelo ao vivo.',
         price: 'Modelo',
         noOdd: 'Sem odd da casa: só tem valor a partir desta odd',
@@ -273,6 +299,11 @@ export function AiPanel({
                         >
                           <Icon name={added.has(o.key) ? 'check' : 'plus'} className="h-4 w-4" />
                         </button>
+                      )}
+                      {o && (
+                        <span className="self-center">
+                          <SingleBtn icon label={clean(o.full)} onClick={() => onAdd(o, true)} />
+                        </span>
                       )}
                     </li>
                   );

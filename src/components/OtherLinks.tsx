@@ -3,10 +3,8 @@ import { Icon, type IconName } from './Icon';
 
 /** Sites da família El Pedrito (abrem noutra tab). */
 export const OTHER_LINKS: { label: string; hint: string; href: string; icon: IconName }[] = [
-  { label: 'VIP do Pedrito', hint: 'Grupo VIP no Telegram', href: 'https://www.vipedrito.com', icon: 'crown' },
-  { label: 'Apostas premium', hint: 'Compra as apostas do dia', href: 'https://elpedritoapostas.vercel.app', icon: 'ticket' },
+  { label: 'Grupo Grátis EPC', hint: 'Grupo grátis no Telegram', href: 'https://t.me/+JmHiwEn_RLw5MTlk', icon: 'users' },
   { label: 'Tipster do Pedrito', hint: 'Apostas do tipster', href: 'https://tipsterbuybet.vercel.app', icon: 'target' },
-  { label: 'Planilhas', hint: 'Resultados das apostas', href: 'https://www.elpedritohub.com', icon: 'chart' },
   { label: 'El Pedrito Hub', hint: 'Área de membros', href: 'https://www.elpedritohub.com', icon: 'home' },
   { label: 'Twitch & Reels', hint: 'Lives e vídeos', href: 'https://twitch-el-pedrito.vercel.app', icon: 'tv' },
 ];

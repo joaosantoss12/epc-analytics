@@ -195,13 +195,32 @@ const CUP_LEAGUES: Record<number, number[]> = {
 };
 
 /**
- * Jogos da competição (`response`, para listar) e os dados do modelo. Numa taça, `model` traz os campeonatos do país;
- * usa sempre `modelInput()` para alimentar o modelo.
+ * Competições continentais: cada equipa joga lá poucas vezes, por isso o modelo junta os campeonatos de onde vêm
+ * quase todos os clubes. Só época atual e anterior (menos pedidos à API; tudo em cache partilhada no servidor).
+ */
+const CONTINENTAL_LEAGUES: Record<number, number[]> = {
+  2: [39, 140, 135, 78, 61, 94, 88, 144, 203, 179],
+  3: [39, 140, 135, 78, 61, 94, 88, 144, 203, 179],
+  848: [39, 140, 135, 78, 61, 94, 88, 144, 203, 179],
+  13: [71, 128],
+  11: [71, 128],
+};
+const lightModelData = (leagueId: number): Promise<ModelData> =>
+  Promise.all([seasonFixtures(leagueId), previousSeasonFixtures(leagueId)]).then(([current, previous]) => ({
+    ...current,
+    previous: previous.error ? [] : previous.response,
+    older: [],
+  }));
+
+/**
+ * Jogos da competição (`response`, para listar) e os dados do modelo. Numa taça ou competição continental, `model`
+ * junta os campeonatos domésticos; usa sempre `modelInput()` para alimentar o modelo.
  */
 export async function modelFixtures(leagueId: number): Promise<ModelData & { model?: { current: Fixture[]; previous: Fixture[]; older: Fixture[] } }> {
-  const domestic = CUP_LEAGUES[leagueId];
+  const national = CUP_LEAGUES[leagueId];
+  const domestic = national ?? CONTINENTAL_LEAGUES[leagueId];
   if (!domestic) return leagueModelData(leagueId);
-  const [cup, ...leagues] = await Promise.all([seasonFixtures(leagueId), ...domestic.map(leagueModelData)]);
+  const [cup, ...leagues] = await Promise.all([seasonFixtures(leagueId), ...domestic.map(national ? leagueModelData : lightModelData)]);
   return {
     ...cup,
     error: cup.error ?? leagues.find((l) => l.error)?.error,
