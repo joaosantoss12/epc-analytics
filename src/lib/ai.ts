@@ -58,7 +58,7 @@ export interface AiAnswer {
   minute: number | null;
   /** Marca do que foi analisado (ao vivo o minuto, no pré-jogo as odds): igual → não há nada de novo para pedir. */
   stamp: string;
-  /** Resumo do que a IA pensou (só a Gemini o dá), em parágrafos com títulos a `**negrito**`. */
+  /** Resumo do que a IA pensou (a Claude e a Gemini dão-no), em parágrafos com títulos a `**negrito**`. */
   thought?: string;
   /** Veio já feita, ao abrir o jogo (a última análise deste jogo); `mine` se foi este utilizador que a pediu. */
   shared?: boolean;

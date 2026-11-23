@@ -1,6 +1,6 @@
 // Painel da análise com IA, ao vivo (Ao vivo, na ficha do jogo) e antes do jogo (Resumo). A IA diz o que acha do
 // jogo e escolhe 0–4 apostas da lista do motor; o preço mostrado é sempre o do motor/modelo, agora. Enquanto ela
-// trabalha vê-se o resumo do que está a pensar (só com a Gemini); depois fica em "Como a IA pensou".
+// trabalha vê-se o resumo do que está a pensar (Claude e Gemini); depois fica em "Como a IA pensou".
 import { useEffect, useRef, useState } from 'react';
 import { odd as fmtOdd, plainPct } from '../lib/format';
 import { fairOdd } from '../lib/poisson';

@@ -11,6 +11,8 @@
 // (`GROQ_API_KEY`, plano grátis, não treina com os pedidos; a lista de mercados é cortada para caber), Gemini
 // (`GEMINI_API_KEY`, pago com faturação no AI Studio: o grátis não pode servir utilizadores no Espaço Económico
 // Europeu, Portugal incluído), Mistral (`MISTRAL_API_KEY`, plano grátis) e, por fim, a Claude (`ANTHROPIC_API_KEY`).
+// Claude (`AI_PROVIDER=claude`, paga por tokens): Sonnet 5.5 (ou `CLAUDE_MODEL`) com o Haiku 5.5 de reserva; sem
+// saldo ou com a chave inválida, a análise vai ao Groq grátis em vez de falhar.
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { admin, cors, json } from '../_shared/apifootball.ts';
 
@@ -18,7 +20,8 @@ type Provider = 'groq' | 'gemini' | 'mistral' | 'claude';
 const KEYS: Record<Provider, string> = { groq: 'GROQ_API_KEY', gemini: 'GEMINI_API_KEY', mistral: 'MISTRAL_API_KEY', claude: 'ANTHROPIC_API_KEY' };
 const FORCED = Deno.env.get('AI_PROVIDER') ?? '';
 const PROVIDER: Provider = Object.hasOwn(KEYS, FORCED) ? (FORCED as Provider) : (['groq', 'gemini', 'mistral'] as const).find((p) => Deno.env.get(KEYS[p])) ?? 'claude';
-const CLAUDE_MODEL = 'claude-opus-5-5';
+/** Principal e reserva (ocupado, recusa ou em baixo → o seguinte). `CLAUDE_MODEL` troca o principal sem novo deploy. */
+const CLAUDE_MODELS = [Deno.env.get('CLAUDE_MODEL') || 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 /** Troca o modelo principal do fornecedor ativo sem novo deploy (um nome que não exista cai no de reserva). */
 const MODEL = Deno.env.get('AI_MODEL');
 const USER_DAILY = Number(Deno.env.get('AI_USER_DAILY') ?? 20);
@@ -36,7 +39,7 @@ const MAX_THOUGHT = 6000;
 
 /** Criado só depois de confirmar que há chave (lê `ANTHROPIC_API_KEY`). Dentro dos 150 s de uma função do Supabase. */
 let client: Anthropic | null = null;
-const ai = () => (client ??= new Anthropic({ timeout: 120_000, maxRetries: 1 }));
+const ai = () => (client ??= new Anthropic({ timeout: 60_000, maxRetries: 0 }));
 
 interface Opt {
   k: string;
@@ -166,34 +169,77 @@ function apiError(status: number | undefined, msg: string) {
   return `A IA recusou o pedido (${status ?? '?'}): ${msg || 'sem detalhe'}`;
 }
 
-/** Claude (paga): saída em JSON com o esquema; o pensamento (sempre ligado no Opus 5.5) não se lê. */
-async function claude(mode: Mode, content: string): Promise<Gen> {
+/** Falha da Claude: `retry` passa ao modelo de reserva; `account` (sem saldo, chave) é igual em todos → vai ao grátis. */
+type ClaudeFail = { error: string; status: number; retry?: boolean; account?: boolean };
+
+/**
+ * Claude (paga), em streaming: o resumo do pensamento vai aparecendo na ficha enquanto ela pensa e fica guardado em
+ * "Como a IA pensou". Saída em JSON com o esquema.
+ */
+async function claudeOnce(model: string, mode: Mode, content: string, timeout: number, step?: (s: Step) => void): Promise<Gen | ClaudeFail> {
+  let thought = '';
   try {
     // Sem betas: um cabeçalho beta que a conta não tenha ativo dá 400 a todos os pedidos.
-    const res = await ai().messages.create({
-      model: CLAUDE_MODEL,
-      max_tokens: 16000,
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: schemaFor(mode) } },
-      system: mode === 'pre' ? SYSTEM_PRE : SYSTEM,
-      messages: [{ role: 'user', content }],
-    });
-    console.log('ai-tips usage', CLAUDE_MODEL, JSON.stringify(res.usage));
-    if (res.stop_reason === 'refusal') return { error: 'A IA recusou analisar este jogo.', status: 502 };
+    const stream = ai().messages.stream(
+      {
+        model,
+        max_tokens: 16000,
+        thinking: { type: 'adaptive', display: 'summarized' },
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: schemaFor(mode) } },
+        system: mode === 'pre' ? SYSTEM_PRE : SYSTEM,
+        messages: [{ role: 'user', content }],
+      },
+      { timeout },
+    );
+    for await (const ev of stream) {
+      if (ev.type === 'content_block_delta' && ev.delta.type === 'thinking_delta' && ev.delta.thinking) {
+        thought += ev.delta.thinking;
+        step?.({ type: 'thought', text: ev.delta.thinking });
+      } else if (ev.type === 'content_block_start' && ev.content_block.type === 'text') step?.({ type: 'writing' });
+    }
+    const res = await stream.finalMessage();
+    console.log('ai-tips usage', model, JSON.stringify(res.usage));
+    if (res.stop_reason === 'refusal') return { error: 'A IA recusou analisar este jogo.', status: 502, retry: true };
     if (res.stop_reason === 'max_tokens') return { error: 'A análise ficou a meio. Tenta outra vez.', status: 502 };
     let text = '';
     for (const block of res.content) if (block.type === 'text') text += block.text;
-    return { answer: JSON.parse(text) as Answer };
+    return { answer: JSON.parse(text) as Answer, ...(thought.trim() ? { thought } : {}) };
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) return { error: 'A chave da IA no servidor é inválida.', status: 503 };
-    if (e instanceof Anthropic.RateLimitError) return { error: 'A IA está ocupada. Tenta daqui a um minuto.', status: 503 };
+    if (e instanceof Anthropic.AuthenticationError) return { error: 'A chave da IA no servidor é inválida.', status: 503, account: true };
+    if (e instanceof Anthropic.RateLimitError) return { error: 'A IA está ocupada. Tenta daqui a um minuto.', status: 503, retry: true };
+    if (e instanceof Anthropic.APIConnectionError) return { error: 'A IA não respondeu. Tenta daqui a pouco.', status: 502, retry: true };
     if (e instanceof Anthropic.APIError) {
       const msg = apiMessage(e);
-      console.error('ai-tips', mode, e.status, msg);
-      return { error: e.status && e.status >= 500 ? 'A IA não respondeu. Tenta daqui a pouco.' : apiError(e.status, msg), status: 502 };
+      console.error('ai-tips', model, mode, e.status, msg);
+      if (e.status && e.status >= 500) return { error: 'A IA não respondeu. Tenta daqui a pouco.', status: 502, retry: true };
+      const account = e.status === 402 || e.status === 403 || /credit balance|billing/i.test(msg);
+      return { error: apiError(e.status, msg), status: 502, retry: e.status === 404, account };
     }
-    if (e instanceof SyntaxError) return { error: 'A IA respondeu num formato inesperado. Tenta outra vez.', status: 502 };
+    if (e instanceof SyntaxError) return { error: 'A IA respondeu num formato inesperado. Tenta outra vez.', status: 502, retry: true };
     throw e;
   }
+}
+
+/**
+ * Sonnet → Haiku (ocupado, recusa, em baixo) → Groq grátis (sem saldo, chave inválida, ou ainda há tempo depois de
+ * os dois falharem). Tudo dentro dos 150 s de uma função do Supabase.
+ */
+async function claude(mode: Mode, content: string, snapshot: string, options: Opt[], step?: (s: Step) => void): Promise<Gen> {
+  const t0 = Date.now();
+  let last: ClaudeFail = { error: 'A IA não respondeu. Tenta daqui a pouco.', status: 502 };
+  for (const [i, model] of CLAUDE_MODELS.entries()) {
+    const r = await claudeOnce(model, mode, content, i ? 40_000 : 60_000, step);
+    if ('answer' in r) return r;
+    last = r;
+    if (r.account) break;
+    if (!r.retry) return { error: r.error, status: r.status };
+    console.warn('ai-tips', model, 'falhou, a tentar o seguinte:', r.error);
+  }
+  if (Deno.env.get(KEYS.groq) && (last.account || Date.now() - t0 < 60_000)) {
+    console.warn('ai-tips: Claude indisponível, a usar o Groq:', last.error);
+    return groq(mode, snapshot, options);
+  }
+  return { error: last.error, status: last.status };
 }
 
 /**
@@ -637,7 +683,7 @@ Deno.serve(async (req) => {
         ? gemini(mode, content, step)
         : PROVIDER === 'mistral'
           ? mistral(mode, content)
-          : claude(mode, content);
+          : claude(mode, content, snapshot, options, step);
 
   /** Valida a resposta, guarda-a na cache e conta a análise: o corpo para o cliente e o código HTTP. */
   const finish = async (gen: Gen): Promise<{ out: Record<string, unknown>; status: number }> => {
