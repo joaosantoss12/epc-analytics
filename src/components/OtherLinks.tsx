@@ -5,8 +5,6 @@ import { Icon, type IconName } from './Icon';
 export const OTHER_LINKS: { label: string; hint: string; href: string; icon: IconName }[] = [
   { label: 'Grupo Grátis EPC', hint: 'Grupo grátis no Telegram', href: 'https://t.me/+JmHiwEn_RLw5MTlk', icon: 'users' },
   { label: 'Tipster do Pedrito', hint: 'Apostas do tipster', href: 'https://tipsterbuybet.vercel.app', icon: 'target' },
-  { label: 'El Pedrito Hub', hint: 'Área de membros', href: 'https://www.elpedritohub.com', icon: 'home' },
-  { label: 'Twitch & Reels', hint: 'Lives e vídeos', href: 'https://twitch-el-pedrito.vercel.app', icon: 'tv' },
 ];
 
 const KEY = 'stakely:other-links';
