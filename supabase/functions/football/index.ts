@@ -2,6 +2,7 @@
 import { admin, apiFootball, cors, json, validate, type Params } from '../_shared/apifootball.ts';
 import { espnMomentum } from '../_shared/espn.ts';
 import { fotmobMatch } from '../_shared/fotmob.ts';
+import { smMatch } from '../_shared/sportmonks.ts';
 import { matchStats, playerCards, refereeStats } from '../_shared/referees.ts';
 
 Deno.serve(async (req) => {
@@ -20,13 +21,13 @@ Deno.serve(async (req) => {
   }
   const path = String(body.path ?? '');
   const params = body.params ?? {};
-  // Lances da ESPN e dados do FotMob (momentum, estatísticas, eventos): não passam pela API-Football nem contam para a quota.
-  if (path === 'espn/momentum' || path === 'fotmob/match') {
+  // ESPN, FotMob e Sportmonks (bola ao vivo, tendências, relato): não passam pela API-Football nem contam para a quota.
+  if (path === 'espn/momentum' || path === 'fotmob/match' || path === 'sm/match') {
     const id = Number(params.fixture);
     if (!Number.isInteger(id) || id <= 0) return json({ error: 'Jogo inválido.' }, 400);
     const text = (v: unknown) => (typeof v === 'string' && v.length <= 80 ? v : undefined);
     const fx = { ts: Number(params.ts) || undefined, home: text(params.home), away: text(params.away), league: Number(params.league) || undefined };
-    return json(await (path === 'espn/momentum' ? espnMomentum(id, fx) : fotmobMatch(id, fx)));
+    return json(await (path === 'espn/momentum' ? espnMomentum(id, fx) : path === 'sm/match' ? smMatch(id, fx) : fotmobMatch(id, fx)));
   }
   // Cartões por árbitro, por jogo e por jogador: calculado e guardado no servidor (partilhado por todos os utilizadores).
   if (path === 'referees' || path === 'matchstats' || path === 'playercards') {

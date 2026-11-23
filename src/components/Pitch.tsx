@@ -236,7 +236,7 @@ export function Pitch({ home, away, events }: { home: Lineup; away: Lineup; even
 }
 
 /** Relvado às faixas e linhas do campo (105×68 m). */
-function Markings({ vertical, className }: { vertical?: boolean; className: string }) {
+export function Markings({ vertical, className }: { vertical?: boolean; className: string }) {
   const line = { fill: 'none', stroke: 'rgba(255,255,255,0.45)', strokeWidth: 0.4 };
   return (
     <svg viewBox={vertical ? '0 0 68 105' : '0 0 105 68'} className={`absolute inset-0 h-full w-full ${className}`} aria-hidden>

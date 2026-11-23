@@ -20,6 +20,8 @@ import { Flag } from './Flag';
 import { CardGlyph, CornerGlyph, GoalGlyph, PenMissGlyph, SubGlyph } from './Glyphs';
 import { Pitch } from './Pitch';
 import { espnMomentum, Momentum } from './Momentum';
+import { LiveTracker, PredictedXI } from './LiveTracker';
+import { smMatch } from '../lib/sportmonks';
 import { Crest } from './LogoSelect';
 import { Modal } from './Modal';
 import { PreMatch } from './PreMatch';
@@ -478,7 +480,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
       </div>
 
       <div className="mt-5">
-        {DETAIL_TABS.includes(tab) && !started && (
+        {DETAIL_TABS.includes(tab) && tab !== 'Onzes' && !started && (
           <EmptyState icon="clock" title="Ainda não começou">
             Eventos, estatísticas e onzes ficam disponíveis quando o jogo arrancar.
           </EmptyState>
@@ -507,7 +509,12 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
         {tab === 'Análise' && <TeamAnalysis f={f} model={m} loading={model.loading || matchStats.loading} stats={matchStats.data?.response ?? []} />}
         {tab === 'Tabela' && <LeagueTable f={f} />}
 
-        {tab === 'Eventos' && started && !detail.loading && <Momentum f={f} />}
+        {tab === 'Eventos' && started && !detail.loading && (
+          <>
+            <LiveTracker f={f} />
+            <Momentum f={f} />
+          </>
+        )}
 
         {(tab === 'Eventos' || tab === 'Estatísticas') && started && !detail.loading && (
           <div className="mb-4">
@@ -520,12 +527,27 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
         {tab === 'Estatísticas' && started && !detail.loading && <Stats f={f} half={half} fm={fmd} />}
 
 
-        {tab === 'Onzes' && started && !detail.loading && (
-          <>
-            {(f.lineups ?? []).length === 0 ? (
+        {tab === 'Onzes' && !started && (f.lineups ?? []).length === 0 && (
+          <PredictedXI
+            f={f}
+            fallback={
               <EmptyState icon="shirt" title="Onzes ainda não disponíveis">
                 Normalmente saem cerca de uma hora antes do jogo.
               </EmptyState>
+            }
+          />
+        )}
+        {tab === 'Onzes' && started && !detail.loading && (
+          <>
+            {(f.lineups ?? []).length === 0 ? (
+              <PredictedXI
+                f={f}
+                fallback={
+                  <EmptyState icon="shirt" title="Onzes ainda não disponíveis">
+                    Normalmente saem cerca de uma hora antes do jogo.
+                  </EmptyState>
+                }
+              />
             ) : (
               <>
               {f.lineups!.length === 2 && <Pitch home={f.lineups![0]} away={f.lineups![1]} events={f.events ?? []} />}
@@ -596,8 +618,22 @@ function useCorners(f: Fixture): { corners: FxEvent[]; missing: boolean } {
     return () => clearInterval(t);
   }, [live, espn.refresh]);
   const plays = espn.data?.response[0]?.plays ?? [];
-  // Sem lances minuto a minuto (ligas que a ESPN só cobre com golos, cartões e substituições): os cantos não têm minuto.
-  const missing = !espn.loading && plays.length === 0;
+  const noPlays = !espn.loading && plays.length === 0;
+  // Sem lances da ESPN: cantos com minuto pela cronologia da Sportmonks (nas 30 ligas do plano).
+  const sm = useAsync(() => (noPlays ? smMatch(f) : Promise.resolve(null)), [f.fixture.id, noPlays, espn.data]);
+  const smCorners = (sm.data?.response[0]?.timeline ?? [])
+    .filter((t) => t.t === 'corner')
+    .map((t) => ({
+      time: { elapsed: t.m, extra: t.x || null },
+      team: t.s === 'h' ? f.teams.home : f.teams.away,
+      player: { name: 'Canto' },
+      assist: { name: null },
+      type: 'Corner',
+      detail: '',
+    }));
+  // Nem uma nem outra (ligas sem lances minuto a minuto): os cantos não têm minuto.
+  const missing = noPlays && !sm.loading && smCorners.length === 0;
+  if (noPlays) return { corners: smCorners, missing };
   const corners = plays
     .filter((p) => p.k === 'corner-awarded')
     .map((p) => ({
