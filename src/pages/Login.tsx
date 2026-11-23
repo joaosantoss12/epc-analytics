@@ -2,20 +2,31 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { APK_URL, InstallSheet, installed } from '../components/InstallApp';
-import { authRedirect, isIOSApp, isNative } from '../lib/native';
+import { authRedirect, canPurchase, isIOSApp, isNative } from '../lib/native';
 import { appleNative, googleNative, onAuthResult } from '../lib/nativeAuth';
 import { supabase } from '../lib/supabase';
 
 type Mode = 'login' | 'signup' | 'magic' | 'reset';
 
+/** Tudo o que a plataforma tem (as grátis primeiro). As Apostas Premium só aparecem onde se pode comprar. */
 const FEATURES = [
   { icon: '📒', title: 'Gestão de Banca', text: 'Lucro, ROI e evolução da banca; regista, filtra e exporta as tuas apostas. Grátis.', pro: false },
+  { icon: '📈', title: 'Evolução da Banca', text: 'O gráfico da tua banca ao longo do tempo, aposta a aposta.', pro: false },
   { icon: '📖', title: 'Guia e tutoriais', text: 'Cada página e funcionalidade explicada passo a passo, com exemplos.', pro: false },
   { icon: '⚽', title: 'Jogos', text: 'Médias de golos, BTTS e forma das principais ligas.', pro: false },
   { icon: '🧮', title: 'Múltiplas', text: 'Combinações geradas a partir de estatística real.', pro: false },
+  { icon: '👥', title: 'Comunidade', text: 'Bancas públicas e o ranking dos melhores bots. Só percentagens, nunca euros.', pro: false },
+  { icon: '🃏', title: 'Craques', text: 'Jogo de cartas: abre packs, monta o teu onze e joga online.', pro: false },
+  { icon: '🧑‍💼', title: 'Carreira', text: 'Modo treinador: plantel, mercado de transferências e temporadas.', pro: false },
+  { icon: '🎯', title: 'Previsões', text: 'O resultado mais provável em cada mercado, com um modelo estatístico.', pro: true },
   { icon: '💎', title: 'Value Bets', text: 'Odds acima da probabilidade estimada.', pro: true },
+  { icon: '📋', title: 'Planeamento', text: 'Os jogos que batem nos teus filtros, com base no que as equipas fazem esta época.', pro: true },
+  { icon: '⚡', title: 'Planeamento Live', text: 'Os melhores jogos para entrar ao vivo em golos, amarelos e cantos.', pro: true },
+  { icon: '🏗️', title: 'Construtor de Múltiplas', text: 'Múltiplas com critérios reais, odds da tua casa e probabilidades do modelo.', pro: true },
   { icon: '🔔', title: 'Alertas ao vivo', text: 'Bots com as tuas regras, avisos no telemóvel e Telegram.', pro: true },
-];
+  { icon: '🩺', title: 'Diagnóstico', text: 'O que as tuas apostas dizem sobre a forma como apostas.', pro: true },
+  { icon: '🎟️', title: 'Apostas Premium EPC', text: 'As apostas premium do dia, escolhidas e explicadas pela equipa EPC.', pro: false, buy: true },
+].filter((f) => !('buy' in f) || canPurchase);
 
 export default function Login() {
   const [mode, setMode] = useState<Mode>('login');
