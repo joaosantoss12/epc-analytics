@@ -1,17 +1,28 @@
 // Jogo ao vivo (Sportmonks): a bola a mexer no campo, com rasto e zona de perigo, mapa de território, replay do jogo
-// todo e ataques perigosos minuto a minuto. Mais o relato em português. Só nas 30 ligas do plano; fora delas não
-// aparece nada (o momentum da ESPN/FotMob continua por baixo).
+// todo e os números até ao minuto escolhido. Mais o onze provável.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isLive, type Fixture } from '../lib/football';
-import { clockLabel, perMinute, predictedLineups, ptComment, smMatch, trendAt, type CommentKind, type SmMatch } from '../lib/sportmonks';
+import { clockLabel, predictedLineups, smMatch, trendAt, type SmMatch } from '../lib/sportmonks';
 import { useAsync } from '../lib/useAsync';
-import { CardGlyph, CornerGlyph, GoalGlyph, OnGlyph, SubGlyph } from './Glyphs';
+import { CornerGlyph, OnGlyph } from './Glyphs';
 import { Icon } from './Icon';
 import { Markings, Pitch } from './Pitch';
 
 const POLL_MS = 15_000;
-/** Replay: cada ponto (5 s de jogo) dura isto no ecrã (12× mais rápido). */
-const REPLAY_MS = 420;
+/**
+ * Ao vivo a bola anda este tempo (s de jogo) atrás do último registo: com pedidos a cada 15 s há sempre posições à
+ * frente e a bola nunca pára à espera de dados.
+ */
+const LIVE_LAG = 25;
+/** Velocidades do replay (1× = tempo real). */
+const SPEEDS = [1, 4, 10] as const;
+/** Sem registos durante mais do que isto (ou mudança de parte): a bola salta em vez de atravessar o campo. */
+const GAP = 20;
+/** Enquanto a posição se repete, a bola já vai deslizando esta fração do caminho até à próxima. */
+const DRIFT = 0.2;
+/** Rasto: segundos de jogo e número de segmentos. */
+const TRAIL_S = 14;
+const TRAIL_N = 14;
 const HOME_HEX = '#F5B300';
 const AWAY_HEX = '#7C8CFF';
 
@@ -20,8 +31,7 @@ type Pt = SmMatch['ball'][number];
 const reduced = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 /** Onde está a bola, do ponto de vista de quem ataca (a casa ataca para a direita). */
-function zone(p: Pt, d: SmMatch) {
-  const [, , x, y] = p;
+function zone(x: number, y: number, d: SmMatch) {
   const box = y >= 0.2 && y <= 0.8;
   if (x >= 0.843 && box) return { text: `Perigo! ${d.home.name} na área`, side: 'h' as const, hot: true };
   if (x <= 0.157 && box) return { text: `Perigo! ${d.away.name} na área`, side: 'a' as const, hot: true };
@@ -30,8 +40,106 @@ function zone(p: Pt, d: SmMatch) {
   return { text: 'Bola no meio-campo', side: null, hot: false };
 }
 
-/** Saltos (intervalo, falhas no registo): a bola aparece logo no sítio novo em vez de atravessar o campo. */
-const jump = (a: Pt | undefined, b: Pt) => !a || a[0] !== b[0] || Math.abs(b[1] - a[1]) > 20;
+// --- Trajetória -----------------------------------------------------------------------------------
+// A Sportmonks dá uma posição a cada ~5 s e muitas vezes repete a mesma durante 10–30 s. Juntamos as repetições num
+// só ponto (com início e fim) e desenhamos a bola a deslizar entre pontos, em "tempo virtual": as partes ficam
+// seguidas umas às outras (s de jogo), para o replay e o modo ao vivo serem só um número a avançar.
+
+interface Key {
+  /** Tempo virtual em que a bola chega a esta posição e até quando lá fica (posição repetida). */
+  v: number;
+  to: number;
+  x: number;
+  y: number;
+  /** Chega aqui por salto (início, intervalo, falha nos registos). */
+  brk: boolean;
+}
+interface Part {
+  part: number;
+  off: number;
+  s0: number;
+  s1: number;
+}
+interface Track {
+  keys: Key[];
+  parts: Part[];
+  /** Tempo virtual de cada ponto de `d.ball`. */
+  vs: number[];
+  v0: number;
+  v1: number;
+}
+
+function buildTrack(pts: Pt[]): Track {
+  const parts: Part[] = [];
+  const keys: Key[] = [];
+  const vs: number[] = [];
+  for (const [p, sec, x, y] of pts) {
+    let cur = parts[parts.length - 1];
+    const fresh = !cur || cur.part !== p;
+    if (fresh) {
+      const end = cur ? cur.off + cur.s1 : 0;
+      cur = { part: p, s0: sec, s1: sec, off: end + (cur ? 3 : 0) - sec };
+      parts.push(cur);
+    }
+    cur.s1 = Math.max(cur.s1, sec);
+    const v = cur.off + sec;
+    vs.push(v);
+    const last = keys[keys.length - 1];
+    const brk = !last || fresh || v - last.to > GAP;
+    if (last && !brk && last.x === x && last.y === y) last.to = v;
+    else keys.push({ v, to: v, x, y, brk });
+  }
+  return { keys, parts, vs, v0: keys[0]?.v ?? 0, v1: keys[keys.length - 1]?.to ?? 0 };
+}
+
+/** Parte e segundos do relógio de um tempo virtual. */
+function clockOf(tr: Track, v: number): [number, number] {
+  let p = tr.parts[0];
+  for (const q of tr.parts) if (q.off + q.s0 <= v) p = q;
+  return p ? [p.part, Math.max(p.s0, Math.min(p.s1, v - p.off))] : [1, 0];
+}
+
+const ease = (u: number) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
+
+/** Posição (0–1) no tempo virtual `v`; `still` = 1 parada à espera, 0 em movimento. */
+function posAt(tr: Track, v: number, motion: boolean) {
+  const ks = tr.keys;
+  if (!ks.length) return null;
+  if (v <= ks[0].v) return { x: ks[0].x, y: ks[0].y, still: 1 };
+  let lo = 0;
+  let hi = ks.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (ks[mid].v <= v) lo = mid;
+    else hi = mid - 1;
+  }
+  const k = ks[lo];
+  const n = ks[lo + 1];
+  if (!n || n.brk || !motion) return { x: k.x, y: k.y, still: 1 };
+  const span = n.v - k.v;
+  // Pelo menos 2 s para a viagem; antes disso a bola vai-se encaminhando devagar.
+  const hold = Math.max(0, Math.min(span - 2, k.to - k.v));
+  const u = v - k.v;
+  const lead = hold ? DRIFT : 0;
+  let g: number;
+  let w = 0;
+  if (u < hold) g = lead * ease(u / hold);
+  else {
+    w = (u - hold) / (span - hold);
+    g = lead + (1 - lead) * ease(w);
+  }
+  // Curva ligeira (passes e conduções não são linhas retas), sempre para o mesmo lado em cada troço.
+  const dx = n.x - k.x;
+  const dy = n.y - k.y;
+  const bend = (((lo * 7919) % 7) - 3) / 3;
+  const arc = Math.sin(Math.PI * g) * 0.1 * bend;
+  return { x: k.x + dx * g - dy * arc * (68 / 105), y: k.y + dy * g + dx * arc * (105 / 68), still: u < hold ? 1 : Math.max(0, 1 - w * 3) };
+}
+
+/** Pequeno vaivém (em m) enquanto a jogada está numa zona, em tempo real (não acelera no replay). */
+function wander(t: number, amp: number) {
+  return [((Math.sin(t * 1.7) + 0.5 * Math.sin(t * 3.1 + 1.3)) / 1.5) * amp, ((Math.sin(t * 1.3 + 0.7) + 0.5 * Math.sin(t * 2.6 + 2.1)) / 1.5) * amp * 0.8];
+}
 
 export function LiveTracker({ f }: { f: Fixture }) {
   const live = isLive(f);
@@ -47,67 +155,101 @@ export function LiveTracker({ f }: { f: Fixture }) {
 
   if (sm.loading && !d) return <div className="card mb-4 h-72 animate-pulse" aria-label="A carregar o jogo ao vivo" />;
   if (!d || d.phase === 'pre' || (!d.ball.length && !Object.keys(d.trends).length)) return null;
-  return (
-    <>
-      <Tracker d={d} following={following} />
-      <Commentary d={d} />
-    </>
-  );
+  return <Tracker d={d} following={following} />;
 }
 
 export function Tracker({ d, following }: { d: SmMatch; following: boolean }) {
   const pts = d.ball;
-  const last = pts.length - 1;
-  // Posição mostrada. Ao vivo segue os pontos novos um a um, espalhados até ao próximo pedido (a bola anda sempre).
-  const [shown, setShown] = useState(() => (following ? Math.max(0, last - 3) : last));
-  // null = segue o último ponto; número = o utilizador escolheu um momento (replay).
-  const [picked, setPicked] = useState<number | null>(following ? null : last);
-  const [playing, setPlaying] = useState(false);
+  const track = useMemo(() => buildTrack(pts), [pts]);
+  const trackRef = useRef(track);
+  trackRef.current = track;
+  const motion = !reduced();
+  // Tempo virtual mostrado (avança a cada frame, sem re-render); `now` é a cópia para o resto do ecrã (4×/s).
+  const pos = useRef(following ? Math.max(track.v0, track.v1 - LIVE_LAG) : track.v1);
+  const [now, setNow] = useState(pos.current);
+  const [mode, setMode] = useState<'live' | 'paused' | 'playing'>(following ? 'live' : 'paused');
+  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(4);
   const [view, setView] = useState<'ball' | 'heat'>('ball');
-  const [step, setStep] = useState(REPLAY_MS);
+  const ball = useRef<SVGGElement>(null);
+  const trail = useRef<(SVGLineElement | null)[]>([]);
 
-  // Ao vivo: avança até ao último ponto conhecido.
   useEffect(() => {
-    if (picked != null || shown >= last) return;
-    const gap = last - shown;
-    const ms = Math.min(5000, Math.max(250, POLL_MS / gap));
-    setStep(ms);
-    const t = setTimeout(() => setShown((s) => Math.min(last, s + 1)), ms);
-    return () => clearTimeout(t);
-  }, [picked, shown, last]);
+    let raf = 0;
+    let prev = performance.now();
+    let ui = 0;
+    const frame = (t: number) => {
+      const dt = Math.min(0.25, (t - prev) / 1000);
+      prev = t;
+      const tr = trackRef.current;
+      let v = pos.current;
+      if (mode === 'live') {
+        const behind = tr.v1 - LIVE_LAG - v;
+        // Tempo real; apanha o atraso aos poucos (ou de vez, se o separador esteve escondido) e abranda se se adiantar.
+        if (behind > 120) v = tr.v1 - LIVE_LAG;
+        else v += dt * (behind > 30 ? 2.5 : behind > 8 ? 1.3 : behind < -8 ? 0.6 : 1);
+        v = Math.min(v, tr.v1);
+        if (!following && v >= tr.v1) setMode('paused');
+      } else if (mode === 'playing') {
+        v += dt * speed;
+        if (v >= tr.v1) {
+          v = following ? Math.max(tr.v0, tr.v1 - LIVE_LAG) : tr.v1;
+          setMode(following ? 'live' : 'paused');
+        }
+      }
+      pos.current = v;
+      // Bola + rasto, direto no SVG.
+      const p = posAt(tr, v, motion);
+      if (p && ball.current) {
+        const [wx, wy] = motion && mode !== 'paused' ? wander(t / 1000, 0.25 + p.still * 0.75) : [0, 0];
+        const bx = Math.max(0.6, Math.min(104.4, p.x * 105 + wx));
+        const by = Math.max(0.6, Math.min(67.4, p.y * 68 + wy));
+        ball.current.setAttribute('transform', `translate(${bx.toFixed(2)} ${by.toFixed(2)})`);
+        let ax = bx;
+        let ay = by;
+        let gone = false;
+        for (let k = 0; k < TRAIL_N; k++) {
+          const el = trail.current[k];
+          if (!el) continue;
+          const at = v - ((k + 1) * TRAIL_S) / TRAIL_N;
+          const q: ReturnType<typeof posAt> = gone ? null : posAt(tr, at, motion);
+          const qx: number = (q?.x ?? 0) * 105;
+          const qy: number = (q?.y ?? 0) * 68;
+          gone = gone || !q || at < tr.v0 || Math.hypot(qx - ax, qy - ay) > 30;
+          if (gone) {
+            el.setAttribute('opacity', '0');
+            continue;
+          }
+          el.setAttribute('x1', ax.toFixed(2));
+          el.setAttribute('y1', ay.toFixed(2));
+          el.setAttribute('x2', qx.toFixed(2));
+          el.setAttribute('y2', qy.toFixed(2));
+          el.setAttribute('opacity', (0.5 * (1 - k / TRAIL_N)).toFixed(2));
+          ax = qx;
+          ay = qy;
+        }
+      }
+      if (t - ui > 250) {
+        ui = t;
+        setNow(v);
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [mode, speed, following, motion]);
 
-  // Replay: play/pausa.
-  useEffect(() => {
-    if (!playing || picked == null) return;
-    if (picked >= last) {
-      setPlaying(false);
-      if (following) setPicked(null);
-      return;
-    }
-    setStep(REPLAY_MS);
-    const t = setTimeout(() => setPicked((i) => (i == null ? i : Math.min(last, i + 1))), REPLAY_MS);
-    return () => clearTimeout(t);
-  }, [playing, picked, last, following]);
-
-  const i = Math.max(0, Math.min(last, picked ?? shown));
-  const cur = pts[i];
-  const prev = pts[i - 1];
-  const trail = useMemo(() => {
-    if (!cur) return [];
-    const out: Pt[] = [];
-    for (let k = i; k >= 0 && out.length < 13; k--) {
-      const p = pts[k];
-      if (p[0] !== cur[0] || cur[1] - p[1] > 65) break;
-      if (out.length && jump(p, out[out.length - 1])) break;
-      out.push(p);
-    }
-    return out.reverse();
-  }, [pts, i, cur]);
-
-  const z = cur ? zone(cur, d) : null;
-  const dur = picked != null && !playing ? 0 : reduced() || jump(prev, cur!) ? 0 : step;
-  const atLive = following && picked == null;
-  const clock = cur ? clockLabel(cur[0], cur[1]) : '';
+  const [part, sec] = clockOf(track, now);
+  const here = posAt(track, now, motion);
+  const cur: Pt | undefined = here ? [part, sec, here.x, here.y] : undefined;
+  const z = here ? zone(here.x, here.y, d) : null;
+  const atLive = following && mode === 'live';
+  const clock = cur ? clockLabel(part, Math.floor(sec)) : '';
+  const seen = view === 'heat' ? pts.filter((_, k) => track.vs[k] <= now) : [];
+  const goLive = () => {
+    pos.current = Math.max(track.v0, track.v1 - LIVE_LAG);
+    setNow(pos.current);
+    setMode('live');
+  };
 
   return (
     <section className="card mb-4 overflow-hidden" aria-label="Jogo ao vivo: posição da bola">
@@ -136,11 +278,11 @@ export function Tracker({ d, following }: { d: SmMatch; following: boolean }) {
         <div className="mb-2 flex items-center gap-2">
           <p
             className={`flex min-h-[28px] flex-1 items-center gap-1.5 truncate rounded-lg px-2.5 text-xs font-semibold transition-colors ${
-              z?.hot ? (z.side === 'h' ? 'bg-amber/15 text-amber' : 'bg-wait/15 text-wait') : 'text-sub'
+              view === 'ball' && z?.hot ? (z.side === 'h' ? 'bg-amber/15 text-amber' : 'bg-wait/15 text-wait') : 'text-sub'
             }`}
             aria-live={atLive ? 'polite' : 'off'}
           >
-            {z?.hot && <Icon name="zap" className="h-3.5 w-3.5 shrink-0" />}
+            {view === 'ball' && z?.hot && <Icon name="zap" className="h-3.5 w-3.5 shrink-0" />}
             <span className="truncate">{view === 'heat' ? 'Onde a bola passou mais tempo' : (z?.text ?? '')}</span>
           </p>
           <div className="flex shrink-0 rounded-lg bg-white/[0.04] p-0.5 text-[11px] font-semibold" role="group" aria-label="Vista do campo">
@@ -166,93 +308,87 @@ export function Tracker({ d, following }: { d: SmMatch; following: boolean }) {
             role="img"
             aria-label={view === 'heat' ? 'Mapa de território da bola' : `Bola aos ${clock}: ${z?.text ?? ''}`}
           >
-            {view === 'heat' ? (
-              <Heat pts={pts.slice(0, i + 1)} />
-            ) : (
-              <>
-                {/* Terço de ataque de quem tem a bola lá (a casa ataca para a direita). */}
-                {z?.side && (
-                  <rect
-                    x={z.side === 'h' ? 70 : 0}
-                    y={0}
-                    width={35}
-                    height={68}
-                    fill={z.side === 'h' ? HOME_HEX : AWAY_HEX}
-                    opacity={z.hot ? 0.2 : 0.09}
-                    style={{ transition: 'opacity 300ms' }}
-                  />
-                )}
-                {trail.length > 1 &&
-                  trail.slice(1).map((p, k) => (
-                    <line
-                      key={`${p[0]}-${p[1]}`}
-                      x1={trail[k][2] * 105}
-                      y1={trail[k][3] * 68}
-                      x2={p[2] * 105}
-                      y2={p[3] * 68}
-                      stroke="#fff"
-                      strokeWidth={0.7}
-                      strokeLinecap="round"
-                      opacity={0.08 + (k / trail.length) * 0.45}
-                    />
-                  ))}
-                {cur && (
-                  <g style={{ transform: `translate(${cur[2] * 105}px, ${cur[3] * 68}px)`, transition: dur ? `transform ${dur}ms linear` : 'none' }}>
-                    <circle r={3.2} fill="#fff" opacity={0.18}>
-                      {!reduced() && <animate attributeName="r" values="2.2;4;2.2" dur="1.6s" repeatCount="indefinite" />}
-                    </circle>
-                    <circle r={1.45} fill="#fff" stroke="#0B0F1A" strokeWidth={0.35} />
-                  </g>
-                )}
-              </>
-            )}
+            {view === 'heat' && <Heat pts={seen} />}
+            <g style={{ display: view === 'heat' ? 'none' : undefined }}>
+              {/* Terço de ataque de quem tem a bola lá (a casa ataca para a direita). */}
+              <rect
+                x={z?.side === 'a' ? 0 : 70}
+                y={0}
+                width={35}
+                height={68}
+                fill={z?.side === 'a' ? AWAY_HEX : HOME_HEX}
+                opacity={!z?.side ? 0 : z.hot ? 0.2 : 0.09}
+                style={{ transition: 'opacity 400ms, fill 400ms' }}
+              />
+              {Array.from({ length: TRAIL_N }, (_, k) => (
+                <line
+                  key={k}
+                  ref={(el) => {
+                    trail.current[k] = el;
+                  }}
+                  stroke="#fff"
+                  strokeWidth={0.8 - (k / TRAIL_N) * 0.4}
+                  strokeLinecap="round"
+                  opacity={0}
+                />
+              ))}
+              {here && (
+                <g ref={ball} transform={`translate(${here.x * 105} ${here.y * 68})`}>
+                  <circle r={3.2} fill="#fff" opacity={0.18}>
+                    {motion && <animate attributeName="r" values="2.2;4;2.2" dur="1.6s" repeatCount="indefinite" />}
+                  </circle>
+                  <circle r={1.45} fill="#fff" stroke="#0B0F1A" strokeWidth={0.35} />
+                </g>
+              )}
+            </g>
           </svg>
-          <span className="pointer-events-none absolute bottom-1.5 right-2 flex items-center gap-1 rounded bg-black/45 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-            {d.home.name} →
-          </span>
+          <span className="pointer-events-none absolute bottom-1.5 right-2 rounded bg-black/45 px-1.5 py-0.5 text-[10px] font-semibold text-white">{d.home.name} →</span>
           <span className="pointer-events-none absolute bottom-1.5 left-2 rounded bg-black/45 px-1.5 py-0.5 text-[10px] font-semibold text-white">← {d.away.name}</span>
         </div>
 
-        {view === 'heat' && <Territory pts={pts.slice(0, i + 1)} d={d} />}
+        {view === 'heat' && <Territory pts={seen} d={d} />}
 
-        {/* Replay: arrastar para qualquer momento; play anda 12× mais depressa. */}
+        {/* Replay: arrastar para qualquer momento; play em tempo real ou acelerado. */}
         <div className="mt-3 flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
-              if (playing) return setPlaying(false);
-              setPicked(picked == null || picked >= last ? 0 : picked);
-              setPlaying(true);
+              if (mode !== 'paused') return setMode('paused');
+              if (pos.current >= track.v1 - 1) pos.current = track.v0;
+              setMode('playing');
             }}
             className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.06] text-fg transition-colors hover:bg-white/10"
-            aria-label={playing ? 'Pausar replay' : 'Ver replay'}
+            aria-label={mode === 'paused' ? 'Ver replay' : 'Pausar'}
           >
-            <Icon name={playing ? 'pause' : 'play'} className="h-4 w-4" />
+            <Icon name={mode === 'paused' ? 'play' : 'pause'} className="h-4 w-4" />
           </button>
+          {!atLive && (
+            <button
+              type="button"
+              onClick={() => setSpeed((s) => SPEEDS[(SPEEDS.indexOf(s) + 1) % SPEEDS.length])}
+              className="nums h-9 w-11 shrink-0 rounded-lg bg-white/[0.04] text-xs font-bold text-sub transition-colors hover:text-fg"
+              aria-label={`Velocidade do replay: ${speed}×`}
+            >
+              {speed}×
+            </button>
+          )}
           <input
             type="range"
-            min={0}
-            max={Math.max(0, last)}
-            value={i}
+            min={Math.floor(track.v0)}
+            max={Math.ceil(track.v1)}
+            step={1}
+            value={Math.round(now)}
             onChange={(e) => {
-              const v = Number(e.target.value);
-              setPicked(following && v >= last ? null : v);
-              if (following && v >= last) setShown(last);
+              pos.current = Number(e.target.value);
+              setNow(pos.current);
+              if (mode === 'live') setMode('paused');
             }}
             aria-label="Momento do jogo"
             aria-valuetext={clock}
             className="h-9 min-w-0 flex-1 cursor-pointer accent-amber"
           />
-          {following && picked != null ? (
-            <button
-              type="button"
-              onClick={() => {
-                setPlaying(false);
-                setPicked(null);
-                setShown(last);
-              }}
-              className="min-h-[36px] shrink-0 rounded-lg bg-win/15 px-2.5 text-[11px] font-bold uppercase tracking-wide text-win"
-            >
+          {following && !atLive ? (
+            <button type="button" onClick={goLive} className="min-h-[36px] shrink-0 rounded-lg bg-win/15 px-2.5 text-[11px] font-bold uppercase tracking-wide text-win">
               Ao vivo
             </button>
           ) : (
@@ -261,11 +397,11 @@ export function Tracker({ d, following }: { d: SmMatch; following: boolean }) {
         </div>
 
         <TrendStats d={d} cur={cur} />
-        <DangerChart d={d} cur={cur} />
 
         <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-snug text-dim">
           <Icon name="info" className="mt-px h-3 w-3 shrink-0" />
-          Posição da bola a cada ~5 segundos (Sportmonks). {following ? 'Atualiza sozinho a cada 15 s.' : 'Usa o play para rever o jogo.'}
+          Posição registada a cada ~5 s pela Sportmonks; entre registos o movimento é suavizado.{' '}
+          {following ? 'Ao vivo a bola segue cerca de 25 s atrás do jogo, para nunca parar à espera de dados.' : 'Usa o play para rever o jogo.'}
         </p>
       </div>
     </section>
@@ -368,124 +504,6 @@ function TrendStats({ d, cur }: { d: SmMatch; cur?: Pt }) {
         );
       })}
     </dl>
-  );
-}
-
-// --- Ataques perigosos por minuto -----------------------------------------------------------------
-
-function DangerChart({ d, cur }: { d: SmMatch; cur?: Pt }) {
-  const bars = useMemo(() => perMinute(d, 'da'), [d]);
-  if (bars.length < 3) return null;
-  const max = Math.max(2, ...bars.map((b) => Math.max(b.h, b.a)));
-  const at = cur ? bars.findIndex((b) => b.part === cur[0] && b.m === Math.floor(cur[1] / 60) + 1) : -1;
-  const goals = d.events.filter((e) => e.t === 14 || e.t === 15 || e.t === 16);
-  // Minuto do evento (45+2 = descontos da 1ª parte) → barra.
-  const idxOf = (m: number, x: number) => {
-    const part = m > 105 ? 4 : m > 90 ? 3 : m > 45 ? 2 : 1;
-    return bars.findIndex((b) => b.part === part && b.m === m + (x || 0));
-  };
-  const W = 100 / bars.length;
-  // Pressão: soma dos últimos 10 minutos de cada lado (onde está o domínio agora).
-  const upTo = at >= 0 ? at : bars.length - 1;
-  const recent = bars.slice(Math.max(0, upTo - 9), upTo + 1);
-  const rh = recent.reduce((s, b) => s + b.h, 0);
-  const ra = recent.reduce((s, b) => s + b.a, 0);
-  return (
-    <div className="mt-4">
-      <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
-        <span className="font-semibold uppercase tracking-wider text-sub">Ataques perigosos por minuto</span>
-        {rh + ra > 0 && (
-          <span className="nums text-dim" title="Ataques perigosos nos últimos 10 minutos">
-            10 min: <b className="text-amber">{rh}</b> – <b className="text-wait">{ra}</b>
-          </span>
-        )}
-      </div>
-      <div className="relative h-24 overflow-hidden rounded-lg bg-white/[0.02]" role="img" aria-label={`Ataques perigosos por minuto. Últimos 10 minutos: ${d.home.name} ${rh}, ${d.away.name} ${ra}.`}>
-        <span className="absolute inset-x-0 top-1/2 h-px bg-white/10" />
-        {bars.map((b, k) => (
-          <div key={k} className="absolute inset-y-0" style={{ left: `${k * W}%`, width: `${W}%` }} title={`${b.label} · ${b.h} – ${b.a}`}>
-            {b.h > 0 && <span className="absolute bottom-1/2 left-[15%] right-[15%] rounded-t-sm bg-amber" style={{ height: `${(b.h / max) * 48}%`, opacity: at >= 0 && k > at ? 0.25 : 1 }} />}
-            {b.a > 0 && <span className="absolute left-[15%] right-[15%] top-1/2 rounded-b-sm bg-wait" style={{ height: `${(b.a / max) * 48}%`, opacity: at >= 0 && k > at ? 0.25 : 1 }} />}
-          </div>
-        ))}
-        {goals.map((g, k) => {
-          const idx = idxOf(g.m, g.x);
-          if (idx < 0) return null;
-          return (
-            <span key={k} className="absolute -translate-x-1/2" style={{ left: `${(idx + 0.5) * W}%`, [g.s === 'h' ? 'top' : 'bottom']: 2 }} title={`${g.m}'${g.x ? `+${g.x}` : ''} · Golo${g.who ? ` · ${g.who}` : ''}`}>
-              <GoalGlyph size={11} />
-            </span>
-          );
-        })}
-        {at >= 0 && <span className="absolute inset-y-0 w-px bg-white/60" style={{ left: `${(at + 0.5) * W}%` }} />}
-      </div>
-      <div className="nums mt-1 flex justify-between text-[10px] text-dim">
-        <span>{bars[0].label}</span>
-        <span>{bars[Math.floor(bars.length / 2)].label}</span>
-        <span>{bars[bars.length - 1].label}</span>
-      </div>
-    </div>
-  );
-}
-
-// --- Relato ---------------------------------------------------------------------------------------
-
-const KIND_ICON: Partial<Record<CommentKind, ReactNode>> = {
-  goal: <GoalGlyph size={14} />,
-  yellow: <CardGlyph size={12} />,
-  red: <CardGlyph red size={12} />,
-  corner: <CornerGlyph size={12} />,
-  sub: <SubGlyph size={14} />,
-  shot: <OnGlyph size={12} />,
-  var: <Icon name="tv" className="h-3.5 w-3.5 text-sub" />,
-  offside: <Icon name="flag" className="h-3.5 w-3.5 text-sub" />,
-};
-
-export function Commentary({ d }: { d: SmMatch }) {
-  const [all, setAll] = useState(false);
-  const [onlyKey, setOnlyKey] = useState(false);
-  const list = useMemo(() => d.comments.map((c) => ({ ...c, ...ptComment(c.text), en: c.text })), [d.comments]);
-  const shownList = (onlyKey ? list.filter((c) => c.goal || c.imp || ['goal', 'red', 'yellow', 'sub', 'var'].includes(c.kind)) : list).slice(0, all ? undefined : 8);
-  const top = useRef<HTMLDivElement>(null);
-  if (!list.length) return null;
-  return (
-    <section className="card mb-4 overflow-hidden" aria-label="Relato do jogo">
-      <header className="flex items-center gap-2 border-b border-line px-4 py-2.5" ref={top}>
-        <Icon name="list" className="h-4 w-4 text-sub" />
-        <h3 className="flex-1 text-sm font-bold">Relato</h3>
-        <button
-          type="button"
-          onClick={() => setOnlyKey((v) => !v)}
-          aria-pressed={onlyKey}
-          className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-semibold transition-colors ${onlyKey ? 'bg-amber/15 text-amber' : 'bg-white/[0.04] text-sub hover:text-fg'}`}
-        >
-          Só o essencial
-        </button>
-      </header>
-      <ol className="divide-y divide-line" aria-live="polite">
-        {shownList.map((c, k) => (
-          <li key={`${c.m}-${c.x}-${k}-${c.en.slice(0, 20)}`} className={`flex items-start gap-3 px-4 py-2.5 text-sm ${c.kind === 'goal' ? 'bg-amber/[0.07]' : ''}`}>
-            <span className="nums mt-0.5 w-10 shrink-0 text-right text-xs font-semibold text-sub">{c.m != null ? `${c.m}'${c.x ? `+${c.x}` : ''}` : ''}</span>
-            <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">{KIND_ICON[c.kind] ?? <span className="h-1.5 w-1.5 rounded-full bg-white/20" />}</span>
-            <span className={`min-w-0 flex-1 leading-snug ${c.kind === 'goal' ? 'font-semibold text-fg' : c.imp ? 'text-fg' : 'text-sub'}`} title={c.pt ? c.en : undefined} lang={c.pt ? undefined : 'en'}>
-              {c.text}
-            </span>
-          </li>
-        ))}
-      </ol>
-      {(onlyKey ? list.filter((c) => c.goal || c.imp).length : list.length) > 8 && (
-        <button
-          type="button"
-          onClick={() => {
-            setAll((v) => !v);
-            if (all) top.current?.scrollIntoView({ block: 'nearest' });
-          }}
-          className="flex min-h-[44px] w-full items-center justify-center gap-1.5 border-t border-line text-xs font-semibold text-sub transition-colors hover:text-fg"
-        >
-          {all ? 'Mostrar menos' : `Ver relato completo (${list.length})`}
-        </button>
-      )}
-    </section>
   );
 }
 
