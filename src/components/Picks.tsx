@@ -107,7 +107,7 @@ export function PickBox({
   const odd = pick.odd ?? +fairOdd(pick.q).toFixed(2);
   return (
     <div className={`flex flex-col gap-2 rounded-xl border px-3 py-3 ${st.box}`}>
-      <div className="flex items-start gap-2.5">
+      <div className="flex flex-wrap items-start gap-2.5">
         <span className="mt-1">
           <MarketIcon k={pick.key} logo={pick.logo} />
         </span>
@@ -116,14 +116,16 @@ export function PickBox({
             <Icon name={st.icon} className="h-3 w-3 shrink-0" />
             {st.title}
           </p>
-          <p className="truncate text-sm font-bold text-fg">{pick.full}</p>
+          <p className="break-words text-sm font-bold leading-snug text-fg">{pick.full}</p>
         </div>
-        <button
+        {/* No telemóvel os botões passam para baixo (o nome fica inteiro); a partir de sm ficam à direita. */}
+        <div className="flex w-full gap-2 sm:w-auto">
+          <button
           onClick={() => {
             onAdd(pick, odd);
             setAdded(true);
           }}
-          className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
+          className={`inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg px-3 text-xs sm:flex-none font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
             added ? 'bg-win-soft text-win' : st.btn
           }`}
           aria-label={`Adicionar ${pick.full} à múltipla`}
@@ -131,7 +133,8 @@ export function PickBox({
           <Icon name={added ? 'check' : 'plus'} className="h-3.5 w-3.5" strokeWidth={2.2} />
           {added ? 'Adicionado' : 'Múltipla'}
         </button>
-        <SingleBtn icon label={pick.full} onClick={() => onAdd(pick, odd, true)} />
+          <SingleBtn icon label={pick.full} onClick={() => onAdd(pick, odd, true)} />
+        </div>
       </div>
       <p className="nums flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-sub">
         <span>
@@ -186,14 +189,14 @@ export function PickRow({ rank, pick, book, value, onAdd }: { rank: number; pick
   const [added, setAdded] = useState(false);
   const odd = pick.odd ?? +fairOdd(pick.q).toFixed(2);
   return (
-    <li className="flex items-center gap-2.5 px-3 py-2.5">
+    <li className="flex items-center gap-2 px-3 py-2.5 sm:gap-2.5">
       <span className="nums w-6 shrink-0 text-center text-[11px] font-bold text-dim">#{rank}</span>
       <MarketIcon k={pick.key} logo={pick.logo} />
       <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-1.5 text-[13px] font-semibold text-fg">
-          <span className="truncate">{pick.full}</span>
+        <p className="text-[13px] font-semibold leading-snug text-fg">
+          <span className="break-words">{pick.full}</span>
           {value && isValue(pick) && (
-            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-win-soft px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-win">
+            <span className="ml-1.5 inline-flex -translate-y-px items-center gap-0.5 rounded bg-win-soft px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-win">
               <Icon name="gem" className="h-3 w-3" />
               Valor
             </span>
@@ -223,6 +226,8 @@ export function PickRow({ rank, pick, book, value, onAdd }: { rank: number; pick
           )}
         </p>
       </div>
+      {/* No telemóvel os dois botões empilham-se à direita: sobra largura para o nome. */}
+      <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row sm:gap-2.5">
       <button
         onClick={() => {
           onAdd(pick, odd);
@@ -236,6 +241,7 @@ export function PickRow({ rank, pick, book, value, onAdd }: { rank: number; pick
         <Icon name={added ? 'check' : 'plus'} className="h-4 w-4" strokeWidth={2.2} />
       </button>
       <SingleBtn icon label={pick.full} onClick={() => onAdd(pick, odd, true)} />
+      </div>
     </li>
   );
 }
