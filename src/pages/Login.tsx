@@ -76,30 +76,40 @@ export default function Login() {
     <div className="min-h-screen bg-[radial-gradient(900px_500px_at_80%_-10%,rgba(245,179,0,0.10),transparent)] pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
       <div className="mx-auto grid max-w-[calc(21.6rem_+_70%)] gap-8 px-4 py-10 lg:grid-cols-[1.1fr_0.9fr] lg:grid-rows-[auto_1fr] lg:gap-x-10 lg:gap-y-10 lg:py-20">
         {/* Telemóvel: título → login → funcionalidades. Computador: título e funcionalidades à esquerda, login à direita. */}
-        <header className="lg:col-start-1 lg:row-start-1">
-          <div className="flex items-center gap-4">
-            <img
-              src="/epc-logo.png"
-              alt="EPC — El Pedrito Company"
-              width={183}
-              height={160}
-              className="h-24 w-auto shrink-0 drop-shadow-[0_6px_28px_rgba(245,179,0,0.28)] sm:h-32"
-            />
-            <div>
-              <p className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-                E<span className="text-amber">PC</span>
-              </p>
-              <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-dim">El Pedrito Company</p>
+        <header className="lg:col-start-1 lg:row-start-1 lg:flex lg:items-center lg:justify-between lg:gap-8">
+          <div className="min-w-0">
+            <div className="flex items-center gap-4">
+              {/* Telemóvel/tablet: símbolo ao lado do nome. Computador: vai em grande para a direita do título. */}
+              <img
+                src="/epc-logo.png"
+                alt=""
+                width={183}
+                height={160}
+                className="h-24 w-auto shrink-0 drop-shadow-[0_6px_28px_rgba(245,179,0,0.28)] sm:h-32 lg:hidden"
+              />
+              <div>
+                <p className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+                  E<span className="text-amber">PC</span>
+                </p>
+                <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-dim">El Pedrito Company</p>
+              </div>
             </div>
+            <h1 className="mt-8 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
+              Aposta com números,
+              <br />
+              <span className="text-amber">não com palpites.</span>
+            </h1>
+            <p className="mt-4 max-w-lg text-sub">
+              A tua banca organizada, estatística dos jogos e alertas ao vivo — num só sítio, em qualquer dispositivo.
+            </p>
           </div>
-          <h1 className="mt-8 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
-            Aposta com números,
-            <br />
-            <span className="text-amber">não com palpites.</span>
-          </h1>
-          <p className="mt-4 max-w-lg text-sub">
-            A tua banca organizada, estatística dos jogos e alertas ao vivo — num só sítio, em qualquer dispositivo.
-          </p>
+          <img
+            src="/epc-logo.png"
+            alt="EPC — El Pedrito Company"
+            width={366}
+            height={320}
+            className="hidden h-auto w-[min(17rem,30%)] shrink-0 drop-shadow-[0_10px_48px_rgba(245,179,0,0.30)] lg:block xl:w-72"
+          />
         </header>
 
         <section aria-label="Funcionalidades" className="order-last lg:order-none lg:col-start-1 lg:row-start-2">
