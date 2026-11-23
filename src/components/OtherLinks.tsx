@@ -4,7 +4,6 @@ import { Icon, type IconName } from './Icon';
 /** Sites da família El Pedrito (abrem noutra tab). */
 export const OTHER_LINKS: { label: string; hint: string; href: string; icon: IconName }[] = [
   { label: 'Grupo Grátis EPC', hint: 'Grupo grátis no Telegram', href: 'https://t.me/+JmHiwEn_RLw5MTlk', icon: 'users' },
-  { label: 'Tipster do Pedrito', hint: 'Apostas do tipster', href: 'https://tipsterbuybet.vercel.app', icon: 'target' },
 ];
 
 const KEY = 'stakely:other-links';
