@@ -151,7 +151,8 @@ export function AiPanel({
   /** Quem fez a análise mostrada, quando já vinha feita. */
   const by = !answer ? '' : answer.shared ? (answer.mine ? 'A tua análise' : 'Feita por outro utilizador') : answer.cached ? 'Já analisado' : '';
   /** Reanalisar gasta a análise do dia: diz-se sempre, e porque está bloqueado quando já não há. */
-  const reHint = left === 0 ? 'Já usaste a análise de hoje: amanhã podes reanalisar.' : 'Reanalisar gasta a tua análise de hoje.';
+  const reHint =
+    left === 0 ? 'Já usaste as análises de hoje: amanhã podes reanalisar.' : left != null && left > 1 ? 'Reanalisar gasta 1 das análises de hoje.' : 'Reanalisar gasta a tua análise de hoje.';
 
   const t = live
     ? {

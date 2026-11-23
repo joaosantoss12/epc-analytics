@@ -22,6 +22,8 @@ const CLAUDE_MODEL = 'claude-opus-5-5';
 /** Troca o modelo principal do fornecedor ativo sem novo deploy (um nome que não exista cai no de reserva). */
 const MODEL = Deno.env.get('AI_MODEL');
 const USER_DAILY = Number(Deno.env.get('AI_USER_DAILY') ?? 20);
+/** Admins (profiles.is_admin) têm um teto próprio. */
+const ADMIN_DAILY = Number(Deno.env.get('AI_ADMIN_DAILY') ?? 10);
 const TOTAL_DAILY = Number(Deno.env.get('AI_DAILY_LIMIT') ?? 300);
 /** O mesmo retrato pedido de novo dentro deste tempo vem da cache (o jogo muda a cada minuto, o retrato também). */
 const CACHE_S = 6 * 3600;
@@ -583,6 +585,8 @@ Deno.serve(async (req) => {
   const mode: Mode = body.mode === 'pre' ? 'pre' : 'live';
   const minute = body.minute;
   const uid = user.user.id;
+  const { data: prof } = await admin.from('profiles').select('is_admin').eq('id', uid).maybeSingle();
+  const dailyLimit = prof?.is_admin ? Math.max(ADMIN_DAILY, USER_DAILY) : USER_DAILY;
   const usedKey = `ai-usage:${day()}:${uid}`;
   const totalKey = `ai-usage:${day()}`;
   /** A última análise feita a este jogo (por qualquer utilizador): é a que aparece a quem abre o jogo depois. */
@@ -592,7 +596,7 @@ Deno.serve(async (req) => {
   if (body.peek === true) {
     if (!Number.isInteger(fixture)) return json({ error: 'Pedido inválido.' }, 400);
     const [{ data: l }, used] = await Promise.all([admin.from('api_cache').select('data, fetched_at').eq('key', lastKey).maybeSingle(), count(usedKey)]);
-    const left = Math.max(0, USER_DAILY - used);
+    const left = Math.max(0, dailyLimit - used);
     const maxAge = mode === 'pre' ? CACHE_S : 15 * 60;
     if (!l || (Date.now() - new Date(l.fetched_at).getTime()) / 1000 >= maxAge) return json({ none: true, left });
     const { by, minute: m, ...saved } = l.data as Saved & { by?: string; minute?: number | null };
@@ -612,13 +616,13 @@ Deno.serve(async (req) => {
   const cacheKey = `ai:${mode}:${fixture}:${await sha(`${snapshot}\n${JSON.stringify(options)}`)}`;
   const { data: hit } = fresh ? { data: null } : await admin.from('api_cache').select('data, fetched_at').eq('key', cacheKey).maybeSingle();
   if (hit && (Date.now() - new Date(hit.fetched_at).getTime()) / 1000 < CACHE_S) {
-    return json({ ...(hit.data as Saved), cached: true, at: hit.fetched_at, left: Math.max(0, USER_DAILY - (await count(usedKey))) });
+    return json({ ...(hit.data as Saved), cached: true, at: hit.fetched_at, left: Math.max(0, dailyLimit - (await count(usedKey))) });
   }
 
   const [used, total] = await Promise.all([count(usedKey), count(totalKey)]);
-  if (used >= USER_DAILY)
-    return json({ error: USER_DAILY === 1 ? 'Já usaste a análise com IA de hoje. Amanhã há mais.' : `Chegaste às ${USER_DAILY} análises com IA de hoje. Amanhã há mais.`, left: 0 }, 429);
-  if (total >= TOTAL_DAILY) return json({ error: 'A IA atingiu o limite de hoje. Tenta amanhã.', left: USER_DAILY - used }, 429);
+  if (used >= dailyLimit)
+    return json({ error: dailyLimit === 1 ? 'Já usaste a análise com IA de hoje. Amanhã há mais.' : `Chegaste às ${dailyLimit} análises com IA de hoje. Amanhã há mais.`, left: 0 }, 429);
+  if (total >= TOTAL_DAILY) return json({ error: 'A IA atingiu o limite de hoje. Tenta amanhã.', left: dailyLimit - used }, 429);
 
   const keys = options.map((o) => o.k);
   const content = contentFor(mode, snapshot, options.map(row).join('\n'));
@@ -654,7 +658,7 @@ Deno.serve(async (req) => {
       setCount(usedKey, used + 1),
       setCount(totalKey, total + 1),
     ]);
-    return { out: { ...saved, cached: false, at, left: Math.max(0, USER_DAILY - used - 1) }, status: 200 };
+    return { out: { ...saved, cached: false, at, left: Math.max(0, dailyLimit - used - 1) }, status: 200 };
   };
 
   if (body.stream !== true) {
