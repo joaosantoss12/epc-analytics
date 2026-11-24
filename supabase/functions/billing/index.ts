@@ -4,6 +4,7 @@
 // { action: 'portal' }         → URL do portal (cancelar, mudar de plano, cartão, faturas)
 // { action: 'sync' }           → acerta o perfil com o Stripe já (ao voltar do checkout, sem esperar pelo webhook)
 import { admin, cors, json } from '../_shared/apifootball.ts';
+import { authUser } from '../_shared/auth.ts';
 import { age, read, write } from '../_shared/cache.ts';
 import { grantOf, isStakely, PERIODS, planPrices, PLANS, PRICES_KEY, priceFor, stripe, stripeReady, syncCustomer, type Period, type Plan, type Sub } from '../_shared/stripe.ts';
 
@@ -32,9 +33,7 @@ Deno.serve(async (req) => {
     }
   }
 
-  const token = req.headers.get('Authorization')?.replace('Bearer ', '');
-  const { data: auth } = await admin.auth.getUser(token ?? '');
-  const user = auth?.user;
+  const user = authUser(req);
   if (!user) return json({ error: 'Sessão inválida.' }, 401);
 
   const { action, plan, returnUrl } = body;

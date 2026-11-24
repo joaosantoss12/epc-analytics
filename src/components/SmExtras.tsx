@@ -3,7 +3,7 @@
 // última jornada e a equipa da semana. Cada bloco só aparece quando há dados.
 import { useState, type ReactNode } from 'react';
 import { seasonFor, type Fixture } from '../lib/football';
-import { supabase } from '../lib/supabase';
+import { footballCall } from '../lib/supabase';
 import { useAsync } from '../lib/useAsync';
 import { Icon, type IconName } from './Icon';
 import { Crest } from './LogoSelect';
@@ -91,7 +91,7 @@ function extra<T>(params: Record<string, string | number>): Promise<{ data: T | 
   const key = JSON.stringify(params);
   const hit = memo.get(key);
   if (hit && Date.now() - hit.at < 300_000) return hit.value as Promise<{ data: T | null; error?: string }>;
-  const value = supabase.functions.invoke('football', { body: { path: 'sm/extra', params } }).then(({ data, error }) => {
+  const value = footballCall('sm/extra', params).then(({ data, error }) => {
     if (error || !data) {
       memo.delete(key);
       return { data: null, error: 'Não foi possível contactar o servidor de jogos.' };

@@ -3,6 +3,7 @@
 // todas as semanas) e os jogos correm no `simulate` do gamecore.ts com uma semente guardada, para se poderem rever.
 // Nada aqui chama a API-Football diretamente: o pool avança em segundo plano, com o teto dele.
 import { admin, cors, json } from '../_shared/apifootball.ts';
+import { authUser } from '../_shared/auth.ts';
 import { careerActions } from './career.ts';
 import { aiClubs, FRESH_DAYS, poolStatus, poolStep, toPlayer, type DbPlayer } from '../_shared/gamepool.ts';
 import {
@@ -978,14 +979,13 @@ Deno.serve(async (req) => {
     return json({ ok: true, done: pool.done, total: pool.total, building: pool.building, err: pool.err, retryAt: pool.retryAt });
   }
 
-  const token = req.headers.get('Authorization')?.replace('Bearer ', '');
-  const { data: user } = await admin.auth.getUser(token ?? '');
-  if (!user?.user) return json({ error: 'Sessão inválida.' }, 401);
+  const user = authUser(req);
+  if (!user) return json({ error: 'Sessão inválida.' }, 401);
 
   const fn = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : undefined;
   if (!fn) return json({ error: 'Ação desconhecida.' }, 400);
   try {
-    return json(await fn(user.user.id, body));
+    return json(await fn(user.id, body));
   } catch (e) {
     if (e instanceof GameError) return json({ error: e.message }, e.status);
     console.error(e);

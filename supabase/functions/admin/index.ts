@@ -4,6 +4,7 @@
 // { action: 'prices' }                             → preços em vigor (sem cache)
 // { action: 'set-price', plan, period, eur, was? }    → novo preço no Stripe (eur null = tira de venda)
 import { admin, cors, json } from '../_shared/apifootball.ts';
+import { authUser } from '../_shared/auth.ts';
 import { PERIODS, PLANS, planPrices, PRICES_KEY, setPlanPrice, stripeReady, type Period, type Plan } from '../_shared/stripe.ts';
 
 const FIELDS = 'id, nickname, is_admin, pro_plan, pro_until, pro_cancel_at, stripe_customer_id';
@@ -21,9 +22,7 @@ async function emails() {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
-  const token = req.headers.get('Authorization')?.replace('Bearer ', '');
-  const { data: auth } = await admin.auth.getUser(token ?? '');
-  const me = auth?.user;
+  const me = authUser(req);
   if (!me) return json({ error: 'Sessão inválida.' }, 401);
   const { data: mine } = await admin.from('profiles').select('is_admin').eq('id', me.id).single();
   if (!mine?.is_admin) return json({ error: 'Só para administradores.' }, 403);

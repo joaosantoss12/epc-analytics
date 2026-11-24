@@ -10,10 +10,8 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Método não suportado.' }, 405);
 
-  const token = req.headers.get('Authorization')?.replace('Bearer ', '');
-  const { data: user } = await admin.auth.getUser(token ?? '');
-  if (!user?.user) return json({ error: 'Sessão inválida.' }, 401);
-
+  // Dados públicos: basta o token passar no gateway (`verify_jwt`), seja de uma sessão ou a chave anónima — esta é a
+  // que a cache da Vercel (/api/football) usa, para muitas pessoas no mesmo jogo darem um só pedido aqui.
   let body: { path?: string; params?: Params };
   try {
     body = await req.json();
@@ -43,6 +41,14 @@ Deno.serve(async (req) => {
   if (invalid) return json({ error: invalid }, 400);
 
   const result = await footballData(path, params);
-  const { data: usage } = await admin.from('api_usage').select('calls, remaining').eq('day', new Date().toISOString().slice(0, 10)).maybeSingle();
-  return json({ ...result, usage });
+  return json({ ...result, usage: await usage() });
 });
+
+/** Uso do dia da API-Football (só informativo na app): lido no máximo uma vez por minuto em cada instância. */
+let usageMemo: { at: number; value: unknown } | null = null;
+async function usage() {
+  if (usageMemo && Date.now() - usageMemo.at < 60_000) return usageMemo.value;
+  const { data } = await admin.from('api_usage').select('calls, remaining').eq('day', new Date().toISOString().slice(0, 10)).maybeSingle();
+  usageMemo = { at: Date.now(), value: data };
+  return data;
+}

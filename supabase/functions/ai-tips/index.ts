@@ -16,6 +16,7 @@
 // sem novo deploy. Os pagos (Gemini com faturação, Claude) ficam no fim e têm teto próprio (`AI_PAID_DAILY`).
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { admin, cors, json } from '../_shared/apifootball.ts';
+import { authUser } from '../_shared/auth.ts';
 
 type Provider = 'groq' | 'cerebras' | 'openrouter' | 'mistral' | 'gemini' | 'claude';
 const ENV: Record<Provider, string> = { groq: 'GROQ', cerebras: 'CEREBRAS', openrouter: 'OPENROUTER', mistral: 'MISTRAL', gemini: 'GEMINI', claude: 'ANTHROPIC' };
@@ -704,9 +705,8 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Método não suportado.' }, 405);
 
-  const token = req.headers.get('Authorization')?.replace('Bearer ', '');
-  const { data: user } = await admin.auth.getUser(token ?? '');
-  if (!user?.user) return json({ error: 'Sessão inválida.' }, 401);
+  const user = authUser(req);
+  if (!user) return json({ error: 'Sessão inválida.' }, 401);
   if (!SLOTS.length) return json({ error: 'A IA ainda não está configurada no servidor.' }, 503);
 
   let body: Record<string, unknown>;
@@ -721,7 +721,7 @@ Deno.serve(async (req) => {
   const market = typeof body.market === 'string' && /^[\w-]{1,30}$/.test(body.market) ? body.market : '';
   if (mode === 'force' && !market) return json({ error: 'Pedido inválido.' }, 400);
   const minute = body.minute;
-  const uid = user.user.id;
+  const uid = user.id;
   const { data: prof } = await admin.from('profiles').select('is_admin, pro_until, pro_plan').eq('id', uid).maybeSingle();
   const paid = prof?.pro_until && Date.parse(prof.pro_until) > Date.now() ? PLAN_DAILY[prof.pro_plan ?? 'elite'] ?? 0 : 0;
   const dailyLimit = prof?.is_admin ? Math.max(ADMIN_DAILY, USER_DAILY, paid) : Math.max(USER_DAILY, paid);

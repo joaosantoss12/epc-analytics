@@ -1,7 +1,7 @@
 // Tipos e competições da API-Football (só os campos que a app usa).
 import { catalogSeason, competitionById } from './competitions';
 import { rememberFrom } from './teamLogos';
-import { supabase } from './supabase';
+import { footballCall } from './supabase';
 
 export interface Team {
   id: number;
@@ -152,7 +152,7 @@ export function football<T>(path: string, params: Record<string, string | number
   const key = `${path}?${JSON.stringify(params)}`;
   const hit = memo.get(key);
   if (!fresh && hit && Date.now() - hit.at < MEMO_MS) return hit.value as Promise<ApiResult<T>>;
-  const value = supabase.functions.invoke('football', { body: { path, params } }).then(({ data, error }) => {
+  const value = footballCall(path, params).then(({ data, error }) => {
     if (error || !data) {
       memo.delete(key);
       return { response: [], error: 'Não foi possível contactar o servidor de jogos.' } as ApiResult<T>;
