@@ -18,6 +18,8 @@ import { cardsPerGame, findReferee, leagueReferees, type RefereeRow } from '../l
 import { useFavoriteFixture } from '../context/DataContext';
 import { Form } from './Predictions';
 import { useFilter } from '../lib/persist';
+import { buildContext, fixtureExpected, lineMarket, lineProbability } from '../lib/builder';
+import { leagueMatchStats } from '../lib/referees';
 
 interface Filters {
   leagues: number[];
@@ -39,6 +41,12 @@ interface Filters {
   homeScores: number;
   awayScores: number;
   cleanSheet: number;
+  // Cantos (modelo do Construtor/Previsões; 0 = desligado).
+  corners: number;
+  c85: number;
+  c95: number;
+  c105: number;
+  c1h45: number;
 }
 const DEFAULTS: Filters = {
   leagues: [94, 39],
@@ -58,6 +66,11 @@ const DEFAULTS: Filters = {
   homeScores: 0,
   awayScores: 0,
   cleanSheet: 0,
+  corners: 0,
+  c85: 0,
+  c95: 0,
+  c105: 0,
+  c1h45: 0,
 };
 type Slider = { key: keyof Filters; label: string; max: number; step: number; unit: string };
 /** Mercados do modelo de Poisson: chave do filtro → chave da previsão (favWin e cleanSheet calculados à parte). */
@@ -71,6 +84,13 @@ const MODEL_SLIDERS: (Slider & { short: string })[] = [
   { key: 'homeScores', short: 'Casa marca', label: 'Casa marca (modelo)', max: 100, step: 5, unit: '%' },
   { key: 'awayScores', short: 'Fora marca', label: 'Fora marca (modelo)', max: 100, step: 5, unit: '%' },
   { key: 'cleanSheet', short: 'Sem sofrer', label: 'Alguém sem sofrer (época)', max: 100, step: 5, unit: '%' },
+];
+/** Cantos: probabilidade mínima de cada linha (o total esperado é um slider à parte). */
+const CORNER_SLIDERS: (Slider & { short: string; market: string })[] = [
+  { key: 'c85', short: '+8.5 cantos', market: lineMarket('corners', true, 8.5), label: 'Mais de 8.5 cantos', max: 100, step: 5, unit: '%' },
+  { key: 'c95', short: '+9.5 cantos', market: lineMarket('corners', true, 9.5), label: 'Mais de 9.5 cantos', max: 100, step: 5, unit: '%' },
+  { key: 'c105', short: '+10.5 cantos', market: lineMarket('corners', true, 10.5), label: 'Mais de 10.5 cantos', max: 100, step: 5, unit: '%' },
+  { key: 'c1h45', short: '+4.5 cantos 1ªP', market: lineMarket('corners1h', true, 4.5), label: 'Mais de 4.5 cantos na 1ª parte', max: 100, step: 5, unit: '%' },
 ];
 const PRED_KEY: Partial<Record<keyof Filters, string>> = {
   over15: 'over_1_5',
@@ -128,11 +148,18 @@ export default function LivePlan() {
   const refs = useAsync(() => (refOn ? Promise.all(f.leagues.map(leagueReferees)) : Promise.resolve(null)), [f.leagues.join(','), refOn]);
   const refByLeague = useMemo(() => new Map((refs.data ?? []).map((r, i) => [f.leagues[i], r.response])), [refs.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Cantos só com um filtro de cantos ligado (estatísticas por jogo guardadas no servidor, sem pedidos extra à API).
+  const cornersOn = f.corners > 0 || CORNER_SLIDERS.some((s) => (f[s.key] as number) > 0);
+  const stats = useAsync(() => (cornersOn ? Promise.all(f.leagues.map(leagueMatchStats)) : Promise.resolve(null)), [f.leagues.join(','), cornersOn]);
+
   const rows = useMemo(() => {
-    const out: { fx: Fixture; h: TeamForm; a: TeamForm; o: number; b: number; g1: number; xg: number; ref?: RefereeRow; extra: { short: string; v: number }[] }[] = [];
-    for (const r of res.data ?? []) {
+    const out: { fx: Fixture; h: TeamForm; a: TeamForm; o: number; b: number; g1: number; xg: number; ref?: RefereeRow; corners?: number; extra: { short: string; v: number }[] }[] = [];
+    for (const [li, r] of (res.data ?? []).entries()) {
       if (!r.response.length) continue;
       const model = buildModel(...modelInput(r));
+      const st = stats.data?.[li];
+      const ctx = cornersOn && st ? buildContext(model, ...modelInput(r), st.response) : null;
+      if (cornersOn && !ctx) continue;
       for (const fx of inPeriod(r.response, f.period)) {
         const h = model.teams.get(fx.teams.home.id);
         const a = model.teams.get(fx.teams.away.id);
@@ -160,8 +187,22 @@ export default function LivePlan() {
           return (pred.p[PRED_KEY[k]!] ?? 0) * 100;
         };
         const extra = MODEL_SLIDERS.filter((s) => (f[s.key] as number) > 0).map((s) => ({ short: s.short, v: value(s.key), min: f[s.key] as number }));
+        // Cantos: total esperado e linhas (sem dados de cantos das duas equipas, o jogo sai).
+        let corners: number | undefined;
+        if (ctx && xg) {
+          const exp = fixtureExpected(ctx, fx, [xg.home, xg.away]);
+          if (!exp.corners) continue;
+          corners = exp.corners[0] + exp.corners[1];
+          if (corners < f.corners) continue;
+          for (const s of CORNER_SLIDERS) {
+            const min = f[s.key] as number;
+            if (min <= 0) continue;
+            const v = (lineProbability(s.market, exp, ctx.disp) ?? 0) * 100;
+            extra.push({ short: s.short, v, min });
+          }
+        } else if (cornersOn) continue;
         if (extra.some((e) => e.v < e.min)) continue;
-        out.push({ ...row, ref, extra });
+        out.push({ ...row, ref, corners, extra });
       }
     }
     // Mais provável primeiro: média dos mercados ativos (os mínimos ligados e os mercados do modelo escolhidos).
@@ -173,7 +214,7 @@ export default function LivePlan() {
     return sort === 'prob'
       ? sorted.sort((x, y) => y.score - x.score || x.fx.fixture.timestamp - y.fx.fixture.timestamp)
       : sorted.sort((x, y) => Number(isFav(y.fx)) - Number(isFav(x.fx)) || x.fx.fixture.timestamp - y.fx.fixture.timestamp);
-  }, [res.data, f, favOnly, isFav, refOn, refByLeague, sort]);
+  }, [res.data, stats.data, cornersOn, f, favOnly, isFav, refOn, refByLeague, sort]);
 
   async function savePreset() {
     const name = naming?.trim();
@@ -187,7 +228,7 @@ export default function LivePlan() {
     setPresets((p) => p.filter((x) => x.id !== id));
   }
 
-  const error = res.data?.find((r) => r.error)?.error ?? refs.data?.find((r) => r.error)?.error;
+  const error = res.data?.find((r) => r.error)?.error ?? refs.data?.find((r) => r.error)?.error ?? stats.data?.find((r) => r.error)?.error;
 
   return (
     <div className="mx-auto max-w-[calc(21.6rem_+_70%)] space-y-5">
@@ -273,6 +314,24 @@ export default function LivePlan() {
               />
             );
           })}
+          <details className="group sm:col-span-2" open={cornersOn}>
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg py-1 text-sm font-semibold text-sub hover:text-fg">
+              <Icon name="chevronRight" className="h-4 w-4 transition-transform group-open:rotate-90" />
+              Cantos
+              <span className="text-xs font-normal text-dim">total esperado, linhas do jogo e da 1ª parte</span>
+              {cornersOn && (
+                <span className="nums rounded-full bg-amber px-1.5 text-[10px] font-bold text-ink">{[f.corners, ...CORNER_SLIDERS.map((s) => f[s.key] as number)].filter((v) => v > 0).length}</span>
+              )}
+            </summary>
+            <div className="mt-4 grid gap-x-8 gap-y-5 sm:grid-cols-2">
+              <Range label="Cantos esperados (total)" value={f.corners} display={f.corners === 0 ? 'Desligado' : `≥ ${f.corners.toFixed(1)}`} max={16} step={0.5} onChange={(n) => set('corners', n)} />
+              {CORNER_SLIDERS.map((s) => {
+                const v = f[s.key] as number;
+                return <Range key={s.key} label={s.label} value={v} display={v === 0 ? 'Desligado' : `≥ ${v}${s.unit}`} max={s.max} step={s.step} onChange={(n) => set(s.key, n as never)} />;
+              })}
+            </div>
+            <p className="mt-3 text-xs text-dim">Médias de cantos das equipas nesta época, ajustadas pelo volume de ataque e pelo confronto. Só entram jogos com cantos registados das duas equipas.</p>
+          </details>
           <details className="group sm:col-span-2" open={MODEL_SLIDERS.some((s) => (f[s.key] as number) > 0)}>
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg py-1 text-sm font-semibold text-sub hover:text-fg">
               <Icon name="chevronRight" className="h-4 w-4 transition-transform group-open:rotate-90" />
@@ -344,7 +403,7 @@ export default function LivePlan() {
       )}
 
       <div className={gridCols(cols)}>
-        {rows.map(({ fx, h, a, o, b, g1, xg, ref, extra, score }, i) => (
+        {rows.map(({ fx, h, a, o, b, g1, xg, ref, corners, extra, score }, i) => (
           <article key={fx.fixture.id} className="card card-hover rise flex flex-col p-4" style={{ animationDelay: `${Math.min(i, 10) * 35}ms` }}>
             <MatchHead f={fx} league onOpen={() => setOpen(fx)} aside={(s) => <Form form={(s === 'home' ? h : a).form} />} />
             <p className="nums mt-3 flex items-center gap-1.5 text-[11px] text-sub" title="Média das probabilidades dos mercados filtrados">
@@ -359,8 +418,13 @@ export default function LivePlan() {
                 <dd className="nums mt-0.5 text-sm font-bold text-amber">{xg.toFixed(2)}</dd>
               </div>
             </dl>
-            {extra.length > 0 && (
+            {(extra.length > 0 || corners != null) && (
               <ul className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                {corners != null && (
+                  <li className="nums flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-semibold text-sub">
+                    <Icon name="flag" className="h-3 w-3 text-amber" /> {corners.toFixed(1)} cantos esp.
+                  </li>
+                )}
                 {extra.map((e) => (
                   <li key={e.short} className={`nums rounded-md px-1.5 py-0.5 font-semibold ${e.v >= 65 ? 'bg-win-soft text-win' : 'bg-white/[0.04] text-sub'}`}>
                     {e.short} {plainPct(e.v)}
