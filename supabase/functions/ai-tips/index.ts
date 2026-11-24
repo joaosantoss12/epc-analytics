@@ -9,7 +9,7 @@
 // do pensamento da IA enquanto ela trabalha (só a Gemini o dá; com as outras chega só o fim).
 // Fornecedores em cadeia (para a capacidade crescer com mais contas, não para a conter): cada combinação
 // fornecedor × chave × modelo tem a sua quota grátis. Tenta-se uma de cada vez, pela ordem de `AI_ORDER`
-// (por omissão: groq, cerebras, openrouter, mistral, gemini; a Claude, paga, só entra se `AI_ORDER` a incluir); quem dá 429 de hoje fica de lado umas horas
+// (por omissão: groq, cerebras, openrouter, mistral; Gemini e Claude, pagas, só entram se `AI_ORDER` as incluir); quem dá 429 de hoje fica de lado umas horas
 // (`ai-dead:*` em `api_cache`) e quem dá 429 do minuto fica de lado um minuto. Fornecedores sem chave não entram.
 // Várias contas: `GROQ_API_KEY`, `GROQ_API_KEY_2` … `GROQ_API_KEY_9` (o mesmo para CEREBRAS, OPENROUTER, MISTRAL).
 // Modelos: lista por omissão em cada fornecedor; `GROQ_MODELS`, `CEREBRAS_MODELS`, … (separados por vírgula) trocam-na
@@ -20,7 +20,7 @@ import { admin, cors, json } from '../_shared/apifootball.ts';
 type Provider = 'groq' | 'cerebras' | 'openrouter' | 'mistral' | 'gemini' | 'claude';
 const ENV: Record<Provider, string> = { groq: 'GROQ', cerebras: 'CEREBRAS', openrouter: 'OPENROUTER', mistral: 'MISTRAL', gemini: 'GEMINI', claude: 'ANTHROPIC' };
 const PAID: Provider[] = ['gemini', 'claude'];
-const ORDER = (Deno.env.get('AI_ORDER') ?? 'groq,cerebras,openrouter,mistral,gemini')
+const ORDER = (Deno.env.get('AI_ORDER') ?? 'groq,cerebras,openrouter,mistral')
   .split(',')
   .map((x) => x.trim())
   .filter((x): x is Provider => Object.hasOwn(ENV, x));
