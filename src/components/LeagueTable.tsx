@@ -22,19 +22,52 @@ interface Zone {
   label: string;
   /** Classes da caixa do lugar. */
   tone: string;
+  /** Cor da barra à esquerda da linha. */
+  bar: string;
 }
 
-/** Zona a partir da descrição da API ("Promotion - Champions League (Group Stage)", "Relegation - …"). */
+/**
+ * Zona a partir da descrição da fonte ("Champions League", "CONMEBOL Libertadores Qualifiers", "Relegation", …), com o
+ * nome em PT. A cor dá-se depois, pela ordem na tabela (ver `withTones`), para zonas diferentes nunca ficarem iguais.
+ */
 function zoneOf(desc: string | null): Zone | null {
   if (!desc) return null;
   const d = desc.toLowerCase();
-  if (d.includes('relegation')) return { key: 'rel', label: 'Descida', tone: 'border-loss/50 bg-loss-soft text-loss' };
-  if (d.includes('champions')) return { key: 'ucl', label: 'Champions', tone: 'border-wait/50 bg-wait-soft text-wait' };
-  if (d.includes('europa league')) return { key: 'uel', label: 'Liga Europa', tone: 'border-amber/50 bg-amber-soft text-amber' };
-  if (d.includes('conference')) return { key: 'uecl', label: 'Conference', tone: 'border-win/50 bg-win-soft text-win' };
-  if (d.includes('promotion')) return { key: 'up', label: d.includes('play') ? 'Play-off de subida' : 'Subida', tone: 'border-win/50 bg-win-soft text-win' };
-  if (d.includes('play')) return { key: 'po', label: 'Play-off', tone: 'border-wait/50 bg-wait-soft text-wait' };
-  return { key: d, label: desc, tone: 'border-white/20 bg-white/[0.05] text-sub' };
+  const pre = /qualif|play-?off|preliminar/.test(d);
+  const z = (key: string, label: string): Zone => ({ key, label, tone: '', bar: '' });
+  if (d.includes('relegation')) return d.includes('play') ? z('rel-po', 'Play-off de descida') : z('rel', 'Descida');
+  if (d.includes('champions')) return pre ? z('ucl-q', 'Pré-Champions') : z('ucl', 'Champions');
+  if (d.includes('europa league')) return pre ? z('uel-q', 'Pré-Liga Europa') : z('uel', 'Liga Europa');
+  if (d.includes('conference')) return pre ? z('uecl-q', 'Pré-Conference') : z('uecl', 'Conference');
+  if (d.includes('libertadores')) return pre ? z('lib-q', 'Pré-Libertadores') : z('lib', 'Libertadores');
+  if (d.includes('sudamericana')) return z('sud', 'Sul-Americana');
+  if (d.includes('promotion')) return d.includes('play') ? z('up-po', 'Play-off de subida') : z('up', 'Subida');
+  if (d.includes('championship')) return z('title', 'Fase de campeão');
+  if (d.includes('play')) return z('po', 'Play-off');
+  return z(d, desc);
+}
+
+/** Cores das zonas de cima, pela ordem em que aparecem (do 1.º lugar para baixo). */
+const TOP_TONES: [string, string][] = [
+  ['border-wait/60 bg-wait/20 text-wait', 'bg-wait'],
+  ['border-sky-400/60 bg-sky-400/15 text-sky-300', 'bg-sky-400'],
+  ['border-win/60 bg-win/15 text-win', 'bg-win'],
+  ['border-amber/60 bg-amber/15 text-amber', 'bg-amber'],
+  ['border-fuchsia-400/60 bg-fuchsia-400/15 text-fuchsia-300', 'bg-fuchsia-400'],
+  ['border-teal-400/60 bg-teal-400/15 text-teal-300', 'bg-teal-400'],
+];
+const REL_TONE: [string, string] = ['border-loss/60 bg-loss/15 text-loss', 'bg-loss'];
+const REL_PO_TONE: [string, string] = ['border-orange-400/60 bg-orange-400/15 text-orange-300', 'bg-orange-400'];
+
+/** Dá a cada zona uma cor própria: descida a vermelho (play-off de descida a laranja), as outras pela ordem. */
+function withTones<T extends { rank: number; zone: Zone | null }>(rows: T[]): T[] {
+  const tone = new Map<string, [string, string]>();
+  for (const r of [...rows].sort((a, b) => a.rank - b.rank)) {
+    const k = r.zone?.key;
+    if (!k || tone.has(k)) continue;
+    tone.set(k, k === 'rel' ? REL_TONE : k === 'rel-po' ? REL_PO_TONE : TOP_TONES[[...tone.keys()].filter((x) => x !== 'rel' && x !== 'rel-po').length % TOP_TONES.length]);
+  }
+  return rows.map((r) => (r.zone ? { ...r, zone: { ...r.zone, tone: tone.get(r.zone.key)![0], bar: tone.get(r.zone.key)![1] } } : r));
 }
 
 const RES_TONE: Record<Res, string> = { W: 'bg-win-soft text-win', D: 'bg-amber-soft text-amber', L: 'bg-loss-soft text-loss' };
@@ -90,7 +123,7 @@ export function LeagueTable({ f }: { f: Fixture }) {
   const rows = useMemo<Row[]>(() => {
     const form = formOf(games.data?.response ?? [], venue);
     if (venue === 'all')
-      return group.map((r) => ({ rank: r.rank, team: r.team, s: r.all, points: r.points, gd: r.goalsDiff, zone: zoneOf(r.description), form: form.get(r.team.id) ?? [] }));
+      return withTones(group.map((r) => ({ rank: r.rank, team: r.team, s: r.all, points: r.points, gd: r.goalsDiff, zone: zoneOf(r.description), form: form.get(r.team.id) ?? [] })));
     return group
       .map((r) => {
         const s = r[venue];
@@ -180,7 +213,8 @@ export function LeagueTable({ f }: { f: Fixture }) {
                           mine === 'home' ? 'bg-wait-soft' : mine === 'away' ? 'bg-amber-soft' : ''
                         }`}
                       >
-                        <td className="py-2 pl-3">
+                        <td className="relative py-2 pl-3">
+                          {r.zone && <span aria-hidden className={`absolute inset-y-1 left-0 w-[3px] rounded-r ${r.zone.bar}`} />}
                           <span className={`nums grid h-6 w-6 place-items-center rounded-md border text-[11px] font-bold ${r.zone ? r.zone.tone : 'border-transparent text-sub'}`} title={r.zone?.label}>
                             {r.rank}
                           </span>

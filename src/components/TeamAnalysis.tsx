@@ -93,9 +93,44 @@ function profile(t: TeamForm, m: LeagueModel, stats: MatchStat[], leagueConv: nu
     if (r(t.over25) >= 0.6) traits.push({ title: 'Tendência acima de 2.5 golos', text: `Aconteceu em ${plainPct(r(t.over25) * 100)} dos jogos`, icon: 'chart', kind: 'trend' });
     if (r(t.over25) <= 0.35) traits.push({ title: 'Tendência abaixo de 2.5 golos', text: `Só ${plainPct(r(t.over25) * 100)} dos jogos tiveram 3 ou mais golos`, icon: 'chart', kind: 'trend' });
     if (r(t.btts) >= 0.6) traits.push({ title: 'Ambas marcam com frequência', text: `Aconteceu em ${plainPct(r(t.btts) * 100)} dos jogos`, icon: 'ball', kind: 'trend' });
+    // Casa e fora: saldo de golos por jogo em cada lado.
+    const hd = t.home.played >= 3 ? (t.home.for - t.home.against) / t.home.played : null;
+    const ad = t.away.played >= 3 ? (t.away.for - t.away.against) / t.away.played : null;
+    const sign = (x: number) => `${x > 0 ? '+' : ''}${x.toFixed(1)}`;
+    if (hd != null && hd >= 0.7) traits.push({ title: 'Forte em casa', text: `Saldo de ${sign(hd)} golos por jogo em casa`, icon: 'trophy', kind: 'good' });
+    if (ad != null && ad <= -0.7) traits.push({ title: 'Frágil fora de casa', text: `Saldo de ${sign(ad)} golos por jogo fora`, icon: 'alert', kind: 'bad' });
+    if (ad != null && ad >= 0.5) traits.push({ title: 'Forte fora de casa', text: `Saldo de ${sign(ad)} golos por jogo fora`, icon: 'trophy', kind: 'good' });
+    if (hd != null && hd <= -0.3) traits.push({ title: 'Frágil em casa', text: `Saldo de ${sign(hd)} golos por jogo em casa`, icon: 'alert', kind: 'bad' });
+    // Equipa perto da média em tudo: mostra na mesma o eixo do radar mais alto e o mais baixo, para nunca ficar vazio.
+    const ranked = AXES.map((ax) => [ax, axes[ax]] as const).sort((x, y) => y[1] - x[1]);
+    const [best, worst] = [ranked[0], ranked[ranked.length - 1]];
+    if (!traits.some((x) => x.kind === 'good') && best[1] > 52)
+      traits.push({ title: BEST[best[0]][0], text: `${Math.round(best[1])} em 100 no radar · ${BEST[best[0]][1]}`, icon: BEST[best[0]][2], kind: 'good' });
+    if (!traits.some((x) => x.kind === 'bad') && worst[1] < 48)
+      traits.push({ title: WORST[worst[0]][0], text: `${Math.round(worst[1])} em 100 no radar · ${WORST[worst[0]][1]}`, icon: 'alert', kind: 'bad' });
   }
-  return { team: t, axes, traits: traits.slice(0, 5) };
+  // Até 6, com fortes e fracos intercalados para os dois lados aparecerem mesmo quando há muitos de um tipo.
+  const good = traits.filter((x) => x.kind === 'good');
+  const bad = traits.filter((x) => x.kind === 'bad');
+  const trend = traits.filter((x) => x.kind === 'trend');
+  const mixed = Array.from({ length: Math.max(good.length, bad.length) }, (_, i) => [good[i], bad[i]]).flat().filter((x): x is Trait => !!x);
+  return { team: t, axes, traits: [...mixed.slice(0, 5), ...trend].slice(0, 6) };
 }
+
+/** Eixo mais alto do radar quando nada se destaca: título, explicação e ícone. */
+const BEST: Record<Axis, [string, string, IconName]> = {
+  'Domínio de jogo': ['Controla bem os jogos', 'mais remates e cantos do que os adversários', 'target'],
+  Ataque: ['Ataque acima da média', 'marca mais do que a média da liga', 'flame'],
+  Eficiência: ['Boa finalização', 'aproveita bem as ocasiões', 'percent'],
+  Defesa: ['Defesa acima da média', 'sofre menos do que a média da liga', 'lock'],
+};
+/** Eixo mais baixo do radar quando nada se destaca. */
+const WORST: Record<Axis, [string, string]> = {
+  'Domínio de jogo': ['Cede a iniciativa', 'os adversários rematam e ganham mais cantos'],
+  Ataque: ['Ataque abaixo da média', 'marca menos do que a média da liga'],
+  Eficiência: ['Desperdiça ocasiões', 'precisa de muitos remates para marcar'],
+  Defesa: ['Defesa abaixo da média', 'sofre mais do que a média da liga'],
+};
 
 const COLOR: Record<Side, { text: string; border: string; fill: string; stroke: string; dot: string }> = {
   home: { text: 'text-wait', border: 'border-l-wait', fill: 'fill-wait/20', stroke: 'stroke-wait', dot: 'bg-wait' },

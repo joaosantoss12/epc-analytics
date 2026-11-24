@@ -24,7 +24,7 @@ export interface SmMatch {
   events: { m: number; x: number; s: Side; t: number; who?: string; who2?: string; info?: string; res?: string }[];
   comments: { m: number | null; x: number | null; text: string; goal: boolean; imp: boolean }[];
   stats: Record<number, { h?: number; a?: number }>;
-  predicted: { s: Side; name: string; num: number | null; grid: string | null }[];
+  predicted: { s: Side; name: string; num: number | null; grid: string | null; photo?: string | null }[];
   attendance?: number;
 }
 
@@ -85,7 +85,7 @@ export function predictedLineups(d: SmMatch, f: Fixture): [Lineup, Lineup] | nul
     return {
       team: { ...(s === 'h' ? f.teams.home : f.teams.away), colors: kit ? { player: kit, goalkeeper: { primary: '1F2937', number: 'FFFFFF', border: '1F2937' } } : null },
       formation,
-      startXI: xi.map((p) => ({ player: { name: p.name, number: p.num ?? 0, pos: p.grid?.startsWith('1:') ? 'G' : '', grid: p.grid } })),
+      startXI: xi.map((p) => ({ player: { name: p.name, number: p.num ?? 0, pos: p.grid?.startsWith('1:') ? 'G' : '', grid: p.grid, photo: p.photo ?? null } })),
     };
   };
   const h = build('h');

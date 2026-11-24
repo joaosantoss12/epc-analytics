@@ -37,7 +37,8 @@ export interface KitColors {
 export interface Lineup {
   team: Team & { colors?: { player: KitColors; goalkeeper: KitColors } | null };
   formation: string;
-  startXI: { player: { id?: number; name: string; number: number; pos: string; grid?: string | null } }[];
+  /** `photo`: foto do jogador (Sportmonks), se houver. */
+  startXI: { player: { id?: number; name: string; number: number; pos: string; grid?: string | null; photo?: string | null } }[];
 }
 export interface FixtureEvent {
   time: { elapsed: number; extra: number | null };

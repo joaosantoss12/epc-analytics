@@ -389,10 +389,6 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
                 <Markets groups={groups} book={bookLabel} statsLoading={matchStats.loading} />
 
                 {exp && <AsianLines pred={pred} exp={exp} disp={ctx?.disp} />}
-
-                {pred && book.id !== PINNACLE && (
-                  <SharpCheck fixture={f.fixture.id} pred={pred} exp={ctx && exp ? exp : undefined} disp={ctx?.disp} bo={bo} book={bookLabel} started={started} />
-                )}
               </>
             )}
 
@@ -585,6 +581,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
                       {l.startXI.map(({ player }) => (
                         <li key={player.name} className="flex items-center gap-3 px-4 py-2">
                           <span className="nums grid h-6 w-6 place-items-center rounded-md bg-white/[0.04] text-[11px] font-bold text-sub">{player.number}</span>
+                          <Face src={player.photo} />
                           <span className="flex-1 truncate">{player.name}</span>
                           <span className="w-5 text-center text-[11px] font-semibold text-dim">{player.pos}</span>
                         </li>
@@ -1071,88 +1068,6 @@ function marketGroups(f: Fixture, pred: ReturnType<typeof predict>, exp: Exp, bo
 const goalCdf = (pred: ReturnType<typeof predict>) => (k: number) => (k < 0 ? 0 : k > 4 ? 1 : Math.max(0, 1 - (pred.p[`over_${k}_5`] ?? 0)));
 
 /** Linhas asiáticas (inteiras e de quarto) de golos e cantos: só a odd justa, para comparar com a casa. */
-const PINNACLE = 4;
-
-/**
- * Comparação com a Pinnacle (a casa de referência: margens baixas e aceita apostadores profissionais, por isso a odd
- * dela sem margem é a melhor estimativa pública da probabilidade real). Só pede as odds dela ao carregar no botão
- * (1 pedido, cache de 1h no servidor). Mostra onde o modelo discorda dela e onde a odd da tua casa tem valor contra ela.
- */
-function SharpCheck({ fixture, pred, exp, disp, bo, book, started }: { fixture: number; pred: ReturnType<typeof predict>; exp?: Exp; disp?: Disp; bo: Record<string, number>; book: string; started: boolean }) {
-  const [on, setOn] = useState(false);
-  const pin = useAsync(() => (on ? fixtureOdds(fixture, PINNACLE) : Promise.resolve(null)), [on, fixture]);
-  const po = marketOdds(pin.data?.response[0]);
-  const fair = devig(po);
-  const rows = Object.keys(fair)
-    .map((k) => {
-      const model = pred.p[k] ?? (exp ? lineProbability(k, exp, disp) : null);
-      const mine = bo[k];
-      return { k, sharp: fair[k], model, pOdd: po[k], mine, value: mine ? mine * fair[k] - 1 : null, gap: model != null ? model - fair[k] : null };
-    })
-    .filter((x) => x.model != null || x.value != null)
-    .sort((a, b) => (b.value ?? -1) - (a.value ?? -1) || Math.abs(b.gap ?? 0) - Math.abs(a.gap ?? 0))
-    .slice(0, 14);
-  const far = rows.filter((x) => x.gap != null && Math.abs(x.gap) >= 0.08);
-
-  return (
-    <div>
-      <p className="eyebrow mb-2">Modelo vs Pinnacle</p>
-      {!on ? (
-        <button onClick={() => setOn(true)} className="btn-ghost min-h-[44px] w-full justify-center text-sm">
-          <Icon name="compass" className="h-4 w-4" />
-          Comparar com a Pinnacle {started ? '(odds de fecho)' : ''}
-        </button>
-      ) : pin.loading ? (
-        <Skeleton className="h-32" />
-      ) : !rows.length ? (
-        <p className="rounded-xl border border-line px-3 py-3 text-xs text-sub">A Pinnacle não tem odds para este jogo na API.</p>
-      ) : (
-        <div className="overflow-hidden rounded-xl border border-line">
-          {far.length > 0 && (
-            <p className="flex gap-2 border-b border-line bg-loss-soft px-3 py-2 text-xs leading-relaxed text-sub">
-              <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-loss" />
-              <span>
-                O modelo afasta-se 8 pontos ou mais da Pinnacle em {far.length} {far.length === 1 ? 'mercado' : 'mercados'}. Quando isso acontece, quem costuma estar errado é o
-                modelo (falta de informação: lesões, onzes, motivação). Confirma antes de apostar.
-              </span>
-            </p>
-          )}
-          <div className="grid grid-cols-[1fr_58px_58px_64px] gap-2 border-b border-line bg-white/[0.02] px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-dim">
-            <span>Mercado</span>
-            <span className="text-right">Modelo</span>
-            <span className="text-right">Pinnacle</span>
-            <span className="text-right" title={`Odd de ${book} × probabilidade sem margem da Pinnacle − 1`}>
-              Valor
-            </span>
-          </div>
-          <ul className="divide-y divide-line">
-            {rows.map((x) => (
-              <li key={x.k} className="grid grid-cols-[1fr_58px_58px_64px] items-center gap-2 px-3 py-1.5 text-xs">
-                <span className="min-w-0 truncate font-medium">{MARKET_LABEL[x.k] ?? marketLabel(x.k)}</span>
-                <span className={`nums text-right ${x.gap != null && Math.abs(x.gap) >= 0.08 ? 'font-semibold text-loss' : 'text-sub'}`}>{x.model != null ? plainPct(x.model * 100) : '—'}</span>
-                <span className="nums text-right text-sub" title={`@${fmtOdd(x.pOdd)} com margem`}>
-                  {plainPct(x.sharp * 100)}
-                </span>
-                <span className={`nums text-right ${x.value != null && x.value >= 0.02 ? 'font-semibold text-win' : 'text-dim'}`} title={x.mine ? `${book} @${fmtOdd(x.mine)} · Pinnacle @${fmtOdd(x.pOdd)}` : undefined}>
-                  {x.value != null ? `${x.value >= 0 ? '+' : ''}${plainPct(x.value * 100)}` : '—'}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="border-t border-line px-3 py-2 text-[11px] leading-relaxed text-dim">
-            Valor a verde: a odd de {book} paga mais do que a probabilidade da Pinnacle sem margem (≥ 2%). Odd com valor contra a Pinnacle é o sinal mais fiável que há, mesmo
-            sem o modelo.{' '}
-            {(() => {
-              const better = rows.filter((x) => x.mine && x.pOdd > x.mine).length;
-              return better ? `A Pinnacle paga mais em ${better} destes mercados: vale a pena comparar casas.` : '';
-            })()}
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function AsianLines({ pred, exp, disp }: { pred: ReturnType<typeof predict>; exp: Exp; disp?: Disp }) {
   const tables: { title: string; mean: number; cdf: (k: number) => number; max: number }[] = [];
   const g = exp.goals!;
@@ -1563,5 +1478,17 @@ function RefereeCard({ f }: { f: Fixture }) {
         </>
       )}
     </div>
+  );
+}
+
+/** Foto pequena do jogador na lista do onze; sem foto, um círculo vazio para os nomes ficarem alinhados. */
+function Face({ src }: { src?: string | null }) {
+  const [broken, setBroken] = useState(false);
+  return src && !broken ? (
+    <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} className="h-8 w-8 shrink-0 rounded-full bg-white/[0.06] object-cover object-top" />
+  ) : (
+    <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/[0.04]">
+      <Icon name="user" className="h-4 w-4 text-dim" />
+    </span>
   );
 }

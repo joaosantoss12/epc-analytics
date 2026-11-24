@@ -172,7 +172,7 @@ export interface SmData {
   /** tipo da Sportmonks → valor de cada lado (estatísticas do jogo). */
   stats: Record<number, { h?: number; a?: number }>;
   /** Onze provável (antes do jogo): `grid` "linha:coluna" como na API-Football. */
-  predicted: { s: Side; name: string; num: number | null; grid: string | null }[];
+  predicted: { s: Side; name: string; num: number | null; grid: string | null; photo: string | null }[];
   attendance?: number;
   /** Hora marcada (epoch s). */
   ts?: number;
@@ -264,6 +264,7 @@ export function compact(f: Raw): SmData {
     name: String(p.player_name ?? ''),
     num: p.jersey_number ?? null,
     grid: p.formation_field ?? null,
+    photo: photoOf(p.player),
   }));
   const state = String(f.state?.developer_name ?? 'NS');
   return {
@@ -293,7 +294,13 @@ export function compact(f: Raw): SmData {
   };
 }
 
-export const INCLUDE = 'participants;state;periods;metadata;ballCoordinates;trends;timeline;events;comments;statistics;predictedLineups';
+/** Foto do jogador na Sportmonks; a imagem genérica (sem foto) conta como nenhuma. */
+export const photoOf = (p: Raw | null | undefined): string | null => {
+  const u = typeof p?.image_path === 'string' ? p.image_path : '';
+  return u.startsWith('https://') && !u.includes('placeholder') ? u : null;
+};
+
+export const INCLUDE = 'participants;state;periods;metadata;ballCoordinates;trends;timeline;events;comments;statistics;predictedLineups.player:image_path';
 
 /** Segundos de cache: ao vivo estica quando o saldo da hora baixa; terminado fica uma semana (depois de assentar). */
 async function ttl(d: SmData, ts: number) {

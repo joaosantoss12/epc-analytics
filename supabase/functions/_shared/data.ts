@@ -64,7 +64,8 @@ export async function footballData(path: string, p: Params): Promise<Result> {
     }
   }
 
-  const key = `sm1|${cacheKey(path, p)}`;
+  // Detalhe de um jogo com outra marca desde que traz as fotos dos jogadores nos onzes (a cache antiga não as tem).
+  const key = `${path === 'fixtures' && p.id ? 'sm1p' : 'sm1'}|${cacheKey(path, p)}`;
   const hit = await read(key);
   const life = path === 'fixtures/statistics' ? await statsTtl(p) : ttl(path, p);
   if (hit && age(hit) < life) return { data: hit.data, cached: true, fetchedAt: hit.fetched_at };

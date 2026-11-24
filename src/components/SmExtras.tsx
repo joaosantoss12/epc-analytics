@@ -164,7 +164,7 @@ function AbsenceRow({ a }: { a: Absence }) {
 
 // --- Pré-jogo ------------------------------------------------------------------------------------
 
-/** Onde ver, ausências, meteorologia, treinadores e factos do jogo. */
+/** Treinadores, meteorologia, ausências, factos do jogo e, no fim, onde ver. */
 export function FixtureExtras({ f }: { f: Fixture }) {
   const res = useAsync(() => extra<FixtureX>({ kind: 'fixture', fixture: f.fixture.id }), [f.fixture.id]);
   const [allTv, setAllTv] = useState(false);
@@ -179,37 +179,6 @@ export function FixtureExtras({ f }: { f: Fixture }) {
   const w = x.weather;
   return (
     <>
-      {x.tv.length > 0 && (
-        <Card
-          icon="tv"
-          title="Onde ver"
-          right={
-            pt.length > 0 && x.tv.length > pt.length ? (
-              <button type="button" onClick={() => setAllTv((v) => !v)} className="text-xs font-bold text-dim hover:text-fg">
-                {allTv ? 'Só Portugal' : `Outros países (${(x.tvTotal ?? x.tv.length) - pt.length})`}
-              </button>
-            ) : null
-          }
-        >
-          {!pt.length && <p className="mb-2 text-xs text-dim">Sem canal português conhecido. Transmissões noutros países:</p>}
-          <ul className="flex flex-wrap gap-2">
-            {tv.map((t) => (
-              <li key={t.name}>
-                <a
-                  href={t.url ?? undefined}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${t.pt ? 'border-amber/40 bg-amber-soft' : 'border-line bg-white/[0.03]'} ${t.url ? 'hover:border-amber/60' : 'pointer-events-none'}`}
-                >
-                  {t.logo && <img src={t.logo} alt="" loading="lazy" className="h-4 w-auto max-w-[48px] object-contain" />}
-                  {t.name}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
       {(x.coaches.length > 0 || w) && (
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
           {x.coaches.length > 0 && (
@@ -290,6 +259,38 @@ export function FixtureExtras({ f }: { f: Fixture }) {
           <ul className="list-disc space-y-1 pl-4 text-sm text-sub">
             {x.facts.map((t, i) => (
               <li key={i}>{t}</li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {/* Onde ver fica sempre no fim. */}
+      {x.tv.length > 0 && (
+        <Card
+          icon="tv"
+          title="Onde ver"
+          right={
+            pt.length > 0 && x.tv.length > pt.length ? (
+              <button type="button" onClick={() => setAllTv((v) => !v)} className="text-xs font-bold text-dim hover:text-fg">
+                {allTv ? 'Só Portugal' : `Outros países (${(x.tvTotal ?? x.tv.length) - pt.length})`}
+              </button>
+            ) : null
+          }
+        >
+          {!pt.length && <p className="mb-2 text-xs text-dim">Sem canal português conhecido. Transmissões noutros países:</p>}
+          <ul className="flex flex-wrap gap-2">
+            {tv.map((t) => (
+              <li key={t.name}>
+                <a
+                  href={t.url ?? undefined}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${t.pt ? 'border-amber/40 bg-amber-soft' : 'border-line bg-white/[0.03]'} ${t.url ? 'hover:border-amber/60' : 'pointer-events-none'}`}
+                >
+                  {t.logo && <img src={t.logo} alt="" loading="lazy" className="h-4 w-auto max-w-[48px] object-contain" />}
+                  {t.name}
+                </a>
+              </li>
             ))}
           </ul>
         </Card>

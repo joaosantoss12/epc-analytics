@@ -25,6 +25,63 @@ async function cached(key: string, life: number, make: () => Promise<unknown | n
 const photo = (p: unknown) => (typeof p === 'string' && p && !p.includes('placeholder') ? p : null);
 const nameOf = (p: Raw) => String(p?.display_name || p?.common_name || p?.name || '').trim();
 
+const fold = (x: string) => x.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/**
+ * Foto de um treinador na Wikipedia, para quando a Sportmonks só tem a imagem genérica (acontece com muitos
+ * treinadores do Brasil). Só conta se o título da página tiver parte do nome, para não pôr a cara de outra pessoa.
+ */
+async function wikiPhoto(name: string): Promise<string | null> {
+  if (!name) return null;
+  const r = await cached(`wiki:coach:${fold(name)}`, 30 * 86400, async () => {
+    try {
+      const qs = new URLSearchParams({
+        action: 'query',
+        generator: 'search',
+        gsrsearch: `${name} football manager`,
+        gsrlimit: '1',
+        prop: 'pageimages',
+        piprop: 'thumbnail',
+        pithumbsize: '200',
+        format: 'json',
+      });
+      const res = await fetch(`https://en.wikipedia.org/w/api.php?${qs}`, { headers: { 'User-Agent': 'Stakely/1.0' } });
+      if (!res.ok) return null;
+      const d = await res.json();
+      const page = Object.values(d?.query?.pages ?? {})[0] as Raw | undefined;
+      const title = fold(String(page?.title ?? ''));
+      const ok = fold(name).split(/\s+/).some((w) => w.length >= 4 && title.includes(w));
+      const src = page?.thumbnail?.source;
+      return { u: ok && typeof src === 'string' && src.startsWith('https://') ? src : null };
+    } catch {
+      return null;
+    }
+  });
+  return (r.data as { u?: string | null } | undefined)?.u ?? null;
+}
+
+/**
+ * Rivais nos dois sentidos. Na Sportmonks a rivalidade só está guardada de um lado (o Internacional tem o Grêmio,
+ * o Grêmio não tem o Internacional), por isso lê-se a lista toda (~30 páginas) e guarda-se uma semana.
+ */
+async function rivalMap(): Promise<Record<string, number[]>> {
+  const r = await cached('smx:rivals', 7 * 86400, async () => {
+    const map: Record<string, number[]> = {};
+    const add = (a: number, b: number) => {
+      const l = (map[a] ??= []);
+      if (!l.includes(b)) l.push(b);
+    };
+    for (let from = 1; from <= 100; from += 10) {
+      const pages = await Promise.all(Array.from({ length: 10 }, (_, i) => sm<Raw[]>('football/rivals', { per_page: 50, page: from + i })));
+      if (pages.some((p) => p.error)) return null;
+      for (const p of pages) for (const x of p.data ?? []) if (x.team_id && x.rival_id) (add(x.team_id, x.rival_id), add(x.rival_id, x.team_id));
+      if (pages.some((p) => !p.pagination?.has_more)) return map;
+    }
+    return map;
+  });
+  return (r.data as Record<string, number[]> | undefined) ?? {};
+}
+
 // --- Ausências -----------------------------------------------------------------------------------
 
 const HURT: [RegExp, string][] = [
@@ -107,7 +164,9 @@ async function fixtureExtra(id: number): Promise<Extra> {
             humidity: w.humidity ?? null,
           }
         : null,
-      coaches: (f.coaches ?? []).map((c: Raw) => ({ team: c.meta?.participant_id ?? null, name: nameOf(c), photo: photo(c.image_path) })),
+      coaches: await Promise.all(
+        (f.coaches ?? []).map(async (c: Raw) => ({ team: c.meta?.participant_id ?? null, name: nameOf(c), photo: photo(c.image_path) ?? (await wikiPhoto(nameOf(c))) })),
+      ),
       facts: (f.matchfacts ?? []).map((m: Raw) => String(m?.fact ?? m?.description ?? m?.value ?? '')).filter(Boolean),
     };
   };
@@ -124,10 +183,11 @@ async function fixtureExtra(id: number): Promise<Extra> {
 const YOUTH = /\b(u\d{2}|ii|b|sub-?\d{2}|reserves?|youth|juniors?)\b/i;
 
 async function teamExtra(team: number): Promise<Extra> {
-  return cached(`smx2:team?id=${team}`, 12 * 3600, async () => {
-    const [t, tr] = await Promise.all([
+  return cached(`smx3:team?id=${team}`, 12 * 3600, async () => {
+    const [t, tr, rv] = await Promise.all([
       sm<Raw>(`football/teams/${team}`, { include: 'sidelined.player;sidelined.type;rivals;coaches.coach' }),
       sm<Raw[]>(`football/transfers/teams/${team}`, { include: 'player;fromTeam;toTeam;type', order: 'desc', per_page: 50 }),
+      rivalMap(),
     ]);
     if (t.error || !t.data) return null;
     const x = t.data;
@@ -148,10 +208,16 @@ async function teamExtra(team: number): Promise<Extra> {
         type: /loan/i.test(String(m.type?.name ?? '')) ? 'Empréstimo' : /free/i.test(String(m.type?.name ?? '')) ? 'Livre' : 'Transferência',
         fee: m.amount ?? null,
       }));
+    // Os rivais guardados do outro lado vêm à parte (nome e emblema), no máximo 4.
+    const rivals = (x.rivals ?? []).map(side).filter(Boolean) as { id: number }[];
+    const missing = (rv[team] ?? []).filter((id) => !rivals.some((o) => o.id === id)).slice(0, 4);
+    const more = await Promise.all(missing.map((id) => sm<Raw>(`football/teams/${id}`, { select: 'name,image_path' }).then((r) => side(r.data as Raw))));
+    rivals.push(...(more.filter(Boolean) as { id: number }[]));
+    const boss = coach?.coach;
     return {
       out: (x.sidelined ?? []).filter((s: Raw) => !s.completed).map((s: Raw) => absence(s, s.player)),
-      rivals: (x.rivals ?? []).map(side).filter(Boolean),
-      coach: coach ? { name: nameOf(coach.coach), photo: photo(coach.coach.image_path), since: coach.start ?? null } : null,
+      rivals,
+      coach: boss ? { name: nameOf(boss), photo: photo(boss.image_path) ?? (await wikiPhoto(nameOf(boss))), since: coach.start ?? null } : null,
       transfers,
     };
   });

@@ -1,8 +1,8 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { FixtureEvent, KitColors, Lineup } from '../lib/football';
 import { Crest } from './LogoSelect';
 
-type Spot = { id?: number; full: string; name: string; number: number; gk: boolean; depth: number; across: number };
+type Spot = { id?: number; full: string; name: string; number: number; photo: string | null; gk: boolean; depth: number; across: number };
 type Marks = { goals: number; assists: number; yellow: boolean; red: boolean; off: number | null };
 
 /** O que cada jogador fez no jogo, a partir dos eventos (por id e, se faltar, pelo nome). */
@@ -116,6 +116,7 @@ function spots(l: Lineup): Spot[] {
       full: p.name,
       name: p.name.split(' ').slice(-1)[0],
       number: p.number,
+      photo: p.photo ?? null,
       gk: r === 1,
       // Do GR (perto da baliza) até à linha mais avançada (perto do meio-campo), em fração do campo inteiro.
       depth: 0.055 + ((r - 1) / (lines - 1)) * 0.37,
@@ -146,6 +147,36 @@ function Shirt({ kit, number }: { kit: KitColors; number: number }) {
   );
 }
 
+/**
+ * Cara do jogador num círculo com o rebordo na cor do equipamento e o número num emblema. Sem foto (ou se a imagem
+ * falhar) fica a camisola.
+ */
+export function PlayerFace({ photo, kit, number, className = 'h-8 w-8 sm:h-9 sm:w-9' }: { photo: string | null; kit: KitColors; number: number; className?: string }) {
+  const [broken, setBroken] = useState(false);
+  if (!photo || broken) return <Shirt kit={kit} number={number} />;
+  return (
+    <span className={`relative block ${className}`}>
+      <img
+        src={photo}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        onError={() => setBroken(true)}
+        className="h-full w-full rounded-full bg-[#0f3d22] object-cover object-top shadow-[0_2px_4px_rgba(0,0,0,0.5)]"
+        style={{ boxShadow: `0 0 0 2px #${kit.border}, 0 2px 4px rgba(0,0,0,0.5)` }}
+      />
+      {number > 0 && (
+        <span
+          className="nums absolute -bottom-1 -right-1.5 grid h-4 min-w-[16px] place-items-center rounded-full px-0.5 text-[9px] font-extrabold leading-none ring-1 ring-black/40"
+          style={{ background: `#${kit.primary}`, color: `#${kit.number}` }}
+        >
+          {number}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function Side({ l, side, marks }: { l: Lineup; side: 'home' | 'away'; marks: ReturnType<typeof marksFor> }) {
   const colors = l.team.colors;
   return (
@@ -168,7 +199,7 @@ function Side({ l, side, marks }: { l: Lineup; side: 'home' | 'away'; marks: Ret
             className="absolute left-[var(--vx)] top-[var(--vy)] flex w-16 -translate-x-1/2 -translate-y-1/2 flex-col items-center sm:left-[var(--hx)] sm:top-[var(--hy)]"
           >
             <span className={`relative ${m?.off != null ? 'opacity-80' : ''}`} aria-hidden>
-              <Shirt kit={kit} number={s.number} />
+              <PlayerFace photo={s.photo} kit={kit} number={s.number} />
               {m && <ShirtMarks m={m} />}
             </span>
             <span className="mt-0.5 flex max-w-full items-center gap-0.5 rounded bg-black/55 px-1 text-[10px] font-semibold leading-4 text-white" aria-hidden>

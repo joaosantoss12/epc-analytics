@@ -4,7 +4,7 @@
 // as ligas continuam com os IDs da API-Football (mapa LEAGUE). Sem cache aqui: quem chama (data.ts) guarda.
 import type { Params } from './apifootball.ts';
 import { age, lisbonDay, lisbonIso, read, write } from './cache.ts';
-import { LEAGUE, sm, smFixtureData, type Raw, type SmData } from './sportmonks.ts';
+import { LEAGUE, photoOf, sm, smFixtureData, type Raw, type SmData } from './sportmonks.ts';
 
 export interface Out {
   data?: { response: unknown[]; paging: { current: number; total: number } | null };
@@ -261,7 +261,7 @@ export function toFixture(f: Raw, ctx: Ctx = {}) {
       ls
         .filter((l) => l.team_id === p.id && l.type_id === type)
         .sort((a, b) => (a.formation_position ?? 99) - (b.formation_position ?? 99))
-        .map((l) => ({ player: { id: l.player_id ?? null, name: String(l.player_name ?? ''), number: Number(l.jersey_number) || 0, pos: POS[l.position_id] ?? '', grid: l.formation_field ?? null } }));
+        .map((l) => ({ player: { id: l.player_id ?? null, name: String(l.player_name ?? ''), number: Number(l.jersey_number) || 0, pos: POS[l.position_id] ?? '', grid: l.formation_field ?? null, photo: photoOf(l.player) } }));
     out.lineups = (['home', 'away'] as const)
       .map((loc) => {
         const p = loc === 'home' ? home : away;
@@ -310,7 +310,8 @@ export function toFixture(f: Raw, ctx: Ctx = {}) {
 // --- Pedidos --------------------------------------------------------------------------------------
 
 const BASE = 'participants;scores;state;league.country;season;round;stage;periods;venue;referees.referee';
-const DETAIL = `${BASE};events;statistics;lineups;formations;metadata`;
+// `lineups.player:image_path`: só a foto de cada jogador (o resto do jogador não vem, para a resposta não crescer).
+const DETAIL = `${BASE};events;statistics;lineups.player:image_path;formations;metadata`;
 
 /** Todas as páginas de uma lista (per_page 50). */
 async function pages(path: string, params: Record<string, string | number>, max = 10): Promise<{ data?: Raw[]; error?: string }> {
