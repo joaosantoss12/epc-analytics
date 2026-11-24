@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase';
 import { useAsync } from '../lib/useAsync';
 import { Icon, type IconName } from './Icon';
 import { Crest } from './LogoSelect';
+import { Markings } from './Pitch';
 import { Segmented, Skeleton } from './ui';
 
 /** Jogos com ID da Sportmonks (os antigos, da API-Football, não têm estes extras). */
@@ -40,9 +41,12 @@ interface TeamX {
   coach: { name: string; photo: string | null; since: string | null } | null;
   transfers: { date: string; player: string; photo: string | null; dir: 'in' | 'out'; from: Side | null; to: Side | null; type: string; fee: number | null }[];
 }
+type Club = { name: string; logo: string | null } | null;
 interface Leader {
   name: string;
   n: number;
+  photo?: string | null;
+  team?: Club;
 }
 interface Summary {
   matches: number | null;
@@ -61,8 +65,8 @@ interface Summary {
   scorer: Leader | null;
   assists: Leader | null;
   carded: Leader | null;
-  bestPlayer: { name: string; rating: number } | null;
-  bestTeam: { name: string; rating: number } | null;
+  bestPlayer: { name: string; rating: number; photo?: string | null; team?: Club } | null;
+  bestTeam: { name: string; rating: number; logo?: string | null } | null;
 }
 interface LeagueX {
   season: string;
@@ -403,16 +407,63 @@ function Tile({ label, value, hint }: { label: string; value: string; hint?: str
   );
 }
 
+interface LeaderCardProps {
+  label: string;
+  name: string;
+  value: string;
+  unit: string;
+  photo?: string | null;
+  team?: Club;
+  /** Só para a melhor equipa: mostra o emblema em vez da cara. */
+  logo?: string | null;
+}
+
+/** Card de um líder: estatística, cara (ou emblema), nome, equipa e o número em grande. */
+function LeaderCard({ label, name, value, unit, photo, team, logo }: LeaderCardProps) {
+  const isTeam = logo !== undefined;
+  return (
+    <li className="flex min-w-0 flex-col rounded-xl border border-line bg-white/[0.03] p-3">
+      <p className="truncate text-[11px] font-bold uppercase tracking-wide text-dim">{label}</p>
+      <div className="mt-2.5 flex items-center gap-2.5">
+        {isTeam ? (
+          <Crest src={logo} size="lg" />
+        ) : photo ? (
+          <img src={photo} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-full bg-white/[0.06] object-cover ring-1 ring-white/10" />
+        ) : (
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/[0.06] text-dim" aria-hidden>
+            <Icon name="user" className="h-5 w-5" />
+          </span>
+        )}
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold" title={name}>
+            {name}
+          </p>
+          {team && (
+            <p className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-dim" title={team.name}>
+              <Crest src={team.logo} size="xs" />
+              <span className="truncate">{team.name}</span>
+            </p>
+          )}
+        </div>
+      </div>
+      <p className="mt-2.5 flex items-baseline gap-1">
+        <span className="nums text-2xl font-extrabold leading-none text-amber">{value}</span>
+        <span className="text-[11px] font-semibold text-dim">{unit}</span>
+      </p>
+    </li>
+  );
+}
+
 function SummaryView({ s }: { s: Summary }) {
   const minutes = s.minutes ?? [];
   const top = Math.max(1, ...minutes.map(([, v]) => v));
   const leaders = [
-    s.scorer && ['Melhor marcador', s.scorer.name, `${s.scorer.n} golos`],
-    s.assists && ['Assistências', s.assists.name, `${s.assists.n}`],
-    s.carded && ['Mais cartões', s.carded.name, `${s.carded.n}`],
-    s.bestPlayer && ['Melhor nota', s.bestPlayer.name, num(s.bestPlayer.rating, 2)],
-    s.bestTeam && ['Melhor equipa (nota)', s.bestTeam.name, num(s.bestTeam.rating, 2)],
-  ].filter(Boolean) as [string, string, string][];
+    s.scorer && { label: 'Melhor marcador', name: s.scorer.name, photo: s.scorer.photo, team: s.scorer.team, value: String(s.scorer.n), unit: 'golos' },
+    s.assists && { label: 'Mais assistências', name: s.assists.name, photo: s.assists.photo, team: s.assists.team, value: String(s.assists.n), unit: 'assist.' },
+    s.carded && { label: 'Mais cartões', name: s.carded.name, photo: s.carded.photo, team: s.carded.team, value: String(s.carded.n), unit: 'amarelos' },
+    s.bestPlayer && { label: 'Melhor nota', name: s.bestPlayer.name, photo: s.bestPlayer.photo, team: s.bestPlayer.team, value: s.bestPlayer.rating.toFixed(2), unit: 'média' },
+    s.bestTeam && { label: 'Melhor equipa', name: s.bestTeam.name, logo: s.bestTeam.logo ?? null, value: s.bestTeam.rating.toFixed(2), unit: 'nota média' },
+  ].filter(Boolean) as LeaderCardProps[];
   return (
     <>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -449,14 +500,9 @@ function SummaryView({ s }: { s: Summary }) {
         </div>
       )}
       {leaders.length > 0 && (
-        <ul className="mt-4 divide-y divide-line">
-          {leaders.map(([label, name, value]) => (
-            <li key={label} className="flex items-center justify-between gap-3 py-1.5 text-sm">
-              <span className="text-xs text-dim">{label}</span>
-              <span className="min-w-0 truncate text-right font-semibold">
-                {name} <span className="nums text-dim">· {value}</span>
-              </span>
-            </li>
+        <ul className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {leaders.map((l) => (
+            <LeaderCard key={l.label} {...l} />
           ))}
         </ul>
       )}
@@ -477,30 +523,50 @@ function lines(formation: string | null, players: NonNullable<LeagueX['round']>[
   return out.reverse();
 }
 
+/** Cor da nota: verde a partir de 8, âmbar a partir de 7. */
+const ratingTone = (r: number) => (r >= 8 ? 'bg-win text-black' : r >= 7 ? 'bg-amber text-black' : 'bg-white/85 text-black');
+
 function TeamOfWeek({ r }: { r: NonNullable<LeagueX['round']> }) {
   return (
     <Card icon="star" title={`Equipa da semana · ${r.name}`} right={r.formation ? <span className="nums text-xs font-bold text-dim">{r.formation}</span> : null}>
-      <div className="space-y-3 rounded-lg bg-[#1f6b3a]/20 px-2 py-3">
-        {lines(r.formation, r.totw).map((row, i) => (
-          <ul key={i} className="flex justify-around gap-1">
-            {row.map((p) => (
-              <li key={p.id} className="flex w-16 flex-col items-center text-center">
-                <span className="relative">
-                  <Face src={p.photo} alt={p.name} />
-                  {p.rating != null && (
-                    <span className="nums absolute -right-3 -top-1 rounded bg-amber px-1 text-[10px] font-bold text-black">{num(p.rating, 1)}</span>
-                  )}
-                </span>
-                <span className="mt-1 w-full truncate text-[11px] font-semibold">{p.name.split(' ').slice(-1)[0]}</span>
-                {p.team && (
-                  <span className="flex items-center gap-0.5 text-[10px] text-dim" title={p.team.name}>
-                    <Crest src={p.team.logo} size="xs" />
+      <div
+        role="img"
+        aria-label={`Equipa da semana: ${r.totw.map((p) => p.name).join(', ')}`}
+        className="relative mx-auto aspect-[68/105] w-full max-w-[400px] overflow-hidden rounded-2xl border border-white/10 bg-[#1d6b3a]"
+      >
+        <Markings vertical className="" />
+        <div className="absolute inset-0 flex flex-col justify-around px-1 py-3">
+          {lines(r.formation, r.totw).map((row, i) => (
+            <ul key={i} className="flex justify-around">
+              {row.map((p) => (
+                <li key={p.id} className="flex w-1/5 max-w-[84px] flex-col items-center text-center">
+                  <span className="relative">
+                    {p.photo ? (
+                      <img src={p.photo} alt="" loading="lazy" className="h-11 w-11 rounded-full bg-[#14532d] object-cover ring-2 ring-white/80 sm:h-12 sm:w-12" />
+                    ) : (
+                      <span className="grid h-11 w-11 place-items-center rounded-full bg-[#14532d] text-white/70 ring-2 ring-white/80 sm:h-12 sm:w-12" aria-hidden>
+                        <Icon name="user" className="h-5 w-5" />
+                      </span>
+                    )}
+                    {p.team && (
+                      <span className="absolute -left-3 -top-1.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" title={p.team.name}>
+                        <Crest src={p.team.logo} size="md" />
+                      </span>
+                    )}
+                    {p.rating != null && (
+                      <span className={`nums absolute -bottom-1 -right-3 rounded-md px-1 py-px text-[11px] font-extrabold shadow ${ratingTone(p.rating)}`}>
+                        {Number(p.rating).toFixed(1)}
+                      </span>
+                    )}
                   </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        ))}
+                  <span className="mt-1.5 max-w-full truncate rounded bg-black/55 px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-white" title={p.name}>
+                    {p.name.split(' ').slice(-1)[0]}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ))}
+        </div>
       </div>
     </Card>
   );

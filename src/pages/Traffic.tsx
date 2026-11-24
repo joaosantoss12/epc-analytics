@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Icon, type IconName } from '../components/Icon';
 import { CardHeader, PageHeader, Segmented, SkeletonList } from '../components/ui';
+import { useFilter } from '../lib/persist';
 import { supabase } from '../lib/supabase';
 
 // Paleta validada (CVD e contraste) para o fundo escuro dos cartões: visitantes e visualizações; o pico em âmbar vivo.
@@ -106,7 +107,7 @@ const duration = (s: number | null | undefined) => {
 
 /** Tráfego (só administradores): visitantes, páginas (visitas, tempo e pedidos), horas, origens e dispositivos. */
 export default function Traffic() {
-  const [range, setRange] = useState<RangeKey>('30');
+  const [range, setRange] = useFilter<RangeKey>('traffic:range', '30');
   const [data, setData] = useState<Traffic | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);

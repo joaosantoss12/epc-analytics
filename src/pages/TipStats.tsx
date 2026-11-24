@@ -6,7 +6,8 @@ import { MarketIcon } from '../components/MarketIcon';
 import { espnMomentum } from '../components/Momentum';
 import { Stat } from '../components/Stat';
 import { halfCorners } from '../components/TipHistory';
-import { CardHeader, EmptyState, PageHeader, Segmented } from '../components/ui';
+import { CardHeader, ClearFilters, EmptyState, PageHeader, Segmented } from '../components/ui';
+import { useFilter } from '../lib/persist';
 import { useData } from '../context/DataContext';
 import { devig } from '../lib/engine';
 import { football, isFinished, type Fixture } from '../lib/football';
@@ -279,8 +280,8 @@ export default function TipStats() {
   const { profile } = useData();
   const logs = useAllTipLogs();
   const book = useBookmaker();
-  const [view, setView] = useState<View>('all');
-  const [days, setDays] = useState(30);
+  const [view, setView] = useFilter<View>('tips:view', 'all');
+  const [days, setDays] = useFilter('tips:days', 30);
   const [stake, setStake] = useState(readStake);
   const [left, setLeft] = useState(0);
   const [all, setAll] = useState(false);
@@ -387,6 +388,7 @@ export default function TipStats() {
       icon="chart"
       title="Tips do modelo"
       pro
+      actions={<ClearFilters page="tips" />}
       subtitle="Todas as tips que a Previsão mostrou (Resumo, Ao vivo e Jogadores), como acabaram e quanto davam com a mesma stake em tudo. Guardado na tua conta (sem repetidos), até 180 dias."
     />
   );

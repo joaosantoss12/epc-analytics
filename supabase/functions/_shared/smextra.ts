@@ -226,15 +226,58 @@ async function teamExtra(team: number): Promise<Extra> {
 // --- Liga: números da época, da última jornada e equipa da semana -----------------------------------
 
 type Stat = { type_id: number; value?: Raw };
-function summary(list: Stat[]) {
+type Club = { name: string; logo: string | null } | null;
+/** Cara e equipa dos líderes da época (a estatística da época só traz o nome). */
+type Faces = Partial<Record<'scorer' | 'assists' | 'carded' | 'best', { photo: string | null; team: Club; n?: number }>> & { teamLogo?: string | null };
+
+const club = (t: Raw): Club => (t?.name ? { name: String(t.name), logo: photo(t.image_path) } : null);
+
+/** Líder de uma tabela de melhores (208 golos, 209 assistências, 84 amarelos), com foto e equipa. */
+async function leader(sid: number, type: number) {
+  const r = await sm<Raw[]>(`football/topscorers/seasons/${sid}`, {
+    filters: `seasonTopscorerTypes:${type}`,
+    include: 'player:display_name,image_path;participant:name,image_path',
+    per_page: 1,
+  });
+  const x = r.data?.[0];
+  return x?.player ? { photo: photo(x.player.image_path), team: club(x.participant), n: Number(x.total ?? 0) } : undefined;
+}
+
+/** Foto do jogador e a equipa em que jogou nessa época (pode já ter mudado de clube). */
+async function playerFace(sid: number, id: unknown) {
+  if (!Number(id)) return undefined;
+  const r = await sm<Raw>(`football/players/${Number(id)}`, {
+    select: 'display_name,image_path',
+    include: 'statistics.team:name,image_path',
+    filters: `playerStatisticSeasons:${sid}`,
+  });
+  if (!r.data) return undefined;
+  const st = (r.data.statistics ?? []).find((x: Raw) => x.team) ?? null;
+  return { photo: photo(r.data.image_path), team: club(st?.team) };
+}
+
+async function seasonFaces(sid: number, list: Stat[]): Promise<Faces> {
+  const v = (t: number) => list.find((x) => x.type_id === t)?.value ?? null;
+  const [scorer, assists, carded, best, team] = await Promise.all([
+    leader(sid, 208),
+    leader(sid, 209),
+    leader(sid, 84),
+    playerFace(sid, v(211)?.player_id),
+    Number(v(212)?.team_id) ? sm<Raw>(`football/teams/${Number(v(212).team_id)}`, { select: 'name,image_path' }) : null,
+  ]);
+  return { scorer, assists, carded, best, teamLogo: photo(team?.data?.image_path) };
+}
+
+function summary(list: Stat[], faces: Faces = {}) {
   const v = (t: number) => list.find((s) => s.type_id === t)?.value ?? null;
   const matches = v(188);
   const goals = v(191);
   const wins = v(201);
   const played = Number(matches?.played ?? matches?.total ?? 0) || null;
-  const top = (t: number) => {
+  const top = (t: number, k: 'scorer' | 'assists' | 'carded') => {
     const x = v(t);
-    return x?.player_name ? { name: String(x.player_name), n: Number(x.count ?? 0) } : null;
+    const f = faces[k];
+    return x?.player_name ? { name: String(x.player_name), n: Number(x.count ?? f?.n ?? 0), photo: f?.photo ?? null, team: f?.team ?? null } : null;
   };
   return {
     matches: played,
@@ -250,18 +293,20 @@ function summary(list: Stat[]) {
     reds: v(193)?.average_redcards ?? null,
     corners: v(34)?.avg_per_match ?? null,
     minutes: v(196) ? Object.entries(v(196) as Record<string, { percentage?: number }>).map(([k, x]) => [k, x?.percentage ?? 0]) : null,
-    scorer: top(208),
-    assists: top(209),
-    carded: top(210),
-    bestPlayer: v(211)?.player_name ? { name: String(v(211).player_name), rating: Number(v(211).rating) } : null,
-    bestTeam: v(212)?.team_name ? { name: String(v(212).team_name), rating: Number(v(212).rating) } : null,
+    scorer: top(208, 'scorer'),
+    assists: top(209, 'assists'),
+    carded: top(210, 'carded'),
+    bestPlayer: v(211)?.player_name
+      ? { name: String(v(211).player_name), rating: Number(v(211).rating), photo: faces.best?.photo ?? null, team: faces.best?.team ?? null }
+      : null,
+    bestTeam: v(212)?.team_name ? { name: String(v(212).team_name), rating: Number(v(212).rating), logo: faces.teamLogo ?? null } : null,
   };
 }
 
 async function leagueExtra(league: number, year: number): Promise<Extra> {
   const sid = await seasonId(league, year);
   if (!sid) return { data: null };
-  return cached(`smx2:league?sid=${sid}`, 6 * 3600, async () => {
+  return cached(`smx3:league?sid=${sid}`, 6 * 3600, async () => {
     const [s, rounds] = await Promise.all([sm<Raw>(`football/seasons/${sid}`, { include: 'statistics' }), sm<Raw[]>(`football/rounds/seasons/${sid}`)]);
     if (s.error || !s.data) return null;
     const last = (rounds.data ?? []).filter((r: Raw) => r.finished).sort((a: Raw, b: Raw) => String(a.ending_at ?? '').localeCompare(String(b.ending_at ?? ''))).pop();
@@ -285,7 +330,8 @@ async function leagueExtra(league: number, year: number): Promise<Extra> {
         formation: (tw.data ?? [])[0]?.formation ?? null,
       };
     }
-    return { season: String(s.data.name ?? ''), stats: summary(s.data.statistics ?? []), round };
+    const faces = await seasonFaces(sid, s.data.statistics ?? []);
+    return { season: String(s.data.name ?? ''), stats: summary(s.data.statistics ?? [], faces), round };
   });
 }
 

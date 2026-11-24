@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { isDayPeriod } from '../lib/football';
 import { ApiNotice } from '../components/ApiNotice';
 import { FavFilter, FavStar } from '../components/FavStar';
 import { FixtureModal } from '../components/FixtureModal';
@@ -8,7 +9,7 @@ import { Crest } from '../components/LogoSelect';
 import { gridCols, useColumns } from '../components/Columns';
 import { FilterCard, InfoPill, MatchHead } from '../components/MatchCard';
 import { PeriodPicker } from '../components/PeriodPicker';
-import { EmptyState, Meter, PageHeader, Segmented, Skeleton } from '../components/ui';
+import { ClearFilters, EmptyState, Meter, PageHeader, Segmented, Skeleton } from '../components/ui';
 import { inPeriod, modelFixtures, modelInput, type Fixture, type Period } from '../lib/football';
 import { odd as fmtOdd, plainPct } from '../lib/format';
 import { bestPick, buildModel, expectedGoals, fairOdd, MARKET_LABEL, predict, prob, type Prediction } from '../lib/poisson';
@@ -20,7 +21,7 @@ import { useAsync } from '../lib/useAsync';
 import { cardsPerGame, leagueMatchStats, leagueReferees, refereeKey } from '../lib/referees';
 import { leagueMeta } from '../lib/competitions';
 import { useData, useFavoriteFixture } from '../context/DataContext';
-import { usePersisted } from '../lib/persist';
+import { useFilter } from '../lib/persist';
 import { buildContext, fixtureExpected, lineMarket, lineProbability, marketLabel, type BuilderContext } from '../lib/builder';
 
 /** Cantos, cartões e remates: a linha mais interessante de cada um (entre 60% e 85%, a de odd mais alta). */
@@ -49,17 +50,17 @@ const RESULT_KEYS = ['home', 'draw', 'away', '1X', 'X2', '12'];
 const SORTS = ['best', 'home', 'draw', 'away', 'over_2_5', 'under_2_5', 'btts_yes', 'btts_no'] as const;
 
 export default function Predictions() {
-  const [leagues, setLeagues] = usePersisted<number[]>('pred:leagues', [94]);
+  const [leagues, setLeagues] = useFilter<number[]>('pred:leagues', [94]);
   // Equipas e árbitros são por liga: com várias escolhidas, mostra uma de cada vez.
-  const [pick, setPick] = usePersisted<number | null>('pred:pick', null);
+  const [pick, setPick] = useFilter<number | null>('pred:pick', null, { keep: true });
   const league = pick != null && leagues.includes(pick) ? pick : (leagues[0] ?? 94);
   const leaguesKey = leagues.join(',');
-  const [period, setPeriod] = usePersisted<Period>('pred:period', '7');
-  const [sort, setSort] = usePersisted<(typeof SORTS)[number]>('pred:sort', 'best');
-  const [view, setView] = usePersisted<'games' | 'teams' | 'refs'>('pred:view', 'games');
+  const [period, setPeriod] = useFilter<Period>('pred:period', '7', { fix: (p) => (isDayPeriod(p) && p < new Date().toLocaleDateString('sv-SE') ? '7' : p) });
+  const [sort, setSort] = useFilter<(typeof SORTS)[number]>('pred:sort', 'best');
+  const [view, setView] = useFilter<'games' | 'teams' | 'refs'>('pred:view', 'games', { keep: true });
   const [open, setOpen] = useState<Fixture | null>(null);
   const [added, setAdded] = useState<string | null>(null);
-  const [favOnly, setFavOnly] = usePersisted('pred:favOnly', false);
+  const [favOnly, setFavOnly] = useFilter('pred:favOnly', false);
   const [cols, setCols] = useColumns('predictions');
   const { isFavorite, isFavoriteTeam } = useData();
   const isFav = useFavoriteFixture();
@@ -146,6 +147,7 @@ export default function Predictions() {
         icon="sparkles"
         title="Previsões"
         pro
+        actions={<ClearFilters page="pred" />}
         subtitle="Modelo Dixon-Coles: força de ataque e defesa de cada equipa ajustada aos adversários, fator casa e correção dos resultados baixos. Onde a casa cota, a probabilidade final mistura o modelo com o mercado sem margem. Cantos, cartões (com o árbitro) e remates vêm das médias da época. Probabilidades, não certezas."
       />
 

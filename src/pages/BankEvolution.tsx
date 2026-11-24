@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { BankrollSelect } from '../components/BankrollSelect';
 import { Calendar } from '../components/Calendar';
@@ -6,7 +6,8 @@ import { EvolutionChart } from '../components/EvolutionChart';
 import { Icon } from '../components/Icon';
 import { Rankings } from '../components/Rankings';
 import { Stat } from '../components/Stat';
-import { PageHeader } from '../components/ui';
+import { ClearFilters, PageHeader } from '../components/ui';
+import { useFilter } from '../lib/persist';
 import { useData, useScoped } from '../context/DataContext';
 import { money, pct, signed, toneOf } from '../lib/format';
 import { PERIODS, periodStart, type PeriodKey } from '../lib/periods';
@@ -16,7 +17,7 @@ import { evolution, summarize } from '../lib/stats';
 export default function BankEvolution() {
   const { profile, loading } = useData();
   const scoped = useScoped();
-  const [period, setPeriod] = useState<PeriodKey>('all');
+  const [period, setPeriod] = useFilter<PeriodKey>('bank:period', 'all');
   const from = periodStart(period);
 
   const rows = useMemo(() => scoped.bets.filter((b) => !from || b.event_date >= from), [scoped.bets, from]);
@@ -52,6 +53,7 @@ export default function BankEvolution() {
         actions={
           <div className="flex flex-wrap gap-2">
             <BankrollSelect />
+            <ClearFilters page="bank" />
             <Link to="/banca" className="btn-ghost">
               <Icon name="wallet" className="h-4 w-4" /> Apostas
             </Link>

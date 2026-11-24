@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
+import { usePageFilters } from '../lib/persist';
 
 /** Cabeçalho comum das páginas: ícone, título, descrição e ações à direita. */
 export function PageHeader({ icon, title, subtitle, actions, pro }: { icon: IconName; title: string; subtitle?: ReactNode; actions?: ReactNode; pro?: boolean }) {
@@ -187,5 +188,23 @@ export function DualRange({
         <input type="range" className="range-dual" aria-label={`${label} — máximo`} min={min} max={max} step={step} value={hi} onChange={(e) => onChange([lo, Math.max(Number(e.target.value), lo + step)])} />
       </div>
     </div>
+  );
+}
+
+/** Repõe todos os filtros da página (os guardados com `useFilter('pagina:…')`). Fica apagado se nada mudou. */
+export function ClearFilters({ page, className = '' }: { page: string; className?: string }) {
+  const { active, reset } = usePageFilters(page);
+  return (
+    <button
+      type="button"
+      onClick={reset}
+      disabled={!active}
+      title={active ? 'Voltar aos filtros iniciais' : 'Os filtros já estão nos valores iniciais'}
+      className={`btn-ghost min-h-[40px] text-sm disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+    >
+      <Icon name="undo" className="h-4 w-4" />
+      Limpar filtros
+      {active > 0 && <span className="nums rounded-md bg-amber-soft px-1.5 text-[11px] font-bold text-amber">{active}</span>}
+    </button>
   );
 }

@@ -4,7 +4,8 @@ import { FavStar } from '../components/FavStar';
 import { FixtureModal, StatusPill } from '../components/FixtureModal';
 import { Icon } from '../components/Icon';
 import { Crest } from '../components/LogoSelect';
-import { EmptyState, PageHeader, Segmented, Skeleton } from '../components/ui';
+import { ClearFilters, EmptyState, PageHeader, Segmented, Skeleton } from '../components/ui';
+import { useFilter } from '../lib/persist';
 import { COMPETITION_IDS, football, fixturesOn, isFinished, isLive, type Fixture } from '../lib/football';
 import { todayIso } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
@@ -21,10 +22,11 @@ function days() {
 }
 
 export default function Games() {
-  const [date, setDate] = useState(todayIso());
-  const [scope, setScope] = useState<'main' | 'all' | 'fav'>('main');
-  const [status, setStatus] = useState<Status>('all');
-  const [q, setQ] = useState('');
+  // Dia fora da faixa de datas (ontem a +6) volta a hoje ao abrir.
+  const [date, setDate] = useFilter('games:date', todayIso, { fix: (d) => (days().some((x) => x.toLocaleDateString('sv-SE') === d) ? d : todayIso()) });
+  const [scope, setScope] = useFilter<'main' | 'all' | 'fav'>('games:scope', 'main');
+  const [status, setStatus] = useFilter<Status>('games:status', 'all');
+  const [q, setQ] = useFilter('games:q', '');
   const [open, setOpen] = useState<Fixture | null>(null);
   const isToday = date === todayIso();
   const { isFavorite } = useData();
@@ -72,7 +74,9 @@ export default function Games() {
         title="Jogos"
         subtitle="Resultados, eventos e previsões. Toca num jogo para ver o detalhe."
         actions={
-          isToday && liveCount > 0 ? (
+          <>
+          <ClearFilters page="games" />
+          {isToday && liveCount > 0 ? (
             <button onClick={() => setStatus('live')} className="inline-flex min-h-[36px] items-center gap-2 rounded-full border border-win/30 bg-win-soft px-3 text-xs font-semibold text-win">
               <span className="relative flex h-2 w-2">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-win opacity-60" />
@@ -80,7 +84,8 @@ export default function Games() {
               </span>
               {liveCount} ao vivo
             </button>
-          ) : null
+          ) : null}
+          </>
         }
       />
 

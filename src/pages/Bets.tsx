@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
+import { ClearFilters } from '../components/ui';
+import { useFilter } from '../lib/persist';
 import { Link } from 'react-router-dom';
 import { BankrollManager } from '../components/BankrollManager';
 import { BankrollSelect } from '../components/BankrollSelect';
@@ -27,7 +29,7 @@ const QUICK: { key: string; label: string; statuses: BetStatus[] }[] = [
 export default function Bets() {
   const { profile, loading, deleteBets, setBetStatus } = useData();
   const scoped = useScoped();
-  const [filters, setFilters] = useState<BetFilters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useFilter<BetFilters>('bets:filters', EMPTY_FILTERS, { fix: (v) => ({ ...EMPTY_FILTERS, ...v }) });
   const [panel, setPanel] = useState(false);
   const [editing, setEditing] = useState<Bet | 'new' | null>(null);
   const [copy, setCopy] = useState<Bet | null>(null);
@@ -69,6 +71,7 @@ export default function Bets() {
         </div>
         <div className="flex flex-wrap gap-2">
           <BankrollSelect />
+          <ClearFilters page="bets" />
           <Link to="/evolucao" className="btn-ghost">
             <Icon name="trendUp" className="h-4 w-4" /> Evolução
           </Link>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { isDayPeriod } from '../lib/football';
 import { ApiNotice } from '../components/ApiNotice';
 import { FavFilter } from '../components/FavStar';
 import { FixtureModal } from '../components/FixtureModal';
@@ -7,7 +8,7 @@ import { LeaguePicker } from '../components/LeaguePicker';
 import { gridCols, useColumns } from '../components/Columns';
 import { FilterCard, InfoPill, MatchHead } from '../components/MatchCard';
 import { PeriodPicker } from '../components/PeriodPicker';
-import { EmptyState, PageHeader, Range, Skeleton } from '../components/ui';
+import { ClearFilters, EmptyState, PageHeader, Range, Skeleton } from '../components/ui';
 import { modelFixtures, modelInput, type Fixture, type Period } from '../lib/football';
 import { leagueOdds, marketOdds, useBookmaker } from '../lib/odds';
 import { odd as fmtOdd, plainPct } from '../lib/format';
@@ -20,7 +21,7 @@ import { useAsync } from '../lib/useAsync';
 import { leagueMeta } from '../lib/competitions';
 import { useFavoriteFixture } from '../context/DataContext';
 import { tipLog } from '../lib/tipLog';
-import { usePersisted } from '../lib/persist';
+import { useFilter } from '../lib/persist';
 
 const label = (k: string) => MARKET_LABEL[k] ?? marketLabel(k);
 /** Por jogo mostra só as melhores (evita 6 mercados do mesmo jogo seguidos). */
@@ -32,14 +33,14 @@ const PER_GAME = 2;
 const LOG = { edge: 0.03, minOdd: 1.3, maxOdd: 5 };
 
 export default function ValueBets() {
-  const [leagues, setLeagues] = usePersisted<number[]>('value:leagues', [94]);
-  const [period, setPeriod] = usePersisted<Period>('value:period', 'today');
-  const [edge, setEdge] = usePersisted('value:edge', 2);
-  const [minOdd, setMinOdd] = usePersisted('value:minOdd', 1.3);
-  const [maxOdd, setMaxOdd] = usePersisted('value:maxOdd', 5);
+  const [leagues, setLeagues] = useFilter<number[]>('value:leagues', [94]);
+  const [period, setPeriod] = useFilter<Period>('value:period', 'today', { fix: (p) => (isDayPeriod(p) && p < new Date().toLocaleDateString('sv-SE') ? 'today' : p) });
+  const [edge, setEdge] = useFilter('value:edge', 2);
+  const [minOdd, setMinOdd] = useFilter('value:minOdd', 1.3);
+  const [maxOdd, setMaxOdd] = useFilter('value:maxOdd', 5);
   const [open, setOpen] = useState<Fixture | null>(null);
   const [added, setAdded] = useState<Set<string>>(new Set());
-  const [favOnly, setFavOnly] = usePersisted('value:favOnly', false);
+  const [favOnly, setFavOnly] = useFilter('value:favOnly', false);
   const isFav = useFavoriteFixture();
   const book = useBookmaker();
   const [cols, setCols] = useColumns('value');
@@ -110,7 +111,7 @@ export default function ValueBets() {
 
   return (
     <div className="mx-auto max-w-[calc(21.6rem_+_70%)] space-y-5">
-      <PageHeader icon="gem" title="Value Bets" pro subtitle={`Odds da tua casa acima da odd justa. A probabilidade final junta o modelo Dixon-Coles ao preço do mercado sem margem; valor = probabilidade × odd − 1 e a stake sugerida é ¼ de Kelly. Muda a casa nas Definições.`} />
+      <PageHeader icon="gem" title="Value Bets" pro actions={<ClearFilters page="value" />} subtitle={`Odds da tua casa acima da odd justa. A probabilidade final junta o modelo Dixon-Coles ao preço do mercado sem margem; valor = probabilidade × odd − 1 e a stake sugerida é ¼ de Kelly. Muda a casa nas Definições.`} />
 
       <LeaguePicker multi value={leagues} onChange={setLeagues} />
 

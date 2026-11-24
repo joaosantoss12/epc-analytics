@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { isDayPeriod } from '../lib/football';
 import { ApiNotice } from '../components/ApiNotice';
 import { gridCols, useColumns } from '../components/Columns';
 import { FavFilter } from '../components/FavStar';
@@ -7,11 +8,11 @@ import { Icon, type IconName } from '../components/Icon';
 import { LeaguePicker } from '../components/LeaguePicker';
 import { FilterCard, InfoPill, MatchHead } from '../components/MatchCard';
 import { PeriodPicker } from '../components/PeriodPicker';
-import { EmptyState, Meter, PageHeader, Range, Segmented, Skeleton } from '../components/ui';
+import { ClearFilters, EmptyState, Meter, PageHeader, Range, Segmented, Skeleton } from '../components/ui';
 import { useFavoriteFixture } from '../context/DataContext';
 import { inPeriod, isFinished, modelFixtures, modelInput, relatedLeagues, type Fixture, type Period } from '../lib/football';
 import { plainPct } from '../lib/format';
-import { usePersisted } from '../lib/persist';
+import { useFilter } from '../lib/persist';
 import { leagueMatchStats, type MatchStat } from '../lib/referees';
 import { useAsync } from '../lib/useAsync';
 
@@ -136,9 +137,9 @@ function sideStats(games: Game[], m: Market): Side | null {
 }
 
 export default function LiveEntry() {
-  const [f, setF] = usePersisted<Filters>('livePlan:filters', DEFAULTS);
-  const [favOnly, setFavOnly] = usePersisted('livePlan:favOnly', false);
-  const [sort, setSort] = usePersisted<'best' | 'time'>('livePlan:sort', 'best');
+  const [f, setF] = useFilter<Filters>('livePlan:filters', DEFAULTS, { fix: (v) => ({ ...DEFAULTS, ...v, min: { ...DEFAULTS.min, ...v.min }, period: isDayPeriod(v.period) && v.period < new Date().toLocaleDateString('sv-SE') ? DEFAULTS.period : v.period }) });
+  const [favOnly, setFavOnly] = useFilter('livePlan:favOnly', false);
+  const [sort, setSort] = useFilter<'best' | 'time'>('livePlan:sort', 'best');
   const [open, setOpen] = useState<Fixture | null>(null);
   const [cols, setCols] = useColumns('livePlan');
   const isFav = useFavoriteFixture();
@@ -221,6 +222,7 @@ export default function LiveEntry() {
         icon="zap"
         title="Planeamento Live"
         pro
+        actions={<ClearFilters page="livePlan" />}
         subtitle="Os jogos com melhor perfil para entrar ao vivo em golos, amarelos e cantos, a partir do que as equipas fizeram esta época."
       />
 

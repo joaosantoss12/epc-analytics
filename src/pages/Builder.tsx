@@ -5,7 +5,7 @@ import { FixtureModal } from '../components/FixtureModal';
 import { Icon } from '../components/Icon';
 import { LeaguePicker } from '../components/LeaguePicker';
 import { Crest } from '../components/LogoSelect';
-import { DualRange, EmptyState, Meter, PageHeader, Skeleton } from '../components/ui';
+import { ClearFilters, DualRange, EmptyState, Meter, PageHeader, Skeleton } from '../components/ui';
 import { buildContext, candidates, confidence, CRITERIA, CRITERIA_RULE, lineMarket, MARKET_TABS, MAX_PICKS, marketLabel, marketShort, needsMatchStats, needsScorers, STRATEGIES, suggest, type Filters, type Leg, type Pick } from '../lib/builder';
 import { leagueMeta } from '../lib/competitions';
 import { kickoff, modelFixtures, modelInput, type Fixture } from '../lib/football';
@@ -16,7 +16,7 @@ import { leagueMatchStats } from '../lib/referees';
 import { leagueTopScorers } from '../lib/scorers';
 import { slip } from '../lib/slip';
 import { supabase } from '../lib/supabase';
-import { readToday, usePersisted, writeToday } from '../lib/persist';
+import { readToday, useFilter, writeToday } from '../lib/persist';
 
 /** Intervalo máximo de datas: cada dia com jogos é um pedido de odds por liga. */
 const MAX_DAYS = 14;
@@ -137,7 +137,10 @@ const dateSummary = (a: string, b: string) => (a === b ? dayLabel(a) : `${dayLab
 type BuildState = { status: 'idle' | 'loading' | 'done'; picks: Pick[]; pool: number; games: number; error?: string; stale?: boolean; ran?: Filters };
 
 export default function Builder() {
-  const [f, setF] = usePersisted<Filters>('builder:filters', DEFAULTS);
+  const [f, setF] = useFilter<Filters>('builder:filters', DEFAULTS, {
+    // Datas que já passaram: volta à semana a partir de hoje (o resto fica).
+    fix: (v) => ({ ...DEFAULTS, ...v, ...(v.to < DEFAULTS.from ? { from: DEFAULTS.from, to: DEFAULTS.to } : v.from < DEFAULTS.from ? { from: DEFAULTS.from } : {}) }),
+  });
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((p) => ({ ...p, [k]: v }));
   const book = useBookmaker();
   // Última geração do dia: volta a aparecer ao regressar à página (só se terminou; um pedido a meio não fica preso em "a carregar").
@@ -145,9 +148,9 @@ export default function Builder() {
   useEffect(() => {
     if (state.status === 'done') writeToday('builder:result', state);
   }, [state]);
-  const [customDates, setCustomDates] = usePersisted('builder:customDates', false);
+  const [customDates, setCustomDates] = useFilter('builder:customDates', false);
   const resultsRef = useRef<HTMLElement>(null);
-  const [marketTab, setMarketTab] = usePersisted('builder:marketTab', 0);
+  const [marketTab, setMarketTab] = useFilter('builder:marketTab', 0, { keep: true });
   const [open, setOpen] = useState<Fixture | null>(null);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [naming, setNaming] = useState<string | null>(null);
@@ -264,6 +267,7 @@ export default function Builder() {
         icon="zap"
         title="Construtor de Múltiplas"
         pro
+        actions={<ClearFilters page="builder" />}
         subtitle={`Múltiplas sugeridas com odds reais da tua casa e probabilidades do modelo. Começa por um perfil ou ajusta cada passo.`}
       />
 

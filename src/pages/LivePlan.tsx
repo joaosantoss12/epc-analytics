@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { isDayPeriod } from '../lib/football';
 import { ApiNotice } from '../components/ApiNotice';
 import { FavFilter } from '../components/FavStar';
 import { FixtureModal } from '../components/FixtureModal';
@@ -7,7 +8,7 @@ import { LeaguePicker } from '../components/LeaguePicker';
 import { gridCols, useColumns } from '../components/Columns';
 import { FilterCard, InfoPill, MatchHead } from '../components/MatchCard';
 import { PeriodPicker } from '../components/PeriodPicker';
-import { EmptyState, Meter, PageHeader, Range, Segmented, Skeleton } from '../components/ui';
+import { ClearFilters, EmptyState, Meter, PageHeader, Range, Segmented, Skeleton } from '../components/ui';
 import { inPeriod, modelFixtures, modelInput, type Fixture, type Period } from '../lib/football';
 import { plainPct } from '../lib/format';
 import { buildModel, expectedGoals, predict, type TeamForm } from '../lib/poisson';
@@ -16,7 +17,7 @@ import { useAsync } from '../lib/useAsync';
 import { cardsPerGame, findReferee, leagueReferees, type RefereeRow } from '../lib/referees';
 import { useFavoriteFixture } from '../context/DataContext';
 import { Form } from './Predictions';
-import { usePersisted } from '../lib/persist';
+import { useFilter } from '../lib/persist';
 
 interface Filters {
   leagues: number[];
@@ -100,12 +101,12 @@ const fromPreset = ({ days, ...d }: Preset['data']): Filters => ({ ...DEFAULTS, 
 const rate = (t: TeamForm, n: number) => (t.played ? (n / t.played) * 100 : 0);
 
 export default function LivePlan() {
-  const [f, setF] = usePersisted<Filters>('plan:filters', DEFAULTS);
+  const [f, setF] = useFilter<Filters>('plan:filters', DEFAULTS, { fix: (v) => ({ ...DEFAULTS, ...v, period: isDayPeriod(v.period) && v.period < new Date().toLocaleDateString('sv-SE') ? DEFAULTS.period : v.period }) });
   const [open, setOpen] = useState<Fixture | null>(null);
   const [presets, setPresets] = useState<Preset[]>([]);
   const [naming, setNaming] = useState<string | null>(null);
-  const [favOnly, setFavOnly] = usePersisted('plan:favOnly', false);
-  const [sort, setSort] = usePersisted<'prob' | 'time'>('plan:sort', 'prob');
+  const [favOnly, setFavOnly] = useFilter('plan:favOnly', false);
+  const [sort, setSort] = useFilter<'prob' | 'time'>('plan:sort', 'prob');
   const isFav = useFavoriteFixture();
   const [cols, setCols] = useColumns('live');
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((p) => ({ ...p, [k]: v }));
@@ -190,7 +191,7 @@ export default function LivePlan() {
 
   return (
     <div className="mx-auto max-w-[calc(21.6rem_+_70%)] space-y-5">
-      <PageHeader icon="activity" title="Planeamento" pro subtitle="Encontra os jogos certos para entrar, com base no que as equipas fazem esta época. Em taças e provas europeias contam também os jogos do campeonato." />
+      <PageHeader icon="activity" title="Planeamento" pro actions={<ClearFilters page="plan" />} subtitle="Encontra os jogos certos para entrar, com base no que as equipas fazem esta época. Em taças e provas europeias contam também os jogos do campeonato." />
 
       <div>
         <LeaguePicker multi value={f.leagues} onChange={(ids) => set('leagues', ids)} />
