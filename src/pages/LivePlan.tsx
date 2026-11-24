@@ -191,7 +191,7 @@ export default function LivePlan() {
 
   return (
     <div className="mx-auto max-w-[calc(21.6rem_+_70%)] space-y-5">
-      <PageHeader icon="activity" title="Planeamento" pro actions={<ClearFilters page="plan" />} subtitle="Encontra os jogos certos para entrar, com base no que as equipas fazem esta época. Em taças e provas europeias contam também os jogos do campeonato." />
+      <PageHeader icon="activity" title="Planeamento" plan="pro" actions={<ClearFilters page="plan" />} subtitle="Encontra os jogos certos para entrar, com base no que as equipas fazem esta época. Em taças e provas europeias contam também os jogos do campeonato." />
 
       <div>
         <LeaguePicker multi value={f.leagues} onChange={(ids) => set('leagues', ids)} />

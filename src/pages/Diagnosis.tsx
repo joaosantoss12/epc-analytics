@@ -126,7 +126,7 @@ export default function Diagnosis() {
   if (d.settled.length < 10)
     return (
       <div className="mx-auto max-w-[calc(19.2rem_+_70%)] space-y-5">
-        <PageHeader icon="stethoscope" title="Diagnóstico" pro subtitle="O que as tuas apostas dizem sobre a forma como apostas." />
+        <PageHeader icon="stethoscope" title="Diagnóstico" plan="pro" subtitle="O que as tuas apostas dizem sobre a forma como apostas." />
         <EmptyState
           icon="stethoscope"
           title={`Faltam ${10 - d.settled.length} apostas fechadas`}
@@ -190,7 +190,7 @@ export default function Diagnosis() {
 
   return (
     <div className="mx-auto max-w-[calc(19.2rem_+_70%)] space-y-5">
-      <PageHeader icon="stethoscope" title="Diagnóstico" pro subtitle={`O que as tuas ${d.settled.length} apostas fechadas dizem sobre a forma como apostas.`} />
+      <PageHeader icon="stethoscope" title="Diagnóstico" plan="pro" subtitle={`O que as tuas ${d.settled.length} apostas fechadas dizem sobre a forma como apostas.`} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat icon="percent" label="ROI" value={pct(d.s.roi)} tone={toneOf(d.s.roi)} />

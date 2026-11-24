@@ -387,7 +387,6 @@ export default function TipStats() {
     <PageHeader
       icon="chart"
       title="Tips do modelo"
-      pro
       actions={<ClearFilters page="tips" />}
       subtitle="Todas as tips que a Previsão mostrou (Resumo, Ao vivo e Jogadores), como acabaram e quanto davam com a mesma stake em tudo. Guardado na tua conta (sem repetidos), até 180 dias."
     />

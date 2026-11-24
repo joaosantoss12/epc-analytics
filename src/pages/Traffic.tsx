@@ -153,7 +153,7 @@ export default function Traffic() {
       <PageHeader
         icon="eye"
         title="Tráfego"
-        subtitle="Visitas à EPC (site e apps). Visitante único = um browser ou dispositivo; horas e dias na hora de Lisboa."
+        subtitle="Visitas à EPC Analytics (site e apps). Visitante único = um browser ou dispositivo; horas e dias na hora de Lisboa."
         actions={<Segmented label="Período" value={range} onChange={setRange} options={RANGES.map(({ value, label }) => ({ value, label }))} />}
       />
 

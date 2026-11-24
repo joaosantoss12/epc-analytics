@@ -266,7 +266,7 @@ export default function Builder() {
       <PageHeader
         icon="zap"
         title="Construtor de Múltiplas"
-        pro
+        plan="pro"
         actions={<ClearFilters page="builder" />}
         subtitle={`Múltiplas sugeridas com odds reais da tua casa e probabilidades do modelo. Começa por um perfil ou ajusta cada passo.`}
       />

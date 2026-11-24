@@ -160,7 +160,7 @@ export default function Settings() {
         ) : (
           <>
             <p className="text-sm text-sub">
-              Plano gratuito. Os planos PRO, MASTER e ELITE desbloqueiam Previsões, Value Bets, Planeamento, Alertas e Diagnóstico
+              Plano gratuito. Os planos PRO, MASTER e ELITE desbloqueiam Previsões, Value Bets, Planeamento, Construtor e Diagnóstico; os Alertas ao vivo estão no MASTER e no ELITE
               {canPurchase && ', com mensalidade cobrada automaticamente todos os meses (cancela quando quiseres)'}.
             </p>
             {canPurchase && (

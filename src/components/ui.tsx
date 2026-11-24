@@ -1,9 +1,22 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
 import { usePageFilters } from '../lib/persist';
+import { PLAN_NAME, type PaidPlan } from '../lib/types';
+
+const PLANS_FROM: Record<PaidPlan, string> = { pro: 'PRO, MASTER e ELITE', master: 'MASTER e ELITE', elite: 'ELITE' };
+
+/** Plano mínimo de uma ferramenta: "PRO+" (todos os planos pagos), "MASTER+" (MASTER e ELITE) ou "ELITE". */
+export function PlanBadge({ plan, className = 'rounded-md px-1.5 py-0.5 text-[10px]' }: { plan: PaidPlan; className?: string }) {
+  return (
+    <span title={`Incluído nos planos ${PLANS_FROM[plan]}`} className={`${className} shrink-0 bg-amber-soft font-bold tracking-wider text-amber`}>
+      {planLabel(plan)}
+    </span>
+  );
+}
+export const planLabel = (plan: PaidPlan) => (plan === 'elite' ? 'ELITE' : `${PLAN_NAME[plan]}+`);
 
 /** Cabeçalho comum das páginas: ícone, título, descrição e ações à direita. */
-export function PageHeader({ icon, title, subtitle, actions, pro }: { icon: IconName; title: string; subtitle?: ReactNode; actions?: ReactNode; pro?: boolean }) {
+export function PageHeader({ icon, title, subtitle, actions, plan }: { icon: IconName; title: string; subtitle?: ReactNode; actions?: ReactNode; plan?: PaidPlan }) {
   return (
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="flex min-w-0 items-start gap-3.5">
@@ -13,7 +26,7 @@ export function PageHeader({ icon, title, subtitle, actions, pro }: { icon: Icon
         <div className="min-w-0">
           <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight sm:text-[28px]">
             {title}
-            {pro && <span className="rounded-md bg-amber-soft px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-amber">PRO</span>}
+            {plan && <PlanBadge plan={plan} />}
           </h1>
           {subtitle && <p className="mt-1 max-w-2xl text-sm leading-relaxed text-sub">{subtitle}</p>}
         </div>

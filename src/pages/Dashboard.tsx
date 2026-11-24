@@ -3,14 +3,15 @@ import { Figure, shot, Steps, type Shot } from '../components/Guide';
 import { Icon, type IconName } from '../components/Icon';
 import { useData } from '../context/DataContext';
 import { canPurchase } from '../lib/native';
-import { isPro } from '../lib/types';
+import { isPro, type PaidPlan } from '../lib/types';
+import { PlanBadge } from '../components/ui';
 
 interface PageGuide {
   id: string;
   to: string;
   icon: IconName;
   title: string;
-  pro?: boolean;
+  plan?: PaidPlan;
   intro: string;
   steps: string[];
   shots: Shot[];
@@ -22,7 +23,7 @@ const PAGES: PageGuide[] = [
     to: '/banca',
     icon: 'wallet',
     title: 'Banca',
-    intro: 'O centro da EPC: o resumo da tua banca e a lista de todas as apostas. A gestão de banca é grátis para sempre.',
+    intro: 'O centro da EPC Analytics: o resumo da tua banca e a lista de todas as apostas. A gestão de banca é grátis para sempre.',
     steps: [
       'Em “Gerir banca” crias uma ou mais bancas, com valor inicial, meta e depósitos ou levantamentos.',
       'Em “Nova aposta” registas simples, múltiplas, BetBuilders ou apostas em jogadores. Ao lado do mercado escolhes PRE (pré-jogo) ou LIVE (ao vivo).',
@@ -66,7 +67,7 @@ const PAGES: PageGuide[] = [
     to: '/previsoes',
     icon: 'sparkles',
     title: 'Previsões',
-    pro: true,
+    plan: 'pro',
     intro: 'Um modelo estatístico (Dixon-Coles) calcula a probabilidade de cada resultado e a odd justa de cada mercado.',
     steps: [
       'Filtra por ligas e período; alterna entre Próximos jogos, Equipas e Árbitros.',
@@ -80,7 +81,7 @@ const PAGES: PageGuide[] = [
     to: '/value-bets',
     icon: 'gem',
     title: 'Value Bets',
-    pro: true,
+    plan: 'pro',
     intro: 'Mostra as odds que estão acima da odd justa do modelo, ou seja, onde a casa paga mais do que devia.',
     steps: [
       'Define o valor mínimo e o intervalo de odds com os controlos deslizantes.',
@@ -94,7 +95,7 @@ const PAGES: PageGuide[] = [
     to: '/live',
     icon: 'activity',
     title: 'Planeamento',
-    pro: true,
+    plan: 'pro',
     intro: 'Encontra os jogos certos para entrar ao vivo, com base no que as equipas fazem esta época.',
     steps: [
       'Ajusta os filtros (mais de 2.5, ambas marcam, golo na 1.ª parte, cartões do árbitro…).',
@@ -108,7 +109,7 @@ const PAGES: PageGuide[] = [
     to: '/construtor',
     icon: 'zap',
     title: 'Construtor de Múltiplas',
-    pro: true,
+    plan: 'pro',
     intro: 'Gera múltiplas com critérios reais em três passos.',
     steps: [
       'Começa por um perfil rápido (Segura, Golos, Cantos e cartões, Odd alta) ou define tudo à mão.',
@@ -123,7 +124,7 @@ const PAGES: PageGuide[] = [
     to: '/bots',
     icon: 'bell',
     title: 'Alertas',
-    pro: true,
+    plan: 'master',
     intro: 'Bots que vigiam os jogos ao vivo pelo marcador e pelo minuto e te avisam na app e no telemóvel.',
     steps: [
       'Carrega em “Novo bot” e define as regras (minuto, resultado, ligas…).',
@@ -137,7 +138,7 @@ const PAGES: PageGuide[] = [
     to: '/diagnostico',
     icon: 'stethoscope',
     title: 'Diagnóstico',
-    pro: true,
+    plan: 'pro',
     intro: 'Lê as tuas apostas fechadas e diz-te o que está a correr bem e o que deves corrigir.',
     steps: [
       'Precisa de apostas registadas na Banca; quantas mais, mais fiáveis são as conclusões.',
@@ -261,10 +262,6 @@ function goTo(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function ProBadge() {
-  return <span className="rounded-md bg-amber-soft px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-amber">PRO</span>;
-}
-
 export default function Dashboard() {
   const { profile } = useData();
   const showPro = canPurchase && !isPro(profile);
@@ -277,10 +274,10 @@ export default function Dashboard() {
         <div className="relative">
           <p className="text-xs font-bold uppercase tracking-widest text-amber">Uma ferramenta da EPC</p>
           <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
-            Bem-vindo à EPC{profile?.nickname ? `, ${profile.nickname}` : ''}
+            Bem-vindo à EPC Analytics{profile?.nickname ? `, ${profile.nickname}` : ''}
           </h1>
           <p className="mt-3 max-w-2xl leading-relaxed text-sub">
-            Aqui organizas a tua banca, lês os jogos com números e recebes alertas ao vivo. Esta página explica o que é a EPC e mostra, com exemplos, como usar cada parte do site.
+            Aqui organizas a tua banca, lês os jogos com números e recebes alertas ao vivo. Esta página explica o que é a EPC Analytics e mostra, com exemplos, como usar cada parte do site.
           </p>
           <div className="mt-6 flex flex-wrap gap-2">
             <Link to="/banca" className="btn-primary">
@@ -314,7 +311,7 @@ export default function Dashboard() {
             </div>
           ))}
         </div>
-        <p className="text-xs text-dim">A EPC não é uma casa de apostas e não processa apostas. Joga com responsabilidade. +18</p>
+        <p className="text-xs text-dim">A EPC Analytics não é uma casa de apostas e não processa apostas. Joga com responsabilidade. +18</p>
       </section>
 
       {/* Primeiros passos */}
@@ -336,10 +333,10 @@ export default function Dashboard() {
         {showPro && (
           <div className="card flex flex-wrap items-center justify-between gap-3 border-amber/30 p-4">
             <p className="text-sm text-sub">
-              As ferramentas marcadas com <ProBadge /> fazem parte da subscrição PRO.
+              As ferramentas marcadas com <PlanBadge plan="pro" /> estão em todos os planos pagos (PRO, MASTER e ELITE); as marcadas com <PlanBadge plan="master" /> só no MASTER e no ELITE.
             </p>
             <Link to="/pro" className="btn-ghost text-sm">
-              <Icon name="crown" className="h-4 w-4" /> Ver o PRO
+              <Icon name="crown" className="h-4 w-4" /> Ver os planos
             </Link>
           </div>
         )}
@@ -352,7 +349,7 @@ export default function Dashboard() {
           {PAGES.map((p) => (
             <button key={p.id} type="button" onClick={() => goTo(p.id)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line px-2.5 text-sm text-sub hover:border-amber/40 hover:text-fg">
               <Icon name={p.icon} className="h-4 w-4" /> {p.title}
-              {p.pro && <ProBadge />}
+              {p.plan && <PlanBadge plan={p.plan} />}
             </button>
           ))}
           <button type="button" onClick={() => goTo('funcionalidades')} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-amber/40 px-2.5 text-sm text-amber hover:bg-amber-soft">
@@ -372,7 +369,7 @@ export default function Dashboard() {
                 </span>
                 <div className="min-w-0">
                   <h2 id={`${p.id}-t`} className="flex items-center gap-2 text-xl font-extrabold">
-                    {p.title} {p.pro && <ProBadge />}
+                    {p.title} {p.plan && <PlanBadge plan={p.plan} />}
                   </h2>
                   <p className="mt-0.5 max-w-2xl text-sm leading-relaxed text-sub">{p.intro}</p>
                 </div>

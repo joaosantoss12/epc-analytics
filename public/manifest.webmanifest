@@ -1,6 +1,6 @@
 {
-  "name": "EPC — Gestão de banca",
-  "short_name": "EPC",
+  "name": "EPC Analytics — Gestão de banca",
+  "short_name": "EPC Analytics",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0B0F1A",

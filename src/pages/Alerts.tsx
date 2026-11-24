@@ -111,7 +111,7 @@ export default function Alerts() {
       <PageHeader
         icon="bell"
         title="Bots de alertas"
-        pro
+        plan="master"
         subtitle="Vigiam os jogos ao vivo pelo marcador e pelo minuto e avisam-te na app e no telemóvel quando as tuas condições se cumprem."
         actions={
           <button className="btn-primary min-h-[44px]" onClick={() => setEdit(blank())}>
@@ -416,7 +416,7 @@ function PushCard() {
         <p className="text-xs text-sub">
           {state === 'unsupported'
             ? ios
-              ? 'No iPhone: Partilhar → Adicionar ao ecrã principal, abre a EPC a partir daí e volta aqui.'
+              ? 'No iPhone: Partilhar → Adicionar ao ecrã principal, abre a EPC Analytics a partir daí e volta aqui.'
               : 'Este browser não suporta notificações push.'
             : state === 'denied'
               ? 'Bloqueaste as notificações deste site. Ativa-as nas definições do browser.'

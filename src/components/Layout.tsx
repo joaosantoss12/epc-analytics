@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { useData } from "../context/DataContext";
 import { teamLogo } from "../lib/leagues";
 import { canPurchase } from "../lib/native";
-import { isPro } from "../lib/types";
+import { isPro, type PaidPlan } from "../lib/types";
 import { BotToasts } from "./BotToasts";
 import { Icon, type IconName } from "./Icon";
 import { InstallButton } from "./InstallApp";
@@ -14,12 +14,14 @@ import { Ticker } from "./Ticker";
 import { OtherLinks } from "./OtherLinks";
 import { PaneBridge, SplitView, useDesktop, useSplit } from "./SplitPane";
 import { EMBED } from "../lib/embed";
+import { PlanBadge, planLabel } from "./ui";
 
 export interface NavItem {
   to: string;
   label: string;
   icon: IconName;
-  pro?: boolean;
+  /** Plano mínimo (igual ao `min` do ProGate da página). */
+  plan?: PaidPlan;
   hint?: string;
   /** Só para administradores. */
   admin?: boolean;
@@ -40,42 +42,42 @@ export const TOOLS_NAV: NavItem[] = [
     to: "/previsoes",
     label: "Previsões",
     icon: "sparkles",
-    pro: true,
+    plan: "pro",
     hint: "O mais provável em cada mercado",
   },
   {
     to: "/value-bets",
     label: "Value Bets",
     icon: "gem",
-    pro: true,
+    plan: "pro",
     hint: "Odds acima da probabilidade",
   },
   {
     to: "/live",
     label: "Planeamento",
     icon: "activity",
-    pro: true,
+    plan: "pro",
     hint: "Jogos que batem nos teus filtros",
   },
   {
     to: "/planeamento-live",
     label: "Planeamento Live",
     icon: "zap",
-    pro: true,
+    plan: "pro",
     hint: "Melhores jogos para entrar ao vivo",
   },
   {
     to: "/construtor",
     label: "Construtor de Múltiplas",
     icon: "zap",
-    pro: true,
+    plan: "pro",
     hint: "Múltiplas com critérios reais",
   },
   {
     to: "/bots",
     label: "Alertas",
     icon: "bell",
-    pro: true,
+    plan: "master",
     hint: "Bots ao vivo com as tuas regras",
   },
   {
@@ -89,7 +91,7 @@ export const TOOLS_NAV: NavItem[] = [
     to: "/diagnostico",
     label: "Diagnóstico",
     icon: "stethoscope",
-    pro: true,
+    plan: "pro",
     hint: "O que a tua banca diz",
   },
   {
@@ -276,20 +278,16 @@ function FullLayout() {
                 key={n.to}
                 to={n.to}
                 className={side}
-                title={narrow ? `${n.label}${n.pro ? " (PRO)" : ""}` : undefined}
+                title={narrow ? `${n.label}${n.plan ? ` (${planLabel(n.plan)})` : ""}` : undefined}
               >
                 <span className="relative">
                   <Icon name={n.icon} />
-                  {n.pro && narrow && (
+                  {n.plan && narrow && (
                     <span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-amber" aria-hidden />
                   )}
                 </span>
                 <Label narrow={narrow}>{n.label}</Label>
-                {n.pro && !narrow && (
-                  <span className="ml-auto shrink-0 rounded bg-amber-soft px-1 py-px text-[9px] font-bold tracking-wider text-amber">
-                    PRO
-                  </span>
-                )}
+                {n.plan && !narrow && <PlanBadge plan={n.plan} className="ml-auto rounded px-1 py-px text-[9px]" />}
               </NavLink>
             ))}
           </nav>
@@ -425,11 +423,7 @@ function FullLayout() {
                 className={linkCls}
               >
                 <Icon name={n.icon} /> {n.label}
-                {n.pro && (
-                  <span className="ml-auto rounded bg-amber-soft px-1 py-px text-[9px] font-bold tracking-wider text-amber">
-                    PRO
-                  </span>
-                )}
+                {n.plan && <PlanBadge plan={n.plan} className="ml-auto rounded px-1 py-px text-[9px]" />}
               </NavLink>
             ))}
             {canPurchase && <OtherLinks />}

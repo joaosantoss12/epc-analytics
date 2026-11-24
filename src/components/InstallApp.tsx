@@ -37,7 +37,7 @@ export function InstallApp() {
         </span>
         <div>
           <h2 className="font-bold">App instalada</h2>
-          <p className="text-sm text-sub">Estás a usar a EPC como app neste dispositivo.</p>
+          <p className="text-sm text-sub">Estás a usar a EPC Analytics como app neste dispositivo.</p>
         </div>
       </section>
     );
@@ -124,7 +124,7 @@ function IosSteps({ highlight }: { highlight: boolean }) {
       <p className="font-semibold">iPhone e iPad</p>
       {inApp ? (
         <>
-          <p className="mt-2 rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber">Estás dentro de outra app. Abre a EPC no Safari para o poderes instalar.</p>
+          <p className="mt-2 rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber">Estás dentro de outra app. Abre a EPC Analytics no Safari para o poderes instalar.</p>
           <CopyLink />
         </>
       ) : (
@@ -138,7 +138,7 @@ function IosSteps({ highlight }: { highlight: boolean }) {
           Desce e escolhe <b className="text-fg">Adicionar ao Ecrã Principal</b>.
         </IosStep>
         <IosStep n={3} icon="check">
-          Toca em <b className="text-fg">Adicionar</b>. A EPC fica com ícone próprio no ecrã principal.
+          Toca em <b className="text-fg">Adicionar</b>. A EPC Analytics fica com ícone próprio no ecrã principal.
         </IosStep>
       </ol>
       <p className="mt-3 text-xs text-dim">As notificações no iPhone só funcionam com a app aberta a partir do ecrã principal (iOS 16.4 ou mais recente).</p>
@@ -165,7 +165,7 @@ export function InstallSheet({ onClose, show }: { onClose: () => void; show?: Pl
   const ios = <IosSteps key="i" highlight={p === 'ios'} />;
   const only = p === 'ios' ? [ios] : p === 'android' ? [android] : [android, ios];
   return (
-    <Modal title="Instalar a app EPC" onClose={onClose}>
+    <Modal title="Instalar a app EPC Analytics" onClose={onClose}>
       <p className="-mt-1 mb-4 text-sm text-sub">Abre em ecrã inteiro, com ícone próprio e notificações. A conta e os dados são os mesmos do site.</p>
       <div className={`grid gap-px overflow-hidden rounded-xl border border-line bg-line ${only.length > 1 ? 'sm:grid-cols-2' : ''}`}>{only}</div>
       {p !== 'other' && (

@@ -237,7 +237,7 @@ export default function Login() {
           )}
           {iosHelp && <InstallSheet show="ios" onClose={() => setIosHelp(false)} />}
           <p className="mt-3 text-xs text-dim">
-            A gestão de banca é grátis para sempre. A EPC não é uma casa de apostas e não processa apostas. +18
+            A gestão de banca é grátis para sempre. A EPC Analytics não é uma casa de apostas e não processa apostas. +18
           </p>
         </section>
       </div>
