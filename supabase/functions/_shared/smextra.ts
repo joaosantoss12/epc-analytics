@@ -1,7 +1,11 @@
 // Extras da Sportmonks (plano Growth) que não existem no formato da API-Football: onde dar o jogo na TV, ausências
 // (lesões e castigos), meteorologia, treinadores, rivais, transferências, números da época e da última
 // jornada e a equipa da semana. Tudo com cache partilhada, para não gastar pedidos por utilizador.
+import { afLeague, isAfTeam } from './afdata.ts';
+import { afFixtureExtra, afLeagueExtra, afTeamExtra, injuries, mergeOut, prediction } from './afextra.ts';
 import { age, read, write } from './cache.ts';
+import { footballData, games } from './data.ts';
+import { afFixtureId } from './odds.ts';
 import { seasonId } from './smdata.ts';
 import { sm, SM_MIN_ID, type Raw } from './sportmonks.ts';
 
@@ -127,7 +131,6 @@ function absence(s: Raw, player: Raw) {
 // --- Jogo ----------------------------------------------------------------------------------------
 
 async function fixtureExtra(id: number): Promise<Extra> {
-  if (id < SM_MIN_ID) return { data: null };
   const make = async () => {
     const r = await sm<Raw>(`football/fixtures/${id}`, {
       include: 'tvStations.tvStation;sidelined.sideline.player;sidelined.sideline.type;weatherReport;coaches;matchfacts',
@@ -335,14 +338,45 @@ async function leagueExtra(league: number, year: number): Promise<Extra> {
   });
 }
 
+// --- As duas fontes juntas --------------------------------------------------------------------------
+
+type Fx = { response?: Raw[] };
+
+/** Jogo: os extras da Sportmonks mais a previsão e as ausências da API-Football (sem repetir jogadores). */
+async function bothFixture(id: number): Promise<Extra> {
+  if (id < SM_MIN_ID) {
+    const r = await footballData('fixtures', { id });
+    const f = (r.data as Fx)?.response?.[0];
+    return f ? { data: await afFixtureExtra(f) } : { data: null };
+  }
+  const [base, afId, f] = await Promise.all([fixtureExtra(id), afFixtureId(id, games).catch(() => null), games.one(id)]);
+  if (!afId || !f) return base.data ? { data: { ...(base.data as object), prediction: null } } : base;
+  const done = ['FT', 'AET', 'PEN'].includes(f.fixture?.status?.short);
+  const [pred, inj] = await Promise.all([prediction(afId), injuries(afId, done ? 7 * 86400 : 3600)]);
+  const x = (base.data ?? { done, tv: [], tvTotal: 0, out: [], weather: null, coaches: [], facts: [] }) as { out: { team?: number | null; player: string }[] };
+  const teams = [f.teams.home, f.teams.away].map((t: Raw) => ({ id: Number(t.id), name: String(t.name) }));
+  return { data: { ...x, out: mergeOut(x.out ?? [], inj ?? [], teams), prediction: pred } };
+}
+
+async function bothLeague(league: number, season: number): Promise<Extra> {
+  if (!afLeague(league)) return leagueExtra(league, season);
+  const r = await footballData('fixtures', { league, season });
+  const data = await afLeagueExtra(league, season, ((r.data as Fx)?.response ?? []) as Raw[]);
+  return data ? { data } : { error: 'A API-Football não respondeu.' };
+}
+
 /** `sm/extra`: { kind: 'fixture', fixture } | { kind: 'team', team } | { kind: 'league', league, season }. */
-export function smExtra(p: Record<string, unknown>): Promise<Extra> {
+export async function smExtra(p: Record<string, unknown>): Promise<Extra> {
   const int = (v: unknown) => {
     const n = Number(v);
     return Number.isInteger(n) && n > 0 ? n : 0;
   };
-  if (p.kind === 'fixture' && int(p.fixture)) return fixtureExtra(int(p.fixture));
-  if (p.kind === 'team' && int(p.team)) return teamExtra(int(p.team));
-  if (p.kind === 'league' && int(p.league) && int(p.season) > 2000 && int(p.season) < 2100) return leagueExtra(int(p.league), int(p.season));
-  return Promise.resolve({ error: 'Pedido inválido.' });
+  if (p.kind === 'fixture' && int(p.fixture)) return bothFixture(int(p.fixture));
+  if (p.kind === 'team' && int(p.team)) {
+    if (!isAfTeam(p.team)) return teamExtra(int(p.team));
+    const data = await afTeamExtra(int(p.team));
+    return data ? { data } : { error: 'A API-Football não respondeu.' };
+  }
+  if (p.kind === 'league' && int(p.league) && int(p.season) > 2000 && int(p.season) < 2100) return bothLeague(int(p.league), int(p.season));
+  return { error: 'Pedido inválido.' };
 }

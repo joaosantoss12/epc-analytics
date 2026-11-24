@@ -112,9 +112,12 @@ export const COMPETITIONS: { id: number; name: string; country: string; calendar
   { id: 61, name: 'Ligue 1', country: 'França' },
   { id: 88, name: 'Eredivisie', country: 'Países Baixos' },
   { id: 71, name: 'Brasileirão', country: 'Brasil', calendarYear: true },
+  { id: 2, name: 'Champions League', country: 'Europa' },
+  { id: 3, name: 'Europa League', country: 'Europa' },
+  { id: 848, name: 'Conference League', country: 'Europa' },
 ];
 export const COMPETITION_IDS = COMPETITIONS.map((c) => c.id);
-/** As 30 ligas do plano da Sportmonks (IDs da API-Football): só estas têm dados. */
+/** As 30 ligas que vêm da Sportmonks (IDs da API-Football); as restantes do catálogo vêm da API-Football. */
 export const PLAN_LEAGUES = [
   94, 95, 96, 39, 40, 45, 140, 141, 143, 135, 136, 137, 78, 79, 81, 61, 62, 66, 88, 144, 179, 197, 203, 128, 71, 262, 253, 307, 169, 13,
 ];
@@ -162,22 +165,31 @@ export function football<T>(path: string, params: Record<string, string | number
   return value;
 }
 
-export const seasonFixtures = (leagueId: number) =>
-  football<Fixture>('fixtures', { league: leagueId, season: seasonFor(leagueId), timezone: 'Europe/Lisbon' });
+/**
+ * `src: 'af'` obriga a ir à API-Football: um modelo de uma competição de lá (Champions, Taça da Liga…) junta os
+ * campeonatos com os mesmos IDs de equipa, para os jogos das duas listas serem das mesmas equipas.
+ */
+type Src = 'af' | undefined;
+const seasonParams = (leagueId: number, back: number, src: Src) => ({
+  league: leagueId,
+  season: seasonFor(leagueId) - back,
+  timezone: 'Europe/Lisbon',
+  ...(src ? { src } : {}),
+});
+
+export const seasonFixtures = (leagueId: number, src?: Src) => football<Fixture>('fixtures', seasonParams(leagueId, 0, src));
 
 /** Época anterior (já terminada): entra no modelo a meio peso. Cache longa no servidor. */
-export const previousSeasonFixtures = (leagueId: number) =>
-  football<Fixture>('fixtures', { league: leagueId, season: seasonFor(leagueId) - 1, timezone: 'Europe/Lisbon' });
+export const previousSeasonFixtures = (leagueId: number, src?: Src) => football<Fixture>('fixtures', seasonParams(leagueId, 1, src));
 
 /** Há duas épocas (terminada): peso ¼ no modelo. Cache de 7 dias no servidor. */
-export const olderSeasonFixtures = (leagueId: number) =>
-  football<Fixture>('fixtures', { league: leagueId, season: seasonFor(leagueId) - 2, timezone: 'Europe/Lisbon' });
+export const olderSeasonFixtures = (leagueId: number, src?: Src) => football<Fixture>('fixtures', seasonParams(leagueId, 2, src));
 
 type ModelData = ApiResult<Fixture> & { previous: Fixture[]; older: Fixture[] };
 
 /** Época atual (a resposta) + a anterior (`previous`) e a de há duas (`older`) para o modelo; se falharem, o modelo usa só o que tiver. */
-const leagueModelData = (leagueId: number): Promise<ModelData> =>
-  Promise.all([seasonFixtures(leagueId), previousSeasonFixtures(leagueId), olderSeasonFixtures(leagueId)]).then(([current, previous, older]) => ({
+const leagueModelData = (leagueId: number, src?: Src): Promise<ModelData> =>
+  Promise.all([seasonFixtures(leagueId, src), previousSeasonFixtures(leagueId, src), olderSeasonFixtures(leagueId, src)]).then(([current, previous, older]) => ({
     ...current,
     previous: previous.error ? [] : previous.response,
     older: older.error ? [] : older.response,
@@ -186,7 +198,10 @@ const leagueModelData = (leagueId: number): Promise<ModelData> =>
 /** Taças nacionais: têm poucos jogos por época, por isso o modelo usa os campeonatos do país. */
 const CUP_LEAGUES: Record<number, number[]> = {
   96: [94, 95],
+  97: [94, 95],
   45: [39, 40],
+  48: [39, 40, 41, 42],
+  73: [71, 72],
   143: [140, 141],
   137: [135, 136],
   81: [78, 79],
@@ -197,13 +212,18 @@ const CUP_LEAGUES: Record<number, number[]> = {
  * Competições continentais: cada equipa joga lá poucas vezes, por isso o modelo junta os campeonatos de onde vêm
  * quase todos os clubes. Só época atual e anterior (menos pedidos à API; tudo em cache partilhada no servidor).
  */
+const EUROPE = [39, 140, 135, 78, 61, 94, 88, 144, 203, 179];
 const CONTINENTAL_LEAGUES: Record<number, number[]> = {
+  2: EUROPE,
+  3: EUROPE,
+  848: EUROPE,
+  11: [71, 128],
   13: [71, 128],
 };
 /** Ligas domésticas que uma taça ou competição continental junta ao modelo (vazio numa liga normal). */
 export const relatedLeagues = (leagueId: number): number[] => CUP_LEAGUES[leagueId] ?? CONTINENTAL_LEAGUES[leagueId] ?? [];
-const lightModelData = (leagueId: number): Promise<ModelData> =>
-  Promise.all([seasonFixtures(leagueId), previousSeasonFixtures(leagueId)]).then(([current, previous]) => ({
+const lightModelData = (leagueId: number, src?: Src): Promise<ModelData> =>
+  Promise.all([seasonFixtures(leagueId, src), previousSeasonFixtures(leagueId, src)]).then(([current, previous]) => ({
     ...current,
     previous: previous.error ? [] : previous.response,
     older: [],
@@ -217,7 +237,10 @@ export async function modelFixtures(leagueId: number): Promise<ModelData & { mod
   const national = CUP_LEAGUES[leagueId];
   const domestic = national ?? CONTINENTAL_LEAGUES[leagueId];
   if (!domestic) return leagueModelData(leagueId);
-  const [cup, ...leagues] = await Promise.all([seasonFixtures(leagueId), ...domestic.map(national ? leagueModelData : lightModelData)]);
+  // Competição da Sportmonks → campeonatos da Sportmonks; da API-Football → os mesmos campeonatos, mas de lá.
+  const src: Src = PLAN_LEAGUES.includes(leagueId) ? undefined : 'af';
+  const load = national ? leagueModelData : lightModelData;
+  const [cup, ...leagues] = await Promise.all([seasonFixtures(leagueId), ...domestic.map((id) => load(id, src))]);
   return {
     ...cup,
     error: cup.error ?? leagues.find((l) => l.error)?.error,

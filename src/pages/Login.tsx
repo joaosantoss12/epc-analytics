@@ -28,8 +28,13 @@ const FEATURES = [
   { icon: '🎟️', title: 'Apostas Premium EPC', text: 'As apostas premium do dia, escolhidas e explicadas pela equipa EPC.', pro: false, buy: true },
 ].filter((f) => !('buy' in f) || canPurchase);
 
+/** Separador do plano: as Apostas Premium (compra à parte) ficam com as pagas. */
+const inPlan = (f: (typeof FEATURES)[number], plan: 'free' | 'pro') => (plan === 'pro' ? f.pro || 'buy' in f : !f.pro && !('buy' in f));
+
 export default function Login() {
   const [mode, setMode] = useState<Mode>('login');
+  const [plan, setPlan] = useState<'free' | 'pro'>('free');
+  const shown = FEATURES.filter((f) => inPlan(f, plan));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [adult, setAdult] = useState(false);
@@ -124,8 +129,31 @@ export default function Login() {
         </header>
 
         <section aria-label="Funcionalidades" className="order-last lg:order-none lg:col-start-1 lg:row-start-2">
-          <div className="grid gap-3 sm:grid-cols-2">
-            {FEATURES.map((f) => (
+          <div role="tablist" aria-label="Plano" className="mb-3 inline-flex gap-1 rounded-xl border border-line bg-white/[0.02] p-1 text-sm font-semibold">
+            {(
+              [
+                ['free', 'Gratuito'],
+                ['pro', 'Pro'],
+              ] as const
+            ).map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={plan === v}
+                onClick={() => setPlan(v)}
+                className={`flex min-h-[40px] items-center gap-1.5 rounded-lg px-4 transition-colors ${plan === v ? (v === 'pro' ? 'bg-amber text-black' : 'bg-white/10 text-white') : 'text-sub hover:text-white'}`}
+              >
+                {label}
+                <span className={`nums rounded px-1.5 text-[11px] ${plan === v ? 'bg-black/15' : 'bg-white/[0.06]'}`}>{FEATURES.filter((f) => inPlan(f, v)).length}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mb-3 text-xs text-dim">
+            {plan === 'free' ? 'Tudo isto sem pagar nada: basta criar conta.' : 'Com uma subscrição PRO, MASTER ou ELITE (mensal, cancelas quando quiseres).'}
+          </p>
+          <div role="tabpanel" className="grid gap-3 sm:grid-cols-2">
+            {shown.map((f) => (
               <div key={f.title} className="card p-4">
                 <div className="flex items-center gap-2">
                   <span className="text-lg">{f.icon}</span>

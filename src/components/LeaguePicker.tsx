@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useData } from '../context/DataContext';
 import { CATALOG, norm } from '../lib/competitions';
-import { COMPETITION_IDS, COMPETITIONS, PLAN_LEAGUES } from '../lib/football';
+import { COMPETITION_IDS, COMPETITIONS } from '../lib/football';
 import { FavStar } from './FavStar';
 import { LeagueFlag } from './Flag';
 import { Icon } from './Icon';
@@ -9,8 +9,8 @@ import { Crest } from './LogoSelect';
 
 export const leagueImg = (id: number) => `https://media.api-sports.io/football/leagues/${id}.png`;
 
-// Ligas do plano fora das principais: ficam sempre dentro do menu "Outras".
-const OTHERS = CATALOG.filter((c) => PLAN_LEAGUES.includes(c.id) && !COMPETITION_IDS.includes(c.id)).sort((a, b) => a.country.localeCompare(b.country, 'pt') || a.name.localeCompare(b.name, 'pt'));
+// Resto do catálogo (Sportmonks e API-Football): fica sempre dentro do menu "Outras".
+const OTHERS = CATALOG.filter((c) => !COMPETITION_IDS.includes(c.id)).sort((a, b) => a.country.localeCompare(b.country, 'pt') || a.name.localeCompare(b.name, 'pt'));
 
 /**
  * Fila de ligas com logo; as favoritas aparecem primeiro. `multi` permite escolher várias.

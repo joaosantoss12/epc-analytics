@@ -13,15 +13,15 @@ export const admin: SupabaseClient = createClient(Deno.env.get('SUPABASE_URL')!,
 
 /** Endpoints e parâmetros permitidos — tudo o resto é recusado. */
 const ALLOWED: Record<string, string[]> = {
-  fixtures: ['id', 'ids', 'date', 'live', 'league', 'season', 'team', 'last', 'next', 'status', 'timezone', 'from', 'to'],
+  fixtures: ['id', 'ids', 'date', 'live', 'league', 'season', 'team', 'last', 'next', 'status', 'timezone', 'from', 'to', 'src'],
   odds: ['fixture', 'league', 'season', 'date', 'bookmaker', 'bet', 'page'],
   'odds/live': ['fixture'],
-  standings: ['league', 'season', 'live'],
+  standings: ['league', 'season', 'live', 'src'],
   'fixtures/headtohead': ['h2h', 'last'],
   'fixtures/statistics': ['fixture', 'half'],
-  teams: ['league', 'season'],
-  'players/topscorers': ['league', 'season'],
-  'players/topyellowcards': ['league', 'season'],
+  teams: ['league', 'season', 'src'],
+  'players/topscorers': ['league', 'season', 'src'],
+  'players/topyellowcards': ['league', 'season', 'src'],
 };
 
 export type Params = Record<string, string | number>;

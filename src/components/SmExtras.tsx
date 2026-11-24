@@ -1,5 +1,6 @@
-// Extras da Sportmonks que não cabem no formato da API-Football: onde ver o jogo, ausências, meteorologia,
-// treinadores, rivais, transferências, números da época e da última jornada e a equipa da semana.
+// Extras das duas fontes que não cabem no formato dos jogos: onde ver o jogo, previsão da API-Football, ausências
+// (Sportmonks + API-Football, sem repetir), meteorologia, treinadores, rivais, transferências, números da época e da
+// última jornada e a equipa da semana. Cada bloco só aparece quando há dados.
 import { useState, type ReactNode } from 'react';
 import { seasonFor, type Fixture } from '../lib/football';
 import { supabase } from '../lib/supabase';
@@ -8,10 +9,6 @@ import { Icon, type IconName } from './Icon';
 import { Crest } from './LogoSelect';
 import { Markings } from './Pitch';
 import { Segmented, Skeleton } from './ui';
-
-/** Jogos com ID da Sportmonks (os antigos, da API-Football, não têm estes extras). */
-const SM_MIN_ID = 10_000_000;
-export const hasExtras = (f: Fixture) => f.fixture.id >= SM_MIN_ID;
 
 interface Side {
   id: number;
@@ -34,6 +31,15 @@ interface FixtureX {
   weather: { temp: number | null; feels: number | null; desc: string; icon: string | null; wind: number | null; humidity: string | null } | null;
   coaches: { team: number | null; name: string; photo: string | null }[];
   facts: string[];
+  prediction?: Prediction | null;
+}
+interface Prediction {
+  percent: { home: number | null; draw: number | null; away: number | null };
+  advice: string | null;
+  winner: { name: string; comment: string | null } | null;
+  underOver: string | null;
+  goals: { home: string | null; away: string | null };
+  comparison: { key: string; home: number; away: number }[];
 }
 interface TeamX {
   out: Absence[];
@@ -120,6 +126,86 @@ const day = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).to
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v)}%`);
 const num = (v: number | null | undefined, d = 1) => (v == null ? '—' : v.toFixed(d).replace('.', ','));
 
+/** Conselho da API-Football em português ("Double chance : Benfica or draw", "Winner : Porto", "-2.5 goals"…). */
+function advicePt(a: string) {
+  return a
+    .replace(/Combo\s*/i, '')
+    .replace(/Double chance\s*:?\s*/i, 'Dupla hipótese: ')
+    .replace(/Winner\s*:?\s*/i, 'Vitória: ')
+    .replace(/\s+or draw/i, ' ou empate')
+    .replace(/\s+and target\s*/i, ' e ')
+    .replace(/\s+or\s+/i, ' ou ')
+    .replace(/([+-])(\d+(?:\.\d+)?)\s*goals?/gi, (_m, s: string, n: string) => `${s === '+' ? 'Mais' : 'Menos'} de ${n.replace('.', ',')} golos`);
+}
+
+const COMPARE: Record<string, string> = {
+  form: 'Forma',
+  att: 'Ataque',
+  def: 'Defesa',
+  poisson_distribution: 'Poisson',
+  h2h: 'Confrontos',
+  goals: 'Golos',
+  total: 'Total',
+};
+
+/** Previsão da API-Football: probabilidades 1X2, conselho e comparação das equipas (barras lado a lado). */
+function PredictionCard({ p, home, away }: { p: Prediction; home: Side; away: Side }) {
+  const parts = [
+    { k: '1', label: home.name, v: p.percent.home ?? 0, cls: 'bg-amber' },
+    { k: 'X', label: 'Empate', v: p.percent.draw ?? 0, cls: 'bg-white/30' },
+    { k: '2', label: away.name, v: p.percent.away ?? 0, cls: 'bg-sky-400' },
+  ];
+  const total = parts.reduce((t, x) => t + x.v, 0);
+  const rows = p.comparison.filter((c) => COMPARE[c.key]);
+  return (
+    <Card icon="target" title="Previsão" right={<span className="text-[11px] text-dim">API-Football</span>}>
+      {total > 0 && (
+        <>
+          <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full" role="img" aria-label={parts.map((x) => `${x.label} ${Math.round(x.v)}%`).join(', ')}>
+            {parts.map((x) => (x.v > 0 ? <span key={x.k} className={x.cls} style={{ width: `${(x.v / total) * 100}%` }} /> : null))}
+          </div>
+          <ul className="mt-2 grid grid-cols-3 gap-2 text-xs">
+            {parts.map((x, i) => (
+              <li key={x.k} className={`min-w-0 ${i === 1 ? 'text-center' : i === 2 ? 'text-right' : ''}`}>
+                <p className="nums text-base font-bold">{Math.round(x.v)}%</p>
+                <p className="truncate text-dim" title={x.label}>
+                  {x.label}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {p.advice && (
+        <p className="mt-3 rounded-lg bg-white/[0.04] px-3 py-2 text-sm">
+          <span className="text-dim">Conselho: </span>
+          <span className="font-semibold">{advicePt(p.advice)}</span>
+        </p>
+      )}
+      {rows.length > 0 && (
+        <ul className="mt-3 space-y-2">
+          {rows.map((c) => {
+            const sum = c.home + c.away || 1;
+            return (
+              <li key={c.key} className="grid grid-cols-[2.5rem_1fr_2.5rem] items-center gap-2 text-xs">
+                <span className="nums font-semibold">{Math.round(c.home)}%</span>
+                <div>
+                  <p className="mb-0.5 text-center text-[11px] text-dim">{COMPARE[c.key]}</p>
+                  <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-full">
+                    <span className="bg-amber" style={{ width: `${(c.home / sum) * 100}%` }} />
+                    <span className="bg-sky-400" style={{ width: `${(c.away / sum) * 100}%` }} />
+                  </div>
+                </div>
+                <span className="nums text-right font-semibold">{Math.round(c.away)}%</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 function Card({ icon, title, right, children }: { icon: IconName; title: ReactNode; right?: ReactNode; children: ReactNode }) {
   return (
     <section className="mt-5 rounded-xl border border-line bg-white/[0.02] p-4">
@@ -172,7 +258,6 @@ function AbsenceRow({ a }: { a: Absence }) {
 export function FixtureExtras({ f }: { f: Fixture }) {
   const res = useAsync(() => extra<FixtureX>({ kind: 'fixture', fixture: f.fixture.id }), [f.fixture.id]);
   const [allTv, setAllTv] = useState(false);
-  if (!hasExtras(f)) return null;
   if (res.loading) return <Skeleton className="mt-5 h-28 rounded-xl" />;
   const x = res.data?.data;
   if (!x) return null;
@@ -229,6 +314,8 @@ export function FixtureExtras({ f }: { f: Fixture }) {
           )}
         </div>
       )}
+
+      {x.prediction && <PredictionCard p={x.prediction} home={f.teams.home} away={f.teams.away} />}
 
       <Card icon="stethoscope" title="Ausências">
         {x.out.length === 0 ? (
@@ -382,7 +469,6 @@ function TeamBlock({ team }: { team: { id: number; name: string; logo: string } 
 
 /** Treinador, rivais, ausências e transferências das duas equipas. */
 export function TeamExtras({ f }: { f: Fixture }) {
-  if (!hasExtras(f)) return null;
   return (
     <section className="mt-5">
       <p className="eyebrow mb-3 flex items-center gap-1.5">
@@ -577,7 +663,6 @@ export function LeagueExtras({ f }: { f: Fixture }) {
   const season = seasonFor(f.league.id);
   const res = useAsync(() => extra<LeagueX>({ kind: 'league', league: f.league.id, season }), [f.league.id, season]);
   const [view, setView] = useState<'season' | 'round'>('season');
-  if (!hasExtras(f)) return null;
   if (res.loading) return <Skeleton className="mt-5 h-40 rounded-xl" />;
   const x = res.data?.data;
   if (!x) return null;

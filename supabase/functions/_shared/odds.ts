@@ -1,4 +1,4 @@
-// Odds: continuam na API-Football (a Sportmonks Growth não tem odds) e, quando esta falha ou não tem o jogo, ESPN.
+// Odds: na API-Football (a Sportmonks Growth não tem odds) e, quando esta falha ou não tem o jogo, ESPN.
 // Os jogos da app têm IDs da Sportmonks; aqui ligam-se aos da API-Football pela hora e pelos nomes (um pedido por dia,
 // guardado) e as respostas voltam com o ID da Sportmonks. Plano grátis da API-Football: 100 pedidos/dia, por isso
 // se ela recusar por causa do plano fica-se só com a ESPN durante umas horas, sem gastar mais pedidos.
@@ -51,6 +51,15 @@ async function afDay(d: string): Promise<AfRow[] | null> {
   return list;
 }
 
+/** O mesmo jogo na API-Football (para as previsões e lesões de lá). Jogos da API-Football devolvem o próprio ID. */
+export async function afFixtureId(id: number, games: Games): Promise<number | null> {
+  if (id < SM_MIN_ID) return id;
+  if (await blocked()) return null;
+  const f = await games.one(id);
+  if (!f) return null;
+  return (await dayMap(lisbonDay(f.fixture.timestamp), games)).get(id) ?? null;
+}
+
 /** Mapa Sportmonks → API-Football dos jogos de um dia. */
 async function dayMap(d: string, games: Games): Promise<Map<number, number>> {
   const key = `odds:daymap?d=${d}`;
@@ -60,6 +69,7 @@ async function dayMap(d: string, games: Games): Promise<Map<number, number>> {
   if (!af) return new Map((hit?.data as [number, number][]) ?? []);
   const pairs: [number, number][] = [];
   for (const f of await games.day(d)) {
+    if (f.fixture.id < SM_MIN_ID) continue; // já é da API-Football
     let best: { id: number; score: number } | null = null;
     for (const [id, ts, league, home, away] of af) {
       if (Math.abs(ts - f.fixture.timestamp) > 45 * 60) continue;
@@ -117,6 +127,13 @@ export async function oddsData(path: string, p: Params, games: Games): Promise<O
   const league = Number(p.league);
   if (!d || !league) return { error: 'Pedido de odds não suportado.' };
   const page = Number(p.page) || 1;
+  // Ligas que só existem na API-Football: os jogos da app já têm os IDs de lá.
+  if (!LEAGUE[league]) {
+    const r = await apiFootball('odds', p);
+    await noteError(r.error);
+    const data = r.data as { response?: Raw[]; paging?: { current: number; total: number } } | undefined;
+    return ok(data?.response ?? [], data?.paging ?? { current: page, total: page });
+  }
   const map = await dayMap(d, games);
   const back = new Map([...map].map(([s, a]) => [a, s]));
   if (map.size && !(await blocked())) {
