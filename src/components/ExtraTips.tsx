@@ -623,6 +623,30 @@ export function ExtraTips({
       }),
       a.minute,
     );
+  // IA só para o mercado forçado: as linhas desse mercado (sem as quase impossíveis nem as quase certas), com o
+  // preço do motor; a análise fica por mercado e no histórico numa fonte à parte.
+  const forceLabel = FORCE.find((m) => m.key === force)?.label ?? '';
+  const forcePool = new Map<string, ForceOpt & { group: string }>();
+  if (force && c && lm)
+    forceOpts(force)
+      .filter((o) => o.q >= 0.03 && o.q <= 0.98)
+      .sort((a, b) => b.q - a.q)
+      .slice(0, PLAYER_FORCE.includes(force) ? 15 : 60)
+      .forEach((o) => forcePool.has(o.key) || forcePool.set(o.key, { ...o, group: forceLabel }));
+  const forceAsk = (onStep: (s: AiStep) => void, fresh: boolean) => {
+    const options: AiOption[] = [...forcePool.values()].map((o) => ({ k: o.key, g: o.group, l: o.full.replace(/ · ao vivo$/, ''), q: +o.q.toFixed(3), o: o.odd, c: o.conf ?? null }));
+    return aiTips('force', id, c!.minute, String(c!.minute), liveSnapshot(liveIn!, why, pre?.()), options, onStep, fresh, force!);
+  };
+  const forceLog = (a: AiAnswer) =>
+    tipLog.record(
+      id,
+      'ia-force',
+      a.picks.flatMap((p) => {
+        const o = forcePool.get(p.key);
+        return o ? [{ key: o.key, label: o.full.replace(/ · ao vivo$/, ''), sub: p.reason, logo: o.logo, q: o.q, odd: o.odd, settle: o.settle }] : [];
+      }),
+      a.minute,
+    );
   const asLive = (b: LiveBet): NewTip => ({ key: b.key, label: b.label, sub: b.sub, logo: b.logo, q: b.q, odd: b.odd });
   const liveTips: NewTip[] = liveBets.filter((b) => !b.risk).map(asLive);
   // As "arrisca" ficam numa fonte à parte, para se medir se a pressão no último terço compensa.
@@ -757,6 +781,22 @@ export function ExtraTips({
           opts={forced}
           loading={!!force && playersLoading(force)}
           onAdd={(o, single) => add(o.full, o.q, o.odd ?? undefined, single)}
+        />
+      )}
+      {c && lm && live && force && forcePool.size > 0 && (
+        <AiPanel
+          key={`${id}:${force}`}
+          mode="force"
+          fixture={id}
+          market={force}
+          marketLabel={forceLabel}
+          stamp={String(c.minute)}
+          minute={c.minute}
+          pool={forcePool}
+          ask={forceAsk}
+          onAnswer={forceLog}
+          onAdd={(o, single) => add(o.full, o.q, o.odd ?? undefined, single)}
+          className="sm:col-span-2"
         />
       )}
       {c && lm && live && <AiPanel key={id} mode="live" fixture={id} stamp={String(c.minute)} minute={c.minute} pool={aiPool} ask={aiAsk} onAnswer={aiLog} onAdd={(o, single) => add(o.full, o.q, o.odd ?? undefined, single)} className="sm:col-span-2" />}

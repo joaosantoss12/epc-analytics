@@ -27,6 +27,7 @@ const SOURCE: Record<TipSource, string> = {
   'hardcore-players': 'Hardcore jogadores',
   ia: 'IA ao vivo',
   'ia-pre': 'IA pré-jogo',
+  'ia-force': 'IA mercado forçado',
 };
 type View = 'all' | 'pre' | 'live' | 'players' | 'hardcore' | 'ia';
 const VIEWS: { value: View; label: string; src: TipSource[] }[] = [
@@ -35,7 +36,7 @@ const VIEWS: { value: View; label: string; src: TipSource[] }[] = [
   { value: 'live', label: 'Ao vivo', src: ['live', 'live-risk', 'ladder', 'hardcore-live'] },
   { value: 'players', label: 'Jogadores', src: ['scorer', 'yellow', 'hardcore-players'] },
   { value: 'hardcore', label: 'Hardcore', src: ['hardcore', 'hardcore-live', 'hardcore-players'] },
-  { value: 'ia', label: 'IA', src: ['ia-pre', 'ia'] },
+  { value: 'ia', label: 'IA', src: ['ia-pre', 'ia', 'ia-force'] },
 ];
 const PERIODS = [
   { value: 7, label: '7 dias' },

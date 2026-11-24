@@ -37,7 +37,7 @@ export type Settle =
   | { t: 'window'; side: Side | 'any'; from: number; to: number }
   | { t: 'player'; ev: 'goal' | 'card'; id?: number; name: string; team: number; from: number };
 
-export type TipSource = 'value' | 'live' | 'live-risk' | 'ladder' | 'scorer' | 'yellow' | 'pre' | 'hardcore' | 'hardcore-live' | 'hardcore-players' | 'ia' | 'ia-pre';
+export type TipSource = 'value' | 'live' | 'live-risk' | 'ladder' | 'scorer' | 'yellow' | 'pre' | 'hardcore' | 'hardcore-live' | 'hardcore-players' | 'ia' | 'ia-pre' | 'ia-force';
 
 export interface NewTip {
   key: string;

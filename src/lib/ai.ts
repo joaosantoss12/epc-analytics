@@ -14,7 +14,8 @@ export interface AiOption {
   c: number | null;
 }
 
-export type AiMode = 'live' | 'pre';
+/** `force`: ao vivo, só com as linhas do mercado escolhido em "Forçar mercado" (a análise fica por mercado). */
+export type AiMode = 'live' | 'pre' | 'force';
 export type AiSignal =
   // ao vivo
   | 'pressão'
@@ -72,7 +73,8 @@ export type AiStep = { type: 'thought'; text: string } | { type: 'writing' };
 
 /** Ao trocar de separador ou de jogo a última análise fica (nesta sessão), por modo e jogo. */
 const last = new Map<string, AiAnswer>();
-export const lastAiAnswer = (mode: AiMode, fixture: number) => last.get(`${mode}:${fixture}`) ?? null;
+const lastKey = (mode: AiMode, fixture: number, market?: string) => `${mode}:${fixture}${market ? `:${market}` : ''}`;
+export const lastAiAnswer = (mode: AiMode, fixture: number, market?: string) => last.get(lastKey(mode, fixture, market)) ?? null;
 
 /** Eventos de um corpo SSE: o `data:` de cada um, em JSON. */
 async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<Record<string, unknown>> {
@@ -119,6 +121,8 @@ export async function aiTips(
   onStep?: (s: AiStep) => void,
   /** Reanalisar: ignora a análise guardada e gasta a do dia. */
   fresh = false,
+  /** Modo `force`: o mercado escolhido. */
+  market?: string,
 ): Promise<AiResult> {
   const { data: auth } = await supabase.auth.getSession();
   let res: Response;
@@ -126,7 +130,7 @@ export async function aiTips(
     res = await fetch(`${functionsUrl}/ai-tips`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: anonKey, Authorization: `Bearer ${auth.session?.access_token ?? anonKey}` },
-      body: JSON.stringify({ mode, fixture, minute, snapshot, options, stream: true, ...(fresh ? { fresh: true } : {}) }),
+      body: JSON.stringify({ mode, fixture, minute, snapshot, options, stream: true, ...(fresh ? { fresh: true } : {}), ...(market ? { market } : {}) }),
     });
   } catch {
     return { error: 'Não foi possível contactar a IA. Vê a ligação à internet.' };
@@ -149,7 +153,7 @@ export async function aiTips(
   if (data && !data.error && Array.isArray(data.picks)) {
     const { type: _, ...rest } = data;
     const out = { ...rest, minute, stamp } as AiAnswer;
-    last.set(`${mode}:${fixture}`, out);
+    last.set(lastKey(mode, fixture, market), out);
     return out;
   }
   return { error: typeof data?.error === 'string' ? data.error : 'Não foi possível contactar a IA.', left: typeof data?.left === 'number' ? data.left : undefined };
@@ -159,13 +163,13 @@ export async function aiTips(
  * A última análise deste jogo (de qualquer utilizador), se ainda for recente, sem gastar nada. `answer: null` se não
  * houver; `left` são as análises que restam hoje a este utilizador. Falhar aqui não é erro: fica só o botão.
  */
-export async function aiPeek(mode: AiMode, fixture: number): Promise<{ answer: AiAnswer | null; left: number | null }> {
+export async function aiPeek(mode: AiMode, fixture: number, market?: string): Promise<{ answer: AiAnswer | null; left: number | null }> {
   try {
     const { data: auth } = await supabase.auth.getSession();
     const res = await fetch(`${functionsUrl}/ai-tips`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: anonKey, Authorization: `Bearer ${auth.session?.access_token ?? anonKey}` },
-      body: JSON.stringify({ mode, fixture, peek: true }),
+      body: JSON.stringify({ mode, fixture, peek: true, ...(market ? { market } : {}) }),
     });
     const d = (await res.json()) as Record<string, unknown>;
     const left = typeof d.left === 'number' ? d.left : null;

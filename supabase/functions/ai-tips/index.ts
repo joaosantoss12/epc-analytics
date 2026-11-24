@@ -66,11 +66,17 @@ type Step = { type: 'thought'; text: string } | { type: 'writing' };
 /** O que fica na cache e vai para o cliente: a análise validada e o resumo do pensamento (só a Gemini o dá). */
 type Saved = Answer & { thought?: string };
 
-type Mode = 'live' | 'pre';
+/** `force`: ao vivo, mas só com as linhas do mercado que o utilizador escolheu forçar. */
+type Mode = 'live' | 'pre' | 'force';
 const SIGNALS: Record<Mode, string[]> = {
   live: ['pressão', 'posse', 'remates', 'xG', 'cantos', 'faltas', 'marcador', 'momentum', 'ritmo', 'forma', 'classificação', 'minutos dos golos', 'outro'],
   pre: ['forma', 'casa/fora', 'classificação', 'confronto', 'árbitro', 'golos esperados', 'minutos dos golos', 'cantos', 'cartões', 'mercado', 'outro'],
+  force: [],
 };
+SIGNALS.force = SIGNALS.live;
+/** No mercado forçado: no máximo 2 linhas (normalmente 1). */
+const FORCE_PICKS = 2;
+const maxPicks = (mode: Mode) => (mode === 'force' ? FORCE_PICKS : MAX_PICKS);
 const STRENGTHS = ['forte', 'média', 'especulativa'];
 
 const RULES = `Regras:
@@ -120,6 +126,15 @@ Exemplos: uma equipa a encostar a outra (posse, toques na área, remates nos úl
 ${RULES}
 - "read": a tua leitura do jogo em 1–2 frases (quem é melhor, quem manda agora, para onde vai o jogo).`;
 
+/** Mercado forçado: o mesmo analista ao vivo, mas a lista só tem as linhas de um mercado (o que o utilizador escolheu). */
+const SYSTEM_FORCE = `${SYSTEM}
+
+Atenção, este pedido é diferente: o utilizador escolheu forçar UM mercado e a lista só tem as linhas desse mercado. Não lhe digas para apostar noutro mercado.
+- Avalia esse mercado com o retrato completo: para que lado aponta o jogo e qual é a linha que a tua leitura sustenta melhor, tendo em conta o preço (probabilidade do motor e odd ao vivo).
+- Escolhe 1 linha (no máximo ${FORCE_PICKS}, e só se não se contradisserem; esta regra substitui o máximo de ${MAX_PICKS} acima). Se nenhuma linha fizer sentido agora, devolve a lista vazia e diz na leitura porquê e o que teria de mudar no jogo.
+- "read": a tua leitura deste mercado em concreto em 1–2 frases (para onde aponta e porquê), não do jogo em geral.`;
+const systemFor = (mode: Mode) => (mode === 'pre' ? SYSTEM_PRE : mode === 'force' ? SYSTEM_FORCE : SYSTEM);
+
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const str = (x: unknown, max: number) => (typeof x === 'string' ? x.replace(/[\u0000-\u001f]/g, ' ').slice(0, max) : '');
 
@@ -133,10 +148,10 @@ const schemaFor = (mode: Mode) => ({
   additionalProperties: false,
   required: ['read', 'picks'],
   properties: {
-    read: { type: 'string', description: mode === 'pre' ? 'O que achas do jogo em 2–3 frases.' : 'Leitura do jogo em 1–2 frases.' },
+    read: { type: 'string', description: mode === 'pre' ? 'O que achas do jogo em 2–3 frases.' : mode === 'force' ? 'Leitura deste mercado em 1–2 frases.' : 'Leitura do jogo em 1–2 frases.' },
     picks: {
       type: 'array',
-      description: `De 0 a ${MAX_PICKS} apostas.`,
+      description: `De 0 a ${maxPicks(mode)} apostas.`,
       items: {
         type: 'object',
         additionalProperties: false,
@@ -186,7 +201,7 @@ async function claudeOnce(model: string, mode: Mode, content: string, timeout: n
         max_tokens: 16000,
         thinking: { type: 'adaptive', display: 'summarized' },
         output_config: { effort: 'medium', format: { type: 'json_schema', schema: schemaFor(mode) } },
-        system: mode === 'pre' ? SYSTEM_PRE : SYSTEM,
+        system: systemFor(mode),
         messages: [{ role: 'user', content }],
       },
       { timeout },
@@ -381,7 +396,7 @@ async function gemini(mode: Mode, content: string, step?: (s: Step) => void): Pr
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'x-goog-api-key': Deno.env.get(KEYS.gemini) ?? '' },
         body: JSON.stringify({
           model,
-          system_instruction: `${mode === 'pre' ? SYSTEM_PRE : SYSTEM}\n- Pensa em português de Portugal: o resumo do teu raciocínio aparece a quem espera pela análise.`,
+          system_instruction: `${systemFor(mode)}\n- Pensa em português de Portugal: o resumo do teu raciocínio aparece a quem espera pela análise.`,
           input: content,
           generation_config: { max_output_tokens: 16000, thinking_level: 'medium', thinking_summaries: 'auto' },
           response_format: { type: 'text', mime_type: 'application/json', schema: schemaFor(mode) },
@@ -470,7 +485,7 @@ async function mistral(mode: Mode, content: string): Promise<Gen> {
           max_tokens: 8000,
           temperature: 0.3,
           messages: [
-            { role: 'system', content: mode === 'pre' ? SYSTEM_PRE : SYSTEM },
+            { role: 'system', content: systemFor(mode) },
             { role: 'user', content },
           ],
           response_format: { type: 'json_schema', json_schema: { name: 'analise', schema: schemaFor(mode), strict: true } },
@@ -532,7 +547,7 @@ function ranked(options: Opt[]): Opt[] {
 }
 
 async function groq(mode: Mode, snapshot: string, options: Opt[]): Promise<Gen> {
-  const system = mode === 'pre' ? SYSTEM_PRE : SYSTEM;
+  const system = systemFor(mode);
   // O que sobra para a lista depois do sistema, do retrato, da resposta e de uma margem.
   let room = (GROQ_TPM - GROQ_OUT - 300 - toks(system) - toks(contentFor(mode, snapshot, ''))) * 3;
   const rows: string[] = [];
@@ -585,6 +600,8 @@ const row = (o: Opt) => `${o.k} | ${o.g} | ${o.l} | q ${(o.q * 100).toFixed(1)}%
 function contentFor(mode: Mode, snapshot: string, table: string) {
   return mode === 'pre'
     ? `Antevisão do jogo (JSON):\n${snapshot}\n\nMercados (chave | mercado | aposta | probabilidade do modelo | odd da casa | confiança):\n${table}`
+    : mode === 'force'
+      ? `Retrato do jogo (JSON):\n${snapshot}\n\nLinhas do mercado que o utilizador quer forçar (chave | mercado | aposta | probabilidade do motor | odd ao vivo | confiança):\n${table}`
     : `Retrato do jogo (JSON):\n${snapshot}\n\nMercados (chave | mercado | aposta | probabilidade do motor | odd ao vivo | confiança):\n${table}`;
 }
 
@@ -630,7 +647,10 @@ Deno.serve(async (req) => {
     return json({ error: 'Pedido inválido.' }, 400);
   }
   const fixture = body.fixture;
-  const mode: Mode = body.mode === 'pre' ? 'pre' : 'live';
+  const mode: Mode = body.mode === 'pre' ? 'pre' : body.mode === 'force' ? 'force' : 'live';
+  /** Mercado forçado (só no modo `force`): a última análise fica por mercado. */
+  const market = typeof body.market === 'string' && /^[\w-]{1,30}$/.test(body.market) ? body.market : '';
+  if (mode === 'force' && !market) return json({ error: 'Pedido inválido.' }, 400);
   const minute = body.minute;
   const uid = user.user.id;
   const { data: prof } = await admin.from('profiles').select('is_admin, pro_until, pro_plan').eq('id', uid).maybeSingle();
@@ -639,7 +659,7 @@ Deno.serve(async (req) => {
   const usedKey = `ai-usage:${day()}:${uid}`;
   const totalKey = `ai-usage:${day()}`;
   /** A última análise feita a este jogo (por qualquer utilizador): é a que aparece a quem abre o jogo depois. */
-  const lastKey = `ai:last:${mode}:${fixture}`;
+  const lastKey = `ai:last:${mode}:${fixture}${mode === 'force' ? `:${market}` : ''}`;
 
   // `peek`: só mostra a última análise do jogo, se ainda for recente (pré-jogo 6 h, ao vivo 15 min). Não gasta nada.
   if (body.peek === true) {
@@ -695,7 +715,7 @@ Deno.serve(async (req) => {
     const signals = SIGNALS[mode];
     const picks = (Array.isArray(answer.picks) ? answer.picks : [])
       .filter((p) => allowed.has(p?.key) && !seen.has(p.key) && seen.add(p.key))
-      .slice(0, MAX_PICKS)
+      .slice(0, maxPicks(mode))
       .map((p) => ({ key: p.key, reason: str(p.reason, 400), signal: signals.includes(p.signal) ? p.signal : 'outro', strength: STRENGTHS.includes(p.strength) ? p.strength : 'média' }));
     // O pensamento guarda as mudanças de linha (vem em parágrafos com títulos a **negrito**).
     const thought = (gen.thought ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, MAX_THOUGHT);
@@ -703,7 +723,7 @@ Deno.serve(async (req) => {
     const at = new Date().toISOString();
     await Promise.all([
       admin.from('api_cache').upsert({ key: cacheKey, data: saved, fetched_at: at }),
-      admin.from('api_cache').upsert({ key: lastKey, data: { ...saved, by: uid, minute: mode === 'live' ? minute : null }, fetched_at: at }),
+      admin.from('api_cache').upsert({ key: lastKey, data: { ...saved, by: uid, minute: mode === 'pre' ? null : minute }, fetched_at: at }),
       setCount(usedKey, used + 1),
       setCount(totalKey, total + 1),
     ]);

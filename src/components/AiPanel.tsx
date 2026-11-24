@@ -67,6 +67,8 @@ function Thought({ text }: { text: string }) {
 export function AiPanel({
   mode,
   fixture,
+  market,
+  marketLabel = '',
   stamp,
   minute,
   ready = true,
@@ -78,6 +80,9 @@ export function AiPanel({
 }: {
   mode: AiMode;
   fixture: number;
+  /** Modo `force`: a chave e o nome do mercado escolhido. */
+  market?: string;
+  marketLabel?: string;
   stamp: string;
   /** Minuto de jogo (ao vivo), para os textos. */
   minute?: number;
@@ -90,7 +95,7 @@ export function AiPanel({
   onAdd: (o: AiPoolItem, single?: boolean) => void;
   className?: string;
 }) {
-  const [answer, setAnswer] = useState<AiAnswer | null>(() => lastAiAnswer(mode, fixture));
+  const [answer, setAnswer] = useState<AiAnswer | null>(() => lastAiAnswer(mode, fixture, market));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [left, setLeft] = useState<number | null>(answer?.left ?? null);
@@ -106,13 +111,14 @@ export function AiPanel({
   /** Análise que já estava feita (por outro utilizador, ou guardada): pode reanalisar-se, gastando a do dia. */
   const reuse = !!answer && (!!answer.shared || answer.cached);
   const done = !reuse && answer?.stamp === stamp;
-  const live = mode === 'live';
+  const live = mode !== 'pre';
+  const force = mode === 'force';
 
   // Ao abrir o jogo, mostra a última análise feita (por qualquer utilizador), sem gastar.
   useEffect(() => {
     if (answer) return;
     let on = true;
-    aiPeek(mode, fixture).then((p) => {
+    aiPeek(mode, fixture, market).then((p) => {
       if (!on || asked.current) return;
       if (p.answer) setAnswer(p.answer);
       if (p.left != null) setLeft(p.left);
@@ -121,7 +127,7 @@ export function AiPanel({
       on = false;
     };
     // Só ao abrir este jogo.
-  }, [mode, fixture]);
+  }, [mode, fixture, market]);
 
   useEffect(() => {
     const el = box.current;
@@ -154,7 +160,18 @@ export function AiPanel({
   const reHint =
     left === 0 ? 'Já usaste as análises de hoje: amanhã podes reanalisar.' : left != null && left > 1 ? 'Reanalisar gasta 1 das análises de hoje.' : 'Reanalisar gasta a tua análise de hoje.';
 
-  const t = live
+  const t = force
+    ? {
+        about: `A IA avalia só as linhas de ${marketLabel}: com o retrato do jogo, diz para onde aponta e qual linha faz sentido agora (ou nenhuma). O preço é sempre o do motor.`,
+        button: reuse ? `Reavaliar aos ${minute}'` : done ? `Avaliado aos ${minute}'` : answer ? `Nova avaliação aos ${minute}'` : `Avaliar ${marketLabel} aos ${minute}'`,
+        hint: reuse ? reHint : done ? 'Nova avaliação quando o minuto mudar.' : 'Gasta 1 das análises de hoje.',
+        eyebrow: `${by ? `${by} · ` : ''}${marketLabel} aos ${answer?.minute}'`,
+        empty: `Nenhuma linha de ${marketLabel} convence agora: melhor não forçar.`,
+        price: 'Motor',
+        noOdd: 'Sem odd ao vivo: só tem valor a partir desta odd',
+        footer: `Leitura de IA aos ${answer?.minute}': pode errar e não é garantia de nada. O preço mostrado é o do motor agora. Fica no Histórico como "IA mercado forçado".`,
+      }
+    : live
     ? {
         about: 'A IA lê o jogo (pressão, posse, remates, momentum, eventos) e escolhe as apostas que a história do jogo sustenta, além do valor da odd. O preço é sempre o do motor.',
         button: reuse ? `Reanalisar aos ${minute}'` : done ? `Analisado aos ${minute}'` : answer ? `Nova análise aos ${minute}'` : `Analisar aos ${minute}'`,
@@ -180,7 +197,7 @@ export function AiPanel({
     <section className={`rounded-xl border border-line bg-white/[0.02] ${className}`} aria-busy={loading}>
       <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-line px-3 py-2.5">
         <Icon name="sparkles" className="h-4 w-4 text-amber" />
-        <h3 className="text-sm font-bold">{live ? 'Análise com IA' : 'Antevisão com IA'}</h3>
+        <h3 className="text-sm font-bold">{force ? `IA · ${marketLabel}` : live ? 'Análise com IA' : 'Antevisão com IA'}</h3>
         {left != null && (
           <span className="nums ml-auto text-[11px] text-dim">
             {left} {left === 1 ? 'análise resta' : 'análises restam'} hoje

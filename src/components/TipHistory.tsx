@@ -9,7 +9,7 @@ import { Icon, type IconName } from './Icon';
 import { MarketIcon } from './MarketIcon';
 import { espnMomentum, type EspnData } from './Momentum';
 
-const SOURCE: Record<TipSource, string> = { value: 'Value Bets', live: 'Ao vivo', 'live-risk': 'Ao vivo · arrisca', ladder: 'Golo até ao minuto', scorer: 'Marcador', yellow: 'Cartão amarelo', pre: 'Previsão #1', hardcore: 'Hardcore', 'hardcore-live': 'Hardcore ao vivo', 'hardcore-players': 'Hardcore jogadores', ia: 'IA ao vivo', 'ia-pre': 'IA pré-jogo' };
+const SOURCE: Record<TipSource, string> = { value: 'Value Bets', live: 'Ao vivo', 'live-risk': 'Ao vivo · arrisca', ladder: 'Golo até ao minuto', scorer: 'Marcador', yellow: 'Cartão amarelo', pre: 'Previsão #1', hardcore: 'Hardcore', 'hardcore-live': 'Hardcore ao vivo', 'hardcore-players': 'Hardcore jogadores', ia: 'IA ao vivo', 'ia-pre': 'IA pré-jogo', 'ia-force': 'IA mercado forçado' };
 const OUTCOME: Record<Outcome, { label: string; icon: IconName; tone: string }> = {
   won: { label: 'Ganha', icon: 'check', tone: 'bg-win-soft text-win' },
   lost: { label: 'Perdida', icon: 'x', tone: 'bg-loss-soft text-loss' },
