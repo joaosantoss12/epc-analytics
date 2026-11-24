@@ -551,9 +551,9 @@ function fit(mode: Mode, system: string, snapshot: string, options: Opt[], budge
   return rows.length < Math.min(mode === 'force' ? 1 : 5, options.length) || !rows.length ? null : rows;
 }
 
-async function compat(name: keyof typeof COMPAT, key: string, model: string, mode: Mode, snapshot: string, options: Opt[]): Promise<Gen | Fail> {
+async function compat(name: keyof typeof COMPAT, key: string, model: string, mode: Mode, snapshot: string, options: Opt[], loose = false): Promise<Gen | Fail> {
   const cfg = COMPAT[name];
-  const strict = cfg.strict(model);
+  const strict = !loose && cfg.strict(model);
   const system = strict
     ? systemFor(mode)
     : `${systemFor(mode)}\n\nResponde só com um objeto JSON válido (sem texto à volta) que siga este esquema JSON:\n${JSON.stringify(schemaFor(mode))}`;
@@ -585,6 +585,16 @@ async function compat(name: keyof typeof COMPAT, key: string, model: string, mod
   if (!res.ok) {
     const msg = errMessage(b);
     console.error('ai-tips', name, mode, model, res.status, msg);
+    // Esquema estrito falhou por um campo (ex.: um `signal` fora da lista): a resposta gerada vem no erro e os campos
+    // validam-se depois no servidor (sinal desconhecido → "outro"). Se não der para a ler, pede-se outra vez sem esquema.
+    if (res.status === 400 && strict && /schema|json_validate|failed_generation/i.test(msg + JSON.stringify(b?.error?.code ?? ''))) {
+      const failed = b?.error?.failed_generation;
+      if (typeof failed === 'string' && failed.trim()) {
+        const r = parsed(failed);
+        if (!('error' in r)) return r;
+      }
+      return compat(name, key, model, mode, snapshot, options, true);
+    }
     return httpFail(res.status, msg, compatFail(res.status, msg));
   }
   const c = b?.choices?.[0];
