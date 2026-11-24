@@ -38,7 +38,10 @@ export function SupportThread({ ticket, staff = false, onChange }: { ticket: Tic
     const t = window.setInterval(() => document.visibilityState === 'visible' && void load(), 15000);
     return () => window.clearInterval(t);
   }, [load]);
-  useEffect(() => end.current?.scrollIntoView({ block: 'nearest' }), [msgs?.length]);
+  // Bloco com chaves: no Chrome recente o scrollIntoView devolve uma Promise, e o React tomava-a pela limpeza do efeito.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' });
+  }, [msgs?.length]);
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);

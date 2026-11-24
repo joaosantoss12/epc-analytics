@@ -99,9 +99,10 @@ export default function Support() {
         <SkeletonList rows={4} />
       ) : (
         list && (
-          <div className={`grid items-start gap-5 ${ticket || creating ? 'lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]' : ''}`}>
+          <div className="space-y-3">
+          {list.length > 0 && <TicketFilter list={list} value={filter} onChange={setFilter} />}
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
             <div className={`space-y-3 ${ticket || creating ? 'hidden lg:block' : ''}`}>
-              {list.length > 0 && <TicketFilter list={list} value={filter} onChange={setFilter} />}
               {list.length === 0 ? (
                 <EmptyState icon="send" title="Ainda não tens pedidos">
                   Carrega em <b>Novo pedido</b> e conta-nos o que precisas.
@@ -128,6 +129,7 @@ export default function Support() {
               )}
             </div>
             )}
+          </div>
           </div>
         )
       )}
