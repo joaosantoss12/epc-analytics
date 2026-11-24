@@ -502,11 +502,12 @@ const COMPAT: Record<'groq' | 'cerebras' | 'openrouter' | 'mistral', Compat & { 
     strict: () => false,
     headers: { 'X-Title': 'EPC Analytics' },
   },
-  // Plano grátis "Experiment": ~1 pedido/s, quota mensal grande.
+  // Plano FREE: só os modelos pequenos (small/medium têm limite 0, large dá 403), 2 pedidos/min e 40 mil tokens/min.
+  // Com plano pago, pôr `MISTRAL_MODELS=mistral-medium-latest,mistral-small-latest`.
   mistral: {
     url: 'https://api.mistral.ai/v1/chat/completions',
     budget: 14000,
-    models: modelsOf('mistral', ['mistral-medium-latest', 'mistral-small-latest']),
+    models: modelsOf('mistral', ['open-mistral-nemo', 'ministral-8b-latest']),
     strict: () => true,
   },
 };
