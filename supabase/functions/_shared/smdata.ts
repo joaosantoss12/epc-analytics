@@ -462,7 +462,12 @@ async function standings(p: Params): Promise<Out> {
   const sid = await seasonId(afId, year);
   if (!sid) return missing('esta liga/época');
   const info = await leagueInfo(afId);
-  const r = await sm<Raw[]>(`football/standings/seasons/${sid}`, { include: 'participant;details;form;group;stage;rule.type' });
+  const include = 'participant;details;form;group;stage;rule.type';
+  // Com jogos a decorrer, a tabela ao vivo (já conta os resultados do momento); sem nada ao vivo vem vazia.
+  let r = p.live && LEAGUE[afId] ? await sm<Raw[]>(`football/standings/live/leagues/${LEAGUE[afId]}`, { include }) : { data: [] as Raw[] };
+  if (r.error || !r.data?.length || r.data.some((s: Raw) => s.season_id && s.season_id !== sid)) {
+    r = await sm<Raw[]>(`football/standings/seasons/${sid}`, { include });
+  }
   if (r.error) return { error: r.error };
   const rows = r.data ?? [];
   const groups = new Map<string, { order: number; rows: Raw[] }>();

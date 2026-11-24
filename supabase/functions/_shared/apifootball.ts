@@ -16,7 +16,7 @@ const ALLOWED: Record<string, string[]> = {
   fixtures: ['id', 'ids', 'date', 'live', 'league', 'season', 'team', 'last', 'next', 'status', 'timezone', 'from', 'to'],
   odds: ['fixture', 'league', 'season', 'date', 'bookmaker', 'bet', 'page'],
   'odds/live': ['fixture'],
-  standings: ['league', 'season'],
+  standings: ['league', 'season', 'live'],
   'fixtures/headtohead': ['h2h', 'last'],
   'fixtures/statistics': ['fixture', 'half'],
   teams: ['league', 'season'],
@@ -48,7 +48,7 @@ export function ttl(path: string, p: Params): number {
   if (path === 'fixtures/statistics') return 120; // jogo terminado: ver statsTtl
   if (path === 'odds') return 3600;
   if (path === 'odds/live') return 60; // 1 pedido por jogo por minuto, partilhado por todos
-  if (path === 'standings') return 21600;
+  if (path === 'standings') return p.live ? 60 : 21600;
   if (path === 'players/topscorers' || path === 'players/topyellowcards') return 43200; // 1 pedido por liga de 12 em 12h
   if (path === 'teams') return 30 * 86400; // plantel de equipas da época quase não muda
   return 86400;

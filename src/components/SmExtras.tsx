@@ -1,0 +1,540 @@
+// Extras da Sportmonks que não cabem no formato da API-Football: onde ver o jogo, ausências, meteorologia,
+// treinadores, rivais, transferências, números da época e da última jornada e a equipa da semana.
+import { useState, type ReactNode } from 'react';
+import { seasonFor, type Fixture } from '../lib/football';
+import { supabase } from '../lib/supabase';
+import { useAsync } from '../lib/useAsync';
+import { Icon, type IconName } from './Icon';
+import { Crest } from './LogoSelect';
+import { Segmented, Skeleton } from './ui';
+
+/** Jogos com ID da Sportmonks (os antigos, da API-Football, não têm estes extras). */
+const SM_MIN_ID = 10_000_000;
+export const hasExtras = (f: Fixture) => f.fixture.id >= SM_MIN_ID;
+
+interface Side {
+  id: number;
+  name: string;
+  logo: string | null;
+}
+interface Absence {
+  team?: number;
+  player: string;
+  photo: string | null;
+  kind: 'injury' | 'suspension' | 'other';
+  reason: string;
+  until: string | null;
+  missed: number | null;
+}
+interface FixtureX {
+  tv: { name: string; logo: string | null; url: string | null; pt: boolean }[];
+  tvTotal?: number;
+  out: Absence[];
+  weather: { temp: number | null; feels: number | null; desc: string; icon: string | null; wind: number | null; humidity: string | null } | null;
+  coaches: { team: number | null; name: string; photo: string | null }[];
+  facts: string[];
+}
+interface TeamX {
+  out: Absence[];
+  rivals: Side[];
+  coach: { name: string; photo: string | null; since: string | null } | null;
+  transfers: { date: string; player: string; photo: string | null; dir: 'in' | 'out'; from: Side | null; to: Side | null; type: string; fee: number | null }[];
+}
+interface Leader {
+  name: string;
+  n: number;
+}
+interface Summary {
+  matches: number | null;
+  goals: number | null;
+  goalsAvg: number | null;
+  homeWin: number | null;
+  awayWin: number | null;
+  draw: number | null;
+  btts: number | null;
+  over25: number | null;
+  cleanSheets: number | null;
+  cards: number | null;
+  reds: number | null;
+  corners: number | null;
+  minutes: [string, number][] | null;
+  scorer: Leader | null;
+  assists: Leader | null;
+  carded: Leader | null;
+  bestPlayer: { name: string; rating: number } | null;
+  bestTeam: { name: string; rating: number } | null;
+}
+interface LeagueX {
+  season: string;
+  stats: Summary;
+  round: {
+    name: string;
+    stats: Summary | null;
+    formation: string | null;
+    totw: { id: number; name: string; photo: string | null; slot: number; team: Side | null; rating: number | null }[];
+  } | null;
+}
+
+/** O servidor devolve um objeto em `data` (não a lista `response` do resto); guardado 5 min no separador. */
+const memo = new Map<string, { at: number; value: Promise<{ data: unknown; error?: string }> }>();
+function extra<T>(params: Record<string, string | number>): Promise<{ data: T | null; error?: string }> {
+  const key = JSON.stringify(params);
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < 300_000) return hit.value as Promise<{ data: T | null; error?: string }>;
+  const value = supabase.functions.invoke('football', { body: { path: 'sm/extra', params } }).then(({ data, error }) => {
+    if (error || !data) {
+      memo.delete(key);
+      return { data: null, error: 'Não foi possível contactar o servidor de jogos.' };
+    }
+    return { data: (data.data ?? null) as unknown, error: data.error as string | undefined };
+  });
+  memo.set(key, { at: Date.now(), value });
+  return value as Promise<{ data: T | null; error?: string }>;
+}
+
+/** A Sportmonks dá o estado do tempo em inglês (do OpenWeather). */
+const SKY: [RegExp, string][] = [
+  [/thunder/i, 'Trovoada'],
+  [/snow|sleet/i, 'Neve'],
+  [/heavy.*rain|very heavy|extreme rain/i, 'Chuva forte'],
+  [/shower/i, 'Aguaceiros'],
+  [/light rain/i, 'Chuva fraca'],
+  [/drizzle/i, 'Chuvisco'],
+  [/rain/i, 'Chuva'],
+  [/fog/i, 'Nevoeiro'],
+  [/mist|haze|smoke|dust/i, 'Neblina'],
+  [/clear/i, 'Céu limpo'],
+  [/few clouds/i, 'Poucas nuvens'],
+  [/scattered/i, 'Nuvens dispersas'],
+  [/broken/i, 'Muito nublado'],
+  [/overcast/i, 'Encoberto'],
+  [/cloud/i, 'Nublado'],
+];
+const sky = (d: string) => SKY.find(([re]) => re.test(d))?.[1] ?? d;
+
+const day = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' }) : null);
+const pct = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v)}%`);
+const num = (v: number | null | undefined, d = 1) => (v == null ? '—' : v.toFixed(d).replace('.', ','));
+
+function Card({ icon, title, right, children }: { icon: IconName; title: ReactNode; right?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="mt-5 rounded-xl border border-line bg-white/[0.02] p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <p className="eyebrow flex items-center gap-1.5">
+          <Icon name={icon} className="h-3.5 w-3.5" /> {title}
+        </p>
+        {right}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Face({ src, alt }: { src: string | null; alt: string }) {
+  return src ? (
+    <img src={src} alt="" title={alt} loading="lazy" className="h-8 w-8 shrink-0 rounded-full bg-white/[0.06] object-cover" />
+  ) : (
+    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/[0.06] text-dim" aria-hidden>
+      <Icon name="user" className="h-4 w-4" />
+    </span>
+  );
+}
+
+function AbsenceRow({ a }: { a: Absence }) {
+  const until = day(a.until);
+  return (
+    <li className="flex items-center gap-2.5 py-1.5">
+      <Face src={a.photo} alt={a.player} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold">{a.player}</p>
+        <p className="truncate text-xs text-dim">
+          {a.reason}
+          {until ? ` · até ${until}` : ''}
+          {a.missed ? ` · ${a.missed} ${a.missed === 1 ? 'jogo falhado' : 'jogos falhados'}` : ''}
+        </p>
+      </div>
+      <span
+        className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase ${a.kind === 'suspension' ? 'bg-amber-soft text-amber' : 'bg-loss-soft text-loss'}`}
+      >
+        {a.kind === 'suspension' ? 'Castigo' : a.kind === 'injury' ? 'Lesão' : 'Fora'}
+      </span>
+    </li>
+  );
+}
+
+// --- Pré-jogo ------------------------------------------------------------------------------------
+
+/** Onde ver, ausências, meteorologia, treinadores e factos do jogo. */
+export function FixtureExtras({ f }: { f: Fixture }) {
+  const res = useAsync(() => extra<FixtureX>({ kind: 'fixture', fixture: f.fixture.id }), [f.fixture.id]);
+  const [allTv, setAllTv] = useState(false);
+  if (!hasExtras(f)) return null;
+  if (res.loading) return <Skeleton className="mt-5 h-28 rounded-xl" />;
+  const x = res.data?.data;
+  if (!x) return null;
+  const teams = [f.teams.home, f.teams.away];
+  const pt = x.tv.filter((t) => t.pt);
+  const tv = allTv || !pt.length ? x.tv : pt;
+  const coach = (id: number) => x.coaches.find((c) => c.team === id);
+  const w = x.weather;
+  return (
+    <>
+      {x.tv.length > 0 && (
+        <Card
+          icon="tv"
+          title="Onde ver"
+          right={
+            pt.length > 0 && x.tv.length > pt.length ? (
+              <button type="button" onClick={() => setAllTv((v) => !v)} className="text-xs font-bold text-dim hover:text-fg">
+                {allTv ? 'Só Portugal' : `Outros países (${(x.tvTotal ?? x.tv.length) - pt.length})`}
+              </button>
+            ) : null
+          }
+        >
+          {!pt.length && <p className="mb-2 text-xs text-dim">Sem canal português conhecido. Transmissões noutros países:</p>}
+          <ul className="flex flex-wrap gap-2">
+            {tv.map((t) => (
+              <li key={t.name}>
+                <a
+                  href={t.url ?? undefined}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${t.pt ? 'border-amber/40 bg-amber-soft' : 'border-line bg-white/[0.03]'} ${t.url ? 'hover:border-amber/60' : 'pointer-events-none'}`}
+                >
+                  {t.logo && <img src={t.logo} alt="" loading="lazy" className="h-4 w-auto max-w-[48px] object-contain" />}
+                  {t.name}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {(x.coaches.length > 0 || w) && (
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          {x.coaches.length > 0 && (
+            <div className="rounded-xl border border-line bg-white/[0.02] p-4">
+              <p className="eyebrow mb-3 flex items-center gap-1.5">
+                <Icon name="users" className="h-3.5 w-3.5" /> Treinadores
+              </p>
+              <ul className="space-y-2">
+                {teams.map((t) => {
+                  const c = coach(t.id);
+                  return (
+                    <li key={t.id} className="flex items-center gap-2.5">
+                      <Face src={c?.photo ?? null} alt={c?.name ?? ''} />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{c?.name ?? '—'}</p>
+                        <p className="flex items-center gap-1 truncate text-xs text-dim">
+                          <Crest src={t.logo} size="xs" /> {t.name}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          {w && (
+            <div className="rounded-xl border border-line bg-white/[0.02] p-4">
+              <p className="eyebrow mb-3 flex items-center gap-1.5">
+                <Icon name="globe" className="h-3.5 w-3.5" /> Meteorologia
+              </p>
+              <div className="flex items-center gap-3">
+                {w.icon?.startsWith('http') && <img src={w.icon} alt="" className="h-10 w-10" />}
+                <div>
+                  <p className="nums text-2xl font-bold">{w.temp != null ? `${Math.round(w.temp)}°C` : '—'}</p>
+                  <p className="text-xs text-sub">{sky(w.desc)}</p>
+                </div>
+              </div>
+              <p className="nums mt-2 text-xs text-dim">
+                {[w.feels != null ? `Sensação ${Math.round(w.feels)}°C` : null, w.wind != null ? `Vento ${num(w.wind)} m/s` : null, w.humidity ? `Humidade ${w.humidity}` : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      <Card icon="stethoscope" title="Ausências">
+        {x.out.length === 0 ? (
+          <p className="text-xs text-dim">Sem lesionados nem castigados conhecidos para este jogo.</p>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {teams.map((t) => {
+              const list = x.out.filter((a) => a.team === t.id);
+              return (
+                <div key={t.id}>
+                  <p className="mb-1 flex items-center gap-1.5 text-xs font-bold text-sub">
+                    <Crest src={t.logo} size="xs" /> {t.name} · {list.length}
+                  </p>
+                  {list.length ? (
+                    <ul className="divide-y divide-line">
+                      {list.map((a, i) => (
+                        <AbsenceRow key={i} a={a} />
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="py-1.5 text-xs text-dim">Plantel completo.</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {x.facts.length > 0 && (
+        <Card icon="info" title="Factos do jogo">
+          <ul className="list-disc space-y-1 pl-4 text-sm text-sub">
+            {x.facts.map((t, i) => (
+              <li key={i}>{t}</li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
+  );
+}
+
+// --- Análise -------------------------------------------------------------------------------------
+
+function TeamBlock({ team }: { team: { id: number; name: string; logo: string } }) {
+  const res = useAsync(() => extra<TeamX>({ kind: 'team', team: team.id }), [team.id]);
+  if (res.loading) return <Skeleton className="h-40 rounded-xl" />;
+  const x = res.data?.data;
+  if (!x) return null;
+  return (
+    <div className="rounded-xl border border-line bg-white/[0.02] p-4">
+      <p className="mb-3 flex items-center gap-2 text-sm font-bold">
+        <Crest src={team.logo} size="sm" /> {team.name}
+      </p>
+      {x.coach && (
+        <div className="mb-3 flex items-center gap-2.5">
+          <Face src={x.coach.photo} alt={x.coach.name} />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold">{x.coach.name}</p>
+            <p className="text-xs text-dim">Treinador{x.coach.since ? ` desde ${new Date(x.coach.since).toLocaleDateString('pt-PT', { month: 'short', year: 'numeric' })}` : ''}</p>
+          </div>
+        </div>
+      )}
+      {x.rivals.length > 0 && (
+        <div className="mb-3">
+          <p className="eyebrow mb-1.5">Rivais</p>
+          <ul className="flex flex-wrap gap-1.5">
+            {x.rivals.map((r) => (
+              <li key={r.id} className="flex items-center gap-1.5 rounded-lg bg-white/[0.04] px-2 py-1 text-xs font-semibold">
+                <Crest src={r.logo} size="xs" /> {r.name}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="eyebrow mb-1">Ausências</p>
+      {x.out.length ? (
+        <ul className="mb-3 divide-y divide-line">
+          {x.out.map((a, i) => (
+            <AbsenceRow key={i} a={a} />
+          ))}
+        </ul>
+      ) : (
+        <p className="mb-3 text-xs text-dim">Sem lesões nem castigos conhecidos.</p>
+      )}
+      {x.transfers.length > 0 && (
+        <>
+          <p className="eyebrow mb-1">Transferências recentes</p>
+          <ul className="divide-y divide-line">
+            {x.transfers.slice(0, 8).map((t, i) => {
+              const other = t.dir === 'in' ? t.from : t.to;
+              return (
+                <li key={i} className="flex items-center gap-2.5 py-1.5">
+                  <span
+                    className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${t.dir === 'in' ? 'bg-win-soft text-win' : 'bg-loss-soft text-loss'}`}
+                    title={t.dir === 'in' ? 'Entrada' : 'Saída'}
+                  >
+                    <Icon name={t.dir === 'in' ? 'chevronLeft' : 'chevronRight'} className="h-3.5 w-3.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold">{t.player}</p>
+                    <p className="flex items-center gap-1 truncate text-xs text-dim">
+                      {t.dir === 'in' ? 'de' : 'para'} <Crest src={other?.logo} size="xs" /> {other?.name ?? '—'}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-xs font-semibold">{t.fee ? `${(t.fee / 1e6).toFixed(1).replace('.', ',')} M€` : t.type}</p>
+                    <p className="text-[11px] text-dim">{day(t.date)}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Treinador, rivais, ausências e transferências das duas equipas. */
+export function TeamExtras({ f }: { f: Fixture }) {
+  if (!hasExtras(f)) return null;
+  return (
+    <section className="mt-5">
+      <p className="eyebrow mb-3 flex items-center gap-1.5">
+        <Icon name="shirt" className="h-3.5 w-3.5" /> Os clubes
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TeamBlock team={f.teams.home} />
+        <TeamBlock team={f.teams.away} />
+      </div>
+    </section>
+  );
+}
+
+// --- Tabela --------------------------------------------------------------------------------------
+
+function Tile({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-lg bg-white/[0.03] px-2 py-2 text-center" title={hint}>
+      <p className="text-[11px] font-bold text-dim">{label}</p>
+      <p className="nums mt-0.5 text-lg font-bold">{value}</p>
+    </div>
+  );
+}
+
+function SummaryView({ s }: { s: Summary }) {
+  const minutes = s.minutes ?? [];
+  const top = Math.max(1, ...minutes.map(([, v]) => v));
+  const leaders = [
+    s.scorer && ['Melhor marcador', s.scorer.name, `${s.scorer.n} golos`],
+    s.assists && ['Assistências', s.assists.name, `${s.assists.n}`],
+    s.carded && ['Mais cartões', s.carded.name, `${s.carded.n}`],
+    s.bestPlayer && ['Melhor nota', s.bestPlayer.name, num(s.bestPlayer.rating, 2)],
+    s.bestTeam && ['Melhor equipa (nota)', s.bestTeam.name, num(s.bestTeam.rating, 2)],
+  ].filter(Boolean) as [string, string, string][];
+  return (
+    <>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+        <Tile label="Jogos" value={s.matches != null ? String(s.matches) : '—'} />
+        <Tile label="Golos / jogo" value={num(s.goalsAvg, 2)} hint={s.goals != null ? `${s.goals} golos` : undefined} />
+        <Tile label="Vitória casa" value={pct(s.homeWin)} />
+        <Tile label="Empate" value={pct(s.draw)} />
+        <Tile label="Vitória fora" value={pct(s.awayWin)} />
+        <Tile label="Ambas marcam" value={pct(s.btts)} />
+        <Tile label="Mais de 2,5" value={pct(s.over25)} />
+        <Tile label="Baliza a zeros" value={pct(s.cleanSheets)} />
+        <Tile label="Amarelos / jogo" value={num(s.cards)} />
+        <Tile label="Vermelhos / jogo" value={num(s.reds, 2)} />
+        <Tile label="Cantos / jogo" value={num(s.corners)} />
+      </div>
+      {minutes.length > 0 && (
+        <div className="mt-4">
+          <p className="eyebrow mb-2">Quando saem os golos</p>
+          <div className="flex h-24 items-end gap-1.5" role="img" aria-label={minutes.map(([k, v]) => `${k}': ${Math.round(v)}%`).join(', ')}>
+            {minutes.map(([k, v]) => (
+              <div key={k} className="flex h-full flex-1 flex-col items-center justify-end gap-1" title={`${k}': ${Math.round(v)}% dos golos`}>
+                <span className="nums text-[11px] font-semibold text-sub">{Math.round(v)}%</span>
+                <span className="w-full rounded-t-[4px] bg-amber/70" style={{ height: `${Math.max(4, (v / top) * 60)}%` }} />
+              </div>
+            ))}
+          </div>
+          <div className="mt-1 flex gap-1.5">
+            {minutes.map(([k]) => (
+              <span key={k} className="flex-1 text-center text-[10px] text-dim">
+                {k}'
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {leaders.length > 0 && (
+        <ul className="mt-4 divide-y divide-line">
+          {leaders.map(([label, name, value]) => (
+            <li key={label} className="flex items-center justify-between gap-3 py-1.5 text-sm">
+              <span className="text-xs text-dim">{label}</span>
+              <span className="min-w-0 truncate text-right font-semibold">
+                {name} <span className="nums text-dim">· {value}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** Linhas da formação, da frente para trás (o guarda-redes é sempre o slot 1). */
+function lines(formation: string | null, players: NonNullable<LeagueX['round']>['totw']) {
+  const sizes = [1, ...(formation ?? '4-4-2').split('-').map(Number).filter((n) => n > 0)];
+  const out: (typeof players)[] = [];
+  let i = 0;
+  for (const n of sizes) {
+    out.push(players.slice(i, i + n));
+    i += n;
+  }
+  if (i < players.length) out[out.length - 1].push(...players.slice(i));
+  return out.reverse();
+}
+
+function TeamOfWeek({ r }: { r: NonNullable<LeagueX['round']> }) {
+  return (
+    <Card icon="star" title={`Equipa da semana · ${r.name}`} right={r.formation ? <span className="nums text-xs font-bold text-dim">{r.formation}</span> : null}>
+      <div className="space-y-3 rounded-lg bg-[#1f6b3a]/20 px-2 py-3">
+        {lines(r.formation, r.totw).map((row, i) => (
+          <ul key={i} className="flex justify-around gap-1">
+            {row.map((p) => (
+              <li key={p.id} className="flex w-16 flex-col items-center text-center">
+                <span className="relative">
+                  <Face src={p.photo} alt={p.name} />
+                  {p.rating != null && (
+                    <span className="nums absolute -right-3 -top-1 rounded bg-amber px-1 text-[10px] font-bold text-black">{num(p.rating, 1)}</span>
+                  )}
+                </span>
+                <span className="mt-1 w-full truncate text-[11px] font-semibold">{p.name.split(' ').slice(-1)[0]}</span>
+                {p.team && (
+                  <span className="flex items-center gap-0.5 text-[10px] text-dim" title={p.team.name}>
+                    <Crest src={p.team.logo} size="xs" />
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+/** Números da época e da última jornada da liga, e a equipa da semana. */
+export function LeagueExtras({ f }: { f: Fixture }) {
+  const season = seasonFor(f.league.id);
+  const res = useAsync(() => extra<LeagueX>({ kind: 'league', league: f.league.id, season }), [f.league.id, season]);
+  const [view, setView] = useState<'season' | 'round'>('season');
+  if (!hasExtras(f)) return null;
+  if (res.loading) return <Skeleton className="mt-5 h-40 rounded-xl" />;
+  const x = res.data?.data;
+  if (!x) return null;
+  const round = x.round?.stats ? x.round : null;
+  const s = view === 'round' && round ? round.stats! : x.stats;
+  return (
+    <>
+      <Card icon="chart" title={`Números da liga · ${x.season}`}>
+        {round && (
+          <div className="mb-3">
+            <Segmented
+              label="Período"
+              value={view}
+              onChange={setView}
+              options={[
+                { value: 'season', label: 'Época' },
+                { value: 'round', label: round.name },
+              ]}
+            />
+          </div>
+        )}
+        <SummaryView s={s} />
+      </Card>
+      {x.round && x.round.totw.length > 0 && <TeamOfWeek r={x.round} />}
+    </>
+  );
+}

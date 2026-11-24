@@ -26,6 +26,7 @@ import { Modal } from './Modal';
 import { PreMatch } from './PreMatch';
 import { TeamAnalysis } from './TeamAnalysis';
 import { LeagueTable } from './LeagueTable';
+import { FixtureExtras, TeamExtras } from './SmExtras';
 import { EmptyState, Meter, Segmented, Skeleton } from './ui';
 import { ExtraTips, type PlayerTip } from './ExtraTips';
 import { TipSettings } from './TipSettings';
@@ -503,9 +504,15 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
                 <Icon name="users" className="h-3.5 w-3.5 shrink-0" /> Árbitro ainda não nomeado para este jogo.
               </p>
             )}
+            <FixtureExtras f={f} />
           </>
         )}
-        {tab === 'Análise' && <TeamAnalysis f={f} model={m} loading={model.loading || matchStats.loading} stats={matchStats.data?.response ?? []} />}
+        {tab === 'Análise' && (
+          <>
+            <TeamAnalysis f={f} model={m} loading={model.loading || matchStats.loading} stats={matchStats.data?.response ?? []} />
+            <TeamExtras f={f} />
+          </>
+        )}
         {tab === 'Tabela' && <LeagueTable f={f} />}
 
         {tab === 'Eventos' && started && !detail.loading && (

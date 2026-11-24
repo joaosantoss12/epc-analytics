@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { isFinished, seasonFixtures, standings, type Fixture, type StandingRow, type StandingSplit } from '../lib/football';
+import { isFinished, isLive, seasonFixtures, standings, type Fixture, type StandingRow, type StandingSplit } from '../lib/football';
 import { useAsync } from '../lib/useAsync';
 import { ApiNotice } from './ApiNotice';
 import { Crest } from './LogoSelect';
 import { EmptyState, Segmented, Skeleton } from './ui';
+import { LeagueExtras } from './SmExtras';
 
 type Venue = 'all' | 'home' | 'away';
 type Res = 'W' | 'D' | 'L';
@@ -76,7 +77,9 @@ function formOf(fixtures: Fixture[], venue: Venue) {
 export function LeagueTable({ f }: { f: Fixture }) {
   const home = f.teams.home.id;
   const away = f.teams.away.id;
-  const table = useAsync(() => standings(f.league.id), [f.league.id]);
+  // Com o jogo a decorrer, a tabela ao vivo (conta os resultados do momento).
+  const live = isLive(f);
+  const table = useAsync(() => standings(f.league.id, live), [f.league.id, live]);
   // Mesmo pedido que o modelo da Previsão (já em memória quando se vem de lá).
   const games = useAsync(() => seasonFixtures(f.league.id), [f.league.id]);
   const [venue, setVenue] = useState<Venue>('all');
@@ -115,6 +118,11 @@ export function LeagueTable({ f }: { f: Fixture }) {
   return (
     <div className="space-y-4">
       <ApiNotice error={table.data?.error} stale={table.data?.stale} />
+      {live && rows.length > 0 && (
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-win">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-win" /> Tabela ao vivo, com os resultados deste momento
+        </p>
+      )}
       {rows.length === 0 ? (
         <EmptyState icon="list" title="Sem tabela">
           Esta competição não tem classificação (ex.: eliminatórias) ou ainda não começou.
@@ -221,6 +229,7 @@ export function LeagueTable({ f }: { f: Fixture }) {
           {venue !== 'all' && <p className="text-[11px] text-dim">Ordenada pelos pontos só nos jogos {venue === 'home' ? 'em casa' : 'fora'}; a forma também conta só esses jogos.</p>}
         </>
       )}
+      <LeagueExtras f={f} />
     </div>
   );
 }

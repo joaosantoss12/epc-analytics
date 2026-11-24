@@ -327,6 +327,6 @@ export interface StandingRow {
   home: StandingSplit;
   away: StandingSplit;
 }
-/** Classificação da época atual (1 pedido; cache de 6h no servidor). Pode ter vários grupos. */
-export const standings = (leagueId: number) =>
-  football<{ league: { standings: StandingRow[][] } }>('standings', { league: leagueId, season: seasonFor(leagueId) });
+/** Classificação da época atual (1 pedido; cache de 6h no servidor, 1 min ao vivo). Pode ter vários grupos. */
+export const standings = (leagueId: number, live = false) =>
+  football<{ league: { standings: StandingRow[][] } }>('standings', { league: leagueId, season: seasonFor(leagueId), ...(live ? { live: 1 } : {}) });

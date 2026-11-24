@@ -4,6 +4,7 @@ import { admin, cors, json, validate, type Params } from '../_shared/apifootball
 import { footballData } from '../_shared/data.ts';
 import { smMatch } from '../_shared/sportmonks.ts';
 import { matchStats, playerCards, refereeStats } from '../_shared/referees.ts';
+import { smExtra } from '../_shared/smextra.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -36,6 +37,8 @@ Deno.serve(async (req) => {
     if (!Number.isInteger(league) || league <= 0 || !Number.isInteger(season) || season < 2000 || season > 2100) return json({ error: 'Liga inválida.' }, 400);
     return json(await (path === 'referees' ? refereeStats : path === 'matchstats' ? matchStats : playerCards)(league, season));
   }
+  // Extras da Sportmonks: TV, ausências, meteorologia, treinadores, rivais, troféus, transferências, números da época.
+  if (path === 'sm/extra') return json(await smExtra(params));
   const invalid = validate(path, params);
   if (invalid) return json({ error: invalid }, 400);
 
