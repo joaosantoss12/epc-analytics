@@ -1,7 +1,7 @@
-// Proxy autenticado para a API-Football. Corpo: { path, params }.
-import { admin, apiFootball, cors, json, validate, type Params } from '../_shared/apifootball.ts';
-import { espnMomentum } from '../_shared/espn.ts';
-import { fotmobMatch } from '../_shared/fotmob.ts';
+// Dados de futebol para a app. Corpo: { path, params } no formato da API-Football; a resposta vem da Sportmonks
+// (odds: API-Football, com a ESPN de recurso). Ver _shared/data.ts.
+import { admin, cors, json, validate, type Params } from '../_shared/apifootball.ts';
+import { footballData } from '../_shared/data.ts';
 import { smMatch } from '../_shared/sportmonks.ts';
 import { matchStats, playerCards, refereeStats } from '../_shared/referees.ts';
 
@@ -21,13 +21,13 @@ Deno.serve(async (req) => {
   }
   const path = String(body.path ?? '');
   const params = body.params ?? {};
-  // ESPN, FotMob e Sportmonks (bola ao vivo, tendências, relato): não passam pela API-Football nem contam para a quota.
-  if (path === 'espn/momentum' || path === 'fotmob/match' || path === 'sm/match') {
+  // Detalhe ao vivo da Sportmonks (bola, tendências, linha do tempo). Jogos antigos ligam-se pela hora e equipas.
+  if (path === 'sm/match') {
     const id = Number(params.fixture);
     if (!Number.isInteger(id) || id <= 0) return json({ error: 'Jogo inválido.' }, 400);
     const text = (v: unknown) => (typeof v === 'string' && v.length <= 80 ? v : undefined);
     const fx = { ts: Number(params.ts) || undefined, home: text(params.home), away: text(params.away), league: Number(params.league) || undefined };
-    return json(await (path === 'espn/momentum' ? espnMomentum(id, fx) : path === 'sm/match' ? smMatch(id, fx) : fotmobMatch(id, fx)));
+    return json(await smMatch(id, fx));
   }
   // Cartões por árbitro, por jogo e por jogador: calculado e guardado no servidor (partilhado por todos os utilizadores).
   if (path === 'referees' || path === 'matchstats' || path === 'playercards') {
@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
   const invalid = validate(path, params);
   if (invalid) return json({ error: invalid }, 400);
 
-  const result = await apiFootball(path, params);
+  const result = await footballData(path, params);
   const { data: usage } = await admin.from('api_usage').select('calls, remaining').eq('day', new Date().toISOString().slice(0, 10)).maybeSingle();
   return json({ ...result, usage });
 });

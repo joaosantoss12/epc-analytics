@@ -1,22 +1,19 @@
-// Cartões (por árbitro e por equipa) e cantos numa liga/época. A API não dá médias destas: junta-se a lista da época
-// (já em cache) com as estatísticas de cada jogo (`fixtures?ids=`, 20 jogos por pedido).
+// Cartões (por árbitro e por equipa) e cantos numa liga/época. A Sportmonks não dá médias destas: junta-se a lista da
+// época (já em cache) com as estatísticas de cada jogo (`fixtures?ids=`, 20 jogos por pedido).
 // Fica guardado só um resumo por jogo e de 12 em 12h pedem-se apenas os jogos que acabaram entretanto,
-// por isso os utilizadores nunca chamam a API diretamente aqui. O mesmo pedido traz os jogadores (minutos, amarelos,
-// faltas), que dão os amarelos por jogador, e os eventos, que dão o minuto de cada golo, sem pedidos extra.
-import { admin, apiFootball, callApi, usageToday, type Result } from './apifootball.ts';
+// por isso os utilizadores nunca chamam a fonte diretamente aqui. O mesmo pedido traz os jogadores (minutos, amarelos,
+// faltas), os eventos (minuto de cada golo e cartão) e os cantos da 1.ª parte, sem pedidos extra.
+import { admin, type Result } from './apifootball.ts';
+import { dataCall, footballData } from './data.ts';
+import { currentRate } from './sportmonks.ts';
 
 const FINISHED = ['FT', 'AET', 'PEN'];
 const TTL = 12 * 3600;
 const CHUNK = 20;
 const MAX_CHUNKS = 25; // teto por atualização (500 jogos)
-/** Jogos guardados antes de haver jogadores ou minutos dos golos: voltam a ser pedidos aos poucos (teto por atualização e por liga). */
-const BACKFILL_CHUNKS = 6;
-/**
- * Cantos da 1ª parte: só `fixtures/statistics?half=true` os dá, um pedido por jogo (só há dados desde a época 2024).
- * Recolhem-se aos poucos, dos jogos mais recentes para trás: no máximo isto por atualização e só com o dia abaixo de metade do teto.
- */
-const HALF_PER_UPDATE = 24;
-const HALF_FROM_SEASON = 2024;
+/** Com o saldo da hora da Sportmonks abaixo disto, cada atualização só pede uns poucos grupos (o resto fica para a seguinte). */
+const LOW_RATE = 1500;
+const LOW_RATE_CHUNKS = 5;
 
 /** Jogador que entrou em campo: [id, lado (0 casa, 1 fora), minutos, levou amarelo (0/1), faltas cometidas, titular (0/1)]. */
 type Appearance = [number, 0 | 1, number, 0 | 1, number, 0 | 1];
@@ -36,6 +33,8 @@ interface ApiFixture {
   fixture: { id: number; referee: string | null; status: { short: string } };
   teams: { home: { id: number }; away: { id: number } };
   goals?: { home: number | null; away: number | null };
+  /** Cantos da 1.ª parte [casa, fora] (smdata.ts). */
+  corners_1h?: [number, number];
   score?: { halftime?: { home: number | null; away: number | null } };
   events?: { type: string; detail: string; comments?: string | null; time?: { elapsed: number | null; extra?: number | null }; team: { id: number } }[];
   statistics?: { team: { id: number }; statistics: { type: string; value: number | string | null }[] }[];
@@ -188,35 +187,27 @@ function summarise(store: Store): RefereeRow[] {
 
 /** Resumo por jogo da época (cartões e cantos), atualizado de 12 em 12h só com os jogos novos. */
 async function loadStore(league: number, season: number): Promise<{ store: Store; cached: boolean; fetchedAt?: string; error?: string }> {
-  const key = `referees?league=${league}&season=${season}`;
+  const key = `refs-sm?league=${league}&season=${season}`;
   const { data: hit } = await admin.from('api_cache').select('data, fetched_at').eq('key', key).maybeSingle();
   const store: Store = (hit?.data as { store?: Store })?.store ?? { games: {} };
   const age = hit ? (Date.now() - new Date(hit.fetched_at).getTime()) / 1000 : Infinity;
   if (hit && age < TTL) return { store, cached: true, fetchedAt: hit.fetched_at };
 
   // Mesma chave de cache que a app usa para a época (12h, ou 7 dias se já acabou).
-  const season_ = await apiFootball('fixtures', { league, season, timezone: 'Europe/Lisbon' });
+  const season_ = await footballData('fixtures', { league, season, timezone: 'Europe/Lisbon' });
   const list = ((season_.data as { response?: ApiFixture[] })?.response ?? []).filter((f) => FINISHED.includes(f.fixture.status.short));
   const ids = list.map((f) => f.fixture.id);
-  const isNew = (id: number) => {
-    const g = store.games[id];
-    return g?.k === undefined || g.s === undefined;
-  };
-  const batches = chunks(ids.filter(isNew), MAX_CHUNKS);
-  // Os jogadores, os minutos dos golos e os dos cartões chegaram depois: os jogos já guardados sem eles voltam a ser pedidos uma vez,
-  // dos mais recentes para trás, no máximo 6 pedidos por atualização e só enquanto o dia vai abaixo de metade do teto
-  // (nunca tira quota ao resto).
-  const old = ids.filter((id) => !isNew(id) && (store.games[id].p === undefined || store.games[id].g === undefined || store.games[id].y === undefined)).sort((a, b) => b - a);
-  if (old.length) {
-    const u = await usageToday();
-    const spare = Math.floor(u.limit / 2) - u.calls - batches.length;
-    batches.push(...chunks(old, Math.max(0, Math.min(BACKFILL_CHUNKS, spare))));
-  }
+  const left = (await currentRate())?.remaining ?? 2500;
+  // Dos mais recentes para trás, para os números novos aparecerem primeiro.
+  const batches = chunks(
+    ids.filter((id) => !store.games[id]).sort((a, b) => b - a),
+    left < LOW_RATE ? LOW_RATE_CHUNKS : MAX_CHUNKS,
+  );
 
   let error = season_.error;
   const names = (store.names ??= {});
   for (const batch of batches) {
-    const r = await callApi('fixtures', { ids: batch.join('-') });
+    const r = await dataCall('fixtures', { ids: batch.join('-') });
     if (r.error) {
       error = r.error;
       break;
@@ -232,24 +223,8 @@ async function loadStore(league: number, season: number): Promise<{ store: Store
         p: appearances(f, names),
         g: goals(f, store),
         y: bookings(f),
+        kh: halfCorners(f),
       };
-  }
-
-  // Cantos da 1ª parte (casa, fora), aos poucos. `kh` null = a API não tem esse dado para o jogo (não volta a ser pedido).
-  if (!error && season >= HALF_FROM_SEASON) {
-    const want = ids.filter((id) => store.games[id]?.k && store.games[id].kh === undefined).sort((a, b) => b - a);
-    if (want.length) {
-      const u = await usageToday();
-      const take = want.slice(0, Math.max(0, Math.min(HALF_PER_UPDATE, Math.floor(u.limit / 2) - u.calls)));
-      for (let i = 0; i < take.length && !error; i += 4) {
-        const part = take.slice(i, i + 4);
-        const got = await Promise.all(part.map((id) => callApi('fixtures/statistics', { fixture: id, half: 'true' })));
-        got.forEach((r, j) => {
-          if (r.error) error = r.error;
-          else store.games[part[j]].kh = halfCorners(r.data?.response, store.games[part[j]]);
-        });
-      }
-    }
   }
 
   const now = new Date().toISOString();
@@ -259,24 +234,12 @@ async function loadStore(league: number, season: number): Promise<{ store: Store
   return { store, cached: false, fetchedAt: now, error };
 }
 
-type HalfStats = { team: { id: number }; statistics_1h?: { type: string; value: number | string | null }[] }[];
-
-/** Cantos da 1ª parte [casa, fora] da resposta de `fixtures/statistics?half=true`; null se a API não tiver o dado. */
-function halfCorners(response: unknown, g: Game): [number, number] | null {
-  const rows = (response as HalfStats) ?? [];
-  const one = (team: number) => {
-    const list = rows.find((x) => x.team?.id === team)?.statistics_1h;
-    const stat = list?.find((x) => x.type === 'Corner Kicks');
-    if (!stat) return null;
-    const v = stat.value == null ? 0 : Number(stat.value);
-    return Number.isFinite(v) ? v : null;
-  };
-  const h = one(g.h);
-  const a = one(g.a);
-  if (h == null || a == null) return null;
-  // Não pode passar o total do jogo.
-  if (g.k && (h > g.k[0] || a > g.k[1])) return null;
-  return [h, a];
+/** Cantos da 1.ª parte [casa, fora]; null se a fonte não os tiver ou não baterem com o total do jogo. */
+function halfCorners(f: ApiFixture): [number, number] | null {
+  const h = f.corners_1h;
+  const k = teamStat(f, 'Corner Kicks');
+  if (!h || !k || h[0] > k[0] || h[1] > k[1]) return null;
+  return h;
 }
 
 /** Até `max` grupos de 20 jogos (um pedido cada). */

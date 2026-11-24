@@ -29,7 +29,7 @@ export type Params = Record<string, string | number>;
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** Tempo de vida da cache em segundos, conforme o quão depressa os dados mudam. */
-function ttl(path: string, p: Params): number {
+export function ttl(path: string, p: Params): number {
   if (path === 'fixtures') {
     if (p.live) return 60;
     if (p.id || p.ids) return 90;
@@ -73,7 +73,7 @@ export interface Result {
   fetchedAt?: string;
 }
 
-const cacheKey = (path: string, p: Params) =>
+export const cacheKey = (path: string, p: Params) =>
   `${path}?${Object.keys(p)
     .sort()
     .map((k) => `${k}=${p[k]}`)

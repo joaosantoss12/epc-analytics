@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { norm } from '../lib/competitions';
 import { supabase } from '../lib/supabase';
 import { splitMarket, type Bankroll, type Bet, type BetInput, type Favorite, type FavKind, type ListItem, type ListKind, type Movement, type Profile } from '../lib/types';
 import { useAuth } from './AuthContext';
@@ -12,6 +13,8 @@ interface DataState {
   lists: ListItem[];
   favorites: Favorite[];
   isFavorite: (kind: FavKind, id: number) => boolean;
+  /** Equipa favorita pelo ID ou pelo nome (as favoritas antigas guardam IDs da API-Football; os jogos têm os da Sportmonks). */
+  isFavoriteTeam: (id: number, name?: string) => boolean;
   toggleFavorite: (kind: FavKind, ref: { id: number; name: string; logo?: string | null }) => Promise<void>;
   /** Banca selecionada; null = todas. */
   activeBankroll: string | null;
@@ -124,6 +127,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [activeBankroll, bankrolls]);
 
   const favKeys = useMemo(() => new Set(favorites.map((f) => `${f.kind}:${f.ref_id}`)), [favorites]);
+  const favTeamNames = useMemo(() => new Set(favorites.filter((f) => f.kind === 'team' && f.name).map((f) => norm(f.name!))), [favorites]);
 
   const raw = useMemo<DataState>(
     () => ({
@@ -135,6 +139,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       lists,
       favorites,
       isFavorite: (kind, id) => favKeys.has(`${kind}:${id}`),
+      isFavoriteTeam: (id, name) => favKeys.has(`team:${id}`) || (!!name && favTeamNames.has(norm(name))),
       async toggleFavorite(kind, ref) {
         // Otimista: a estrela muda logo; se o servidor falhar, volta atrás.
         const existing = favorites.find((f) => f.kind === kind && f.ref_id === ref.id);
@@ -214,7 +219,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         setLists((prev) => prev.filter((l) => l.id !== id));
       },
     }),
-    [loading, profile, bankrolls, movements, bets, lists, favorites, favKeys, activeBankroll, reload, userId],
+    [loading, profile, bankrolls, movements, bets, lists, favorites, favKeys, favTeamNames, activeBankroll, reload, userId],
   );
   const value = useMemo(() => announcing(raw), [raw]);
 
@@ -262,11 +267,14 @@ export function useData() {
 
 /** Jogo favorito, ou com liga ou equipa favorita. */
 export function useFavoriteFixture() {
-  const { isFavorite } = useData();
+  const { isFavorite, isFavoriteTeam } = useData();
   return useCallback(
-    (f: { fixture?: { id: number }; league: { id: number }; teams: { home: { id: number }; away: { id: number } } }) =>
-      (f.fixture ? isFavorite('fixture', f.fixture.id) : false) || isFavorite('league', f.league.id) || isFavorite('team', f.teams.home.id) || isFavorite('team', f.teams.away.id),
-    [isFavorite],
+    (f: { fixture?: { id: number }; league: { id: number }; teams: { home: { id: number; name?: string }; away: { id: number; name?: string } } }) =>
+      (f.fixture ? isFavorite('fixture', f.fixture.id) : false) ||
+      isFavorite('league', f.league.id) ||
+      isFavoriteTeam(f.teams.home.id, f.teams.home.name) ||
+      isFavoriteTeam(f.teams.away.id, f.teams.away.name),
+    [isFavorite, isFavoriteTeam],
   );
 }
 

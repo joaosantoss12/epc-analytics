@@ -1,16 +1,16 @@
-// Sportmonks (plano Growth): posição da bola a cada ~5 s, tendências minuto a minuto (ataques perigosos, remates…),
-// relato, cantos com minuto, cores dos equipamentos e onzes prováveis. Complementa a API-Football (não gasta a quota
-// dela): o jogo é ligado pela hora e pelos nomes das equipas, e tudo fica em cache partilhada no servidor.
+// Sportmonks (plano Growth): fonte de todos os dados de jogos da app (ver smdata.ts) e, aqui, o detalhe ao vivo de um
+// jogo: posição da bola a cada ~5 s, tendências minuto a minuto (remates, cantos…), cantos com minuto, cores dos
+// equipamentos e onzes prováveis. Tudo fica em cache partilhada no servidor.
 // Limite do plano: 2500 pedidos por hora. Cada resposta diz quantos faltam, e a cache dos jogos ao vivo estica quando
 // o saldo baixa. O token nunca sai do servidor nem aparece nos registos.
 import type { Result } from './apifootball.ts';
-import { age, read, similar, write } from './espn.ts';
+import { age, read, similar, write } from './cache.ts';
 
 const BASE = 'https://api.sportmonks.com/v3/';
 const token = () => Deno.env.get('SPORTMONKS_TOKEN');
 
-/** Liga na API-Football → liga na Sportmonks (as do plano). Só ajuda a desempatar: a procura é feita no dia todo. */
-const LEAGUE: Record<number, number> = {
+/** Liga na API-Football → liga na Sportmonks (as do plano). A app continua a usar os IDs de liga da API-Football. */
+export const LEAGUE: Record<number, number> = {
   94: 462, 95: 465, 96: 468, 39: 8, 40: 9, 45: 24, 140: 564, 141: 567, 143: 570, 135: 384, 136: 387, 137: 390,
   78: 82, 79: 85, 81: 109, 61: 301, 62: 304, 66: 307, 88: 72, 144: 208, 179: 501, 197: 325, 203: 600, 128: 636,
   71: 648, 262: 743, 253: 779, 307: 944, 169: 989, 13: 1122,
@@ -18,7 +18,7 @@ const LEAGUE: Record<number, number> = {
 
 // --- Pedidos e limite por hora --------------------------------------------------------------------
 
-interface Rate {
+export interface Rate {
   remaining: number;
   /** Quando o contador volta a 2500 (segundos epoch). */
   reset: number;
@@ -26,7 +26,7 @@ interface Rate {
 let rate: Rate | null = null;
 const now = () => Date.now() / 1000;
 
-async function currentRate(): Promise<Rate | null> {
+export async function currentRate(): Promise<Rate | null> {
   if (rate && rate.reset > now()) return rate;
   const c = await read('sm:rate');
   const r = c?.data as Rate | undefined;
@@ -34,13 +34,13 @@ async function currentRate(): Promise<Rate | null> {
   return rate;
 }
 
-interface Page<T> {
+export interface Page<T> {
   data?: T;
   pagination?: { has_more?: boolean };
   error?: string;
 }
 
-async function sm<T>(path: string, params: Record<string, string | number> = {}): Promise<Page<T>> {
+export async function sm<T>(path: string, params: Record<string, string | number> = {}): Promise<Page<T>> {
   const key = token();
   if (!key) return { error: 'A Sportmonks não está configurada no servidor.' };
   const r = await currentRate();
@@ -144,7 +144,10 @@ async function findFixture(fixture: number, fx: Fx): Promise<{ id: number | null
 type Side = 'h' | 'a';
 
 /** Tendências guardadas (tipo da Sportmonks → chave curta). Valores acumulados. */
-const TREND: Record<number, string> = { 44: 'da', 43: 'att', 42: 'sh', 86: 'on', 41: 'off', 34: 'cor', 45: 'pos', 580: 'bc', 56: 'fouls' };
+export const TREND: Record<number, string> = {
+  44: 'da', 43: 'att', 42: 'sh', 86: 'on', 41: 'off', 34: 'cor', 45: 'pos', 580: 'bc', 56: 'fouls',
+  58: 'blk', 49: 'ib', 50: 'ob', 51: 'offs', 84: 'yc', 83: 'rc', 57: 'sav', 80: 'pas', 81: 'acc',
+};
 /** Linha do tempo: cantos, remates e foras de jogo com minuto e equipa. */
 const TIMELINE: Record<number, string> = { 126: 'corner', 569: 'on', 570: 'off', 1514: 'offside' };
 
@@ -153,8 +156,8 @@ export interface SmData {
   /** Estado da Sportmonks (NS, INPLAY_1ST_HALF, HT, FT…) e fase simplificada. */
   state: string;
   phase: 'pre' | 'live' | 'post';
-  home: { name: string; color?: string; formation?: string; logo?: string };
-  away: { name: string; color?: string; formation?: string; logo?: string };
+  home: { id?: number; name: string; color?: string; formation?: string; logo?: string };
+  away: { id?: number; name: string; color?: string; formation?: string; logo?: string };
   /** Partes (1, 2, prolongamento…): início/fim em epoch s, descontos e relógio atual da que está a decorrer. */
   periods: { n: number; started: number | null; ended: number | null; added: number | null; ticking: boolean; min: number | null; sec: number | null }[];
   /** [parte, segundos no relógio, x, y]; x e y de 0 a 1, x sempre do ponto de vista da casa (a casa ataca para x = 1). */
@@ -171,6 +174,8 @@ export interface SmData {
   /** Onze provável (antes do jogo): `grid` "linha:coluna" como na API-Football. */
   predicted: { s: Side; name: string; num: number | null; grid: string | null }[];
   attendance?: number;
+  /** Hora marcada (epoch s). */
+  ts?: number;
 }
 
 const LIVE = /^(INPLAY|HT|BREAK|EXTRA_TIME_BREAK|PEN_BREAK)/;
@@ -178,9 +183,9 @@ const PRE = new Set(['NS', 'TBA', 'DELAYED', 'POSTPONED', 'PENDING', 'AWAITING_U
 const phaseOf = (s: string): SmData['phase'] => (LIVE.test(s) ? 'live' : PRE.has(s) ? 'pre' : 'post');
 
 // deno-lint-ignore no-explicit-any
-type Raw = any;
+export type Raw = any;
 
-function compact(f: Raw): SmData {
+export function compact(f: Raw): SmData {
   const parts: SmParticipant[] = f.participants ?? [];
   const homeId = parts.find((p) => p.meta?.location === 'home')?.id;
   const side = (pid: number): Side => (pid === homeId ? 'h' : 'a');
@@ -189,6 +194,7 @@ function compact(f: Raw): SmData {
     const p = parts.find((x) => x.meta?.location === loc);
     const kit = meta(loc === 'home' ? 161 : 162);
     return {
+      ...(p?.id ? { id: p.id } : {}),
       name: p?.name ?? '',
       ...(typeof kit?.participant === 'string' && /^#[0-9a-f]{6}$/i.test(kit.participant) ? { color: kit.participant } : {}),
       ...(meta(159)?.[loc] ? { formation: String(meta(159)[loc]) } : {}),
@@ -283,10 +289,11 @@ function compact(f: Raw): SmData {
     stats,
     predicted,
     ...(meta(578)?.attendance ? { attendance: Number(meta(578).attendance) } : {}),
+    ...(f.starting_at_timestamp ? { ts: Number(f.starting_at_timestamp) } : {}),
   };
 }
 
-const INCLUDE = 'participants;state;periods;metadata;ballCoordinates;trends;timeline;events;comments;statistics;predictedLineups';
+export const INCLUDE = 'participants;state;periods;metadata;ballCoordinates;trends;timeline;events;comments;statistics;predictedLineups';
 
 /** Segundos de cache: ao vivo estica quando o saldo da hora baixa; terminado fica uma semana (depois de assentar). */
 async function ttl(d: SmData, ts: number) {
@@ -298,18 +305,30 @@ async function ttl(d: SmData, ts: number) {
   return now() - ts < 4 * 3600 ? 600 : 7 * 86400;
 }
 
-/** Dados da Sportmonks de um jogo da API-Football (pelo ID, com hora e equipas mandadas pela app). */
+/** IDs de jogo da Sportmonks são todos acima disto; abaixo são jogos antigos da API-Football (apostas e tips guardadas). */
+export const SM_MIN_ID = 10_000_000;
+
+/** Dados ao vivo de um jogo. IDs da Sportmonks vão direto; IDs antigos da API-Football ligam-se pela hora e equipas. */
 export async function smMatch(fixture: number, given: Partial<Fx>): Promise<Result> {
   const empty = (error: string) => ({ data: { response: [] }, cached: false, error });
-  if (!given.ts || !given.home || !given.away) return empty('Jogo inválido.');
-  const fx: Fx = { ts: given.ts, home: given.home, away: given.away, league: given.league ?? 0 };
-  const { id, failed } = await findFixture(fixture, fx);
-  if (!id) return empty(failed ? 'A Sportmonks não respondeu. Tenta daqui a pouco.' : 'A Sportmonks não acompanha este jogo (fora das 30 ligas do plano).');
+  let id: number | null = fixture >= SM_MIN_ID ? fixture : null;
+  const ts = given.ts ?? 0;
+  if (!id) {
+    if (!given.ts || !given.home || !given.away) return empty('Jogo inválido.');
+    const found = await findFixture(fixture, { ts: given.ts, home: given.home, away: given.away, league: given.league ?? 0 });
+    if (!found.id) return empty(found.failed ? 'A Sportmonks não respondeu. Tenta daqui a pouco.' : 'A Sportmonks não acompanha este jogo (fora das 30 ligas do plano).');
+    id = found.id;
+  }
+  return smFixtureData(id, ts);
+}
 
-  const key = `sm:fixture?id=${id}`;
+/** Detalhe compacto de um jogo da Sportmonks (cache partilhada; também serve as estatísticas por parte). */
+export async function smFixtureData(id: number, ts = 0): Promise<Result> {
+  const empty = (error: string) => ({ data: { response: [] }, cached: false, error });
+  const key = `sm2:fixture?id=${id}`;
   const hit = await read(key);
   const cached = hit?.data as SmData | undefined;
-  if (hit && cached && age(hit) < (await ttl(cached, fx.ts))) return { data: { response: [cached] }, cached: true, fetchedAt: hit.fetched_at };
+  if (hit && cached && age(hit) < (await ttl(cached, ts || cached.ts || 0))) return { data: { response: [cached] }, cached: true, fetchedAt: hit.fetched_at };
 
   const res = await sm<Raw>(`football/fixtures/${id}`, { include: INCLUDE });
   if (res.error || !res.data) {

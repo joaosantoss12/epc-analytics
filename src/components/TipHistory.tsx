@@ -24,8 +24,8 @@ export function TipHistory({ f }: { f: Fixture }) {
   const log = useTipLog(f.fixture.id);
   const [all, setAll] = useState(false);
   const st = f.fixture.status.short;
-  // Cantos ao intervalo: as linhas de cantos da 1ª parte só se liquidam com esta contagem. Vêm dos lances da ESPN
-  // (o mesmo pedido do momentum, não gasta a API-Football); sem eles, da estatística se o jogo estava aberto ao intervalo.
+  // Cantos ao intervalo: as linhas de cantos da 1ª parte só se liquidam com esta contagem. Vêm dos lances da Sportmonks
+  // (o mesmo pedido do momentum); sem eles, da estatística se o jogo estava aberto ao intervalo.
   const past1h = !['NS', 'TBD', '1H'].includes(st);
   const needHt = past1h && Object.values(log?.tips ?? {}).some((t) => t.settle?.t === 'count' && t.settle.what === 'corners1h');
   const espn = useAsync(() => (needHt ? espnMomentum(f) : Promise.resolve(null)), [f.fixture.id, needHt]);
@@ -133,7 +133,7 @@ function Row({ t, o }: { t: LoggedTip; o: Outcome }) {
   );
 }
 
-/** Cantos da 1ª parte pelos lances da ESPN (descontos da 1ª parte vêm como 45+x). Null se os lances não chegam à 2ª parte. */
+/** Cantos da 1ª parte pelos lances (descontos da 1ª parte vêm como 45+x). Null se os lances não chegam à 2ª parte. */
 export function halfCorners(d: EspnData | undefined): number | null {
   const plays = d?.plays ?? [];
   if (!plays.some((p) => p.m > 45)) return null;

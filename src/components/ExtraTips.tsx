@@ -140,7 +140,7 @@ const fmStat = (fm: FmMatch | undefined, key: string) => {
 /**
  * Como o jogo está a correr, por lado. Dois fatores que multiplicam o ritmo de golo do modelo:
  * - `base` (dura até ao fim): xG ao vivo (ou remates à baliza) face ao esperado, encolhido para 1 no início; estado do marcador;
- * - `mom` (domínio de agora, esbate-se): momentum dos últimos 15' (curva do FotMob ou lances ESPN) e xG dos remates dos últimos 15'.
+ * - `mom` (domínio de agora, esbate-se): momentum dos últimos 15' (lances da Sportmonks) e xG dos remates dos últimos 15'.
  * O esperado até ao minuto usa os blocos de 15' de cada lado (`timing`): quem costuma marcar tarde não fica atrás do
  * esperado só por ainda não ter chegado a parte do jogo em que marca.
  */
@@ -200,7 +200,7 @@ function liveForm(f: Fixture, pred: Pred, minute: number, plays: EspnData['plays
       if (Math.abs(sh - share) > 0.15) why.push(`pressão ${sh > share ? f.teams.home.name : f.teams.away.name} nos últimos 15'`);
     }
   }
-  // Ocasiões dos últimos 15' (xG de cada remate do FotMob) face ao esperado para esse bocado de jogo.
+  // Ocasiões dos últimos 15' (xG de cada remate, se houver mapa de remates) face ao esperado para esse bocado de jogo.
   if (fm?.shots.length && minute >= 15) {
     const got = { home: 0, away: 0 };
     for (const s of fm.shots) if (s.m > minute - 15 && s.m <= minute) got[s.side === 'h' ? 'home' : 'away'] += s.xg;
@@ -335,7 +335,7 @@ export function ExtraTips({
   const rf = live ? redFactors(f) : { home: 1, away: 1 };
   const scorers = useAsync(() => leagueTopScorers(f.league.id), [f.league.id]);
   const yellows = useAsync(() => leagueCardTakers(f.league.id), [f.league.id]);
-  // Lances ESPN para o momentum (sem gastar quota da API-Football; mesma cache do gráfico).
+  // Lances da Sportmonks para o momentum (mesmo pedido do gráfico e das estatísticas).
   const espn = useAsync(() => (live ? espnMomentum(f) : Promise.resolve(null)), [f.fixture.id, live]);
   const fm = useAsync(() => (live ? fotmobMatch(f) : Promise.resolve(null)), [f.fixture.id, live]);
   // Odds ao vivo: 1 pedido por minuto e por jogo (cache de 60 s no servidor, partilhada por todos).

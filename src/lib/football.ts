@@ -85,7 +85,7 @@ export function latest(main: Fixture, ...others: (Fixture | null | undefined)[])
 
 /**
  * Hora real do início (unix, segundos). Jogos adiados e remarcados às vezes ficam com a data antiga (o Shakhtar a
- * jogar hoje com data de maio de 2027), o que estraga a procura no FotMob/ESPN, a liquidação das tips e o CLV. Num
+ * jogar hoje com data de maio de 2027), o que estraga a procura das odds, a liquidação das tips e o CLV. Num
  * jogo já começado, se a data marcada falhar por mais de 30 min, vale o início da 1.ª parte ou, sem ele, agora menos
  * os minutos jogados (e o intervalo), arredondado ao quarto de hora (é quando os jogos começam).
  */
@@ -111,11 +111,12 @@ export const COMPETITIONS: { id: number; name: string; country: string; calendar
   { id: 61, name: 'Ligue 1', country: 'França' },
   { id: 88, name: 'Eredivisie', country: 'Países Baixos' },
   { id: 71, name: 'Brasileirão', country: 'Brasil', calendarYear: true },
-  { id: 2, name: 'Champions League', country: 'Europa' },
-  { id: 3, name: 'Europa League', country: 'Europa' },
-  { id: 848, name: 'Conference League', country: 'Europa' },
 ];
 export const COMPETITION_IDS = COMPETITIONS.map((c) => c.id);
+/** As 30 ligas do plano da Sportmonks (IDs da API-Football): só estas têm dados. */
+export const PLAN_LEAGUES = [
+  94, 95, 96, 39, 40, 45, 140, 141, 143, 135, 136, 137, 78, 79, 81, 61, 62, 66, 88, 144, 179, 197, 203, 128, 71, 262, 253, 307, 169, 13,
+];
 export const compName = (id: number) => COMPETITIONS.find((c) => c.id === id)?.name ?? competitionById(id)?.name ?? `Liga ${id}`;
 
 /** Época atual: europeias começam em julho; Brasileirão segue o ano civil. VITE_APIFOOTBALL_SEASON força (plano free). */
@@ -184,14 +185,11 @@ const leagueModelData = (leagueId: number): Promise<ModelData> =>
 /** Taças nacionais: têm poucos jogos por época, por isso o modelo usa os campeonatos do país. */
 const CUP_LEAGUES: Record<number, number[]> = {
   96: [94, 95],
-  97: [94, 95],
-  45: [39, 40, 41, 42],
-  48: [39, 40, 41, 42],
+  45: [39, 40],
   143: [140, 141],
   137: [135, 136],
   81: [78, 79],
   66: [61, 62],
-  73: [71, 72],
 };
 
 /**
@@ -199,11 +197,7 @@ const CUP_LEAGUES: Record<number, number[]> = {
  * quase todos os clubes. Só época atual e anterior (menos pedidos à API; tudo em cache partilhada no servidor).
  */
 const CONTINENTAL_LEAGUES: Record<number, number[]> = {
-  2: [39, 140, 135, 78, 61, 94, 88, 144, 203, 179],
-  3: [39, 140, 135, 78, 61, 94, 88, 144, 203, 179],
-  848: [39, 140, 135, 78, 61, 94, 88, 144, 203, 179],
   13: [71, 128],
-  11: [71, 128],
 };
 /** Ligas domésticas que uma taça ou competição continental junta ao modelo (vazio numa liga normal). */
 export const relatedLeagues = (leagueId: number): number[] => CUP_LEAGUES[leagueId] ?? CONTINENTAL_LEAGUES[leagueId] ?? [];

@@ -89,7 +89,7 @@ export interface TipMeta {
 
 export interface FixtureLog {
   at: number;
-  /** Cantos ao intervalo: dos lances da ESPN, ou da estatística se o jogo estava aberto ao intervalo. */
+  /** Cantos ao intervalo: dos lances da Sportmonks, ou da estatística se o jogo estava aberto ao intervalo. */
   ht?: number;
   meta?: TipMeta;
   /** Jogo acabado e todas as tips com resultado final. */
@@ -516,7 +516,7 @@ const norm = (s: string) =>
     .toLowerCase()
     .replace(/[^a-z\s.-]/g, '')
     .trim();
-/** Mesmo jogador: pelo id, ou pelo apelido na mesma equipa (o FotMob não traz ids). */
+/** Mesmo jogador: pelo id, ou pelo apelido na mesma equipa (alguns eventos não trazem ids). */
 const samePlayer = (s: Extract<Settle, { t: 'player' }>, e: NonNullable<Fixture['events']>[number]) => {
   if (e.team.id !== s.team) return false;
   if (s.id != null && e.player.id != null) return s.id === e.player.id;

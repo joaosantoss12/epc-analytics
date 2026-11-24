@@ -1,6 +1,7 @@
-// Dados do FotMob (pelo nosso servidor, sem gastar a quota da API-Football): momentum oficial, estatísticas com xG,
-// eventos e remates. Servem de reforço quando a API-Football não tem detalhe do jogo (taças, ligas secundárias).
-import { football, kickoffAt, type Fixture, type FixtureEvent } from './football';
+// Estatísticas por parte (com xG) e eventos do jogo, agora montados a partir da Sportmonks (já não se usa o FotMob).
+// O formato ficou o mesmo para não mexer em quem os usa. Servem de reforço quando o detalhe do jogo não as traz.
+import type { Fixture, FixtureEvent } from './football';
+import { smEvents, smMatch, smStats } from './sportmonks';
 
 type Side = 'h' | 'a';
 type Val = number | string | null;
@@ -45,13 +46,18 @@ export interface FmMatch {
   shots: FmShot[];
 }
 
-/** Pedido do jogo no FotMob (mesmos parâmetros em todo o lado, para partilhar a cache). */
+/** Estatísticas e eventos do jogo (Sportmonks; o mesmo pedido do momentum e do campo, partilhado pela cache). */
 export const fotmobMatch = (f: Fixture, fresh = false) =>
-  football<FmMatch>('fotmob/match', { fixture: f.fixture.id, ts: kickoffAt(f), home: f.teams.home.name, away: f.teams.away.name, league: f.league.id }, { fresh });
+  smMatch(f, fresh).then((r) => ({
+    ...r,
+    response: r.response.map(
+      (d): FmMatch => ({ id: d.id, state: d.phase === 'live' ? 'in' : d.phase, momentum: [], stats: smStats(d), events: smEvents(d), shots: [] }),
+    ),
+  }));
 
 // --- Estatísticas no formato da API-Football (para reutilizar os rótulos e as contas) ------------------
 
-/** Chave do FotMob → tipo da API-Football (as que não estão aqui ficam com a chave do FotMob). */
+/** Chave da estatística → tipo da API-Football. */
 const TYPE: Record<string, string> = {
   BallPossesion: 'Ball Possession',
   expected_goals: 'expected_goals',
@@ -76,7 +82,7 @@ const TYPE: Record<string, string> = {
 
 type TeamStats = NonNullable<Fixture['statistics']>[number];
 
-/** Estatísticas do FotMob como as da API-Football: [casa, fora]. "317 (89%)" dá passes certos e precisão. */
+/** Estatísticas como as da API-Football: [casa, fora]. "317 (89%)" dá passes certos e precisão. */
 export function fmStatistics(list: FmStat[], f: Fixture): [TeamStats, TeamStats] | null {
   if (!list.length) return null;
   const side = (k: 'h' | 'a'): TeamStats['statistics'] => {
@@ -100,7 +106,7 @@ export function fmStatistics(list: FmStat[], f: Fixture): [TeamStats, TeamStats]
   ];
 }
 
-/** Eventos do FotMob como os da API-Football. */
+/** Eventos como os da API-Football. */
 export function fmEvents(fm: FmMatch, f: Fixture): FixtureEvent[] {
   return fm.events.map((e) => ({
     time: { elapsed: e.m, extra: e.x || null },
@@ -118,8 +124,8 @@ export function fmEvents(fm: FmMatch, f: Fixture): FixtureEvent[] {
 }
 
 /**
- * Junta o FotMob ao jogo da API-Football: preenche eventos e estatísticas que faltem
- * e acrescenta o xG e as grandes oportunidades quando a API-Football não os tem.
+ * Junta as estatísticas e eventos da Sportmonks ao jogo: preenche o que falte
+ * e acrescenta o xG e as grandes oportunidades quando o detalhe não os tem.
  */
 export function withFotmob(f: Fixture, fm: FmMatch | null | undefined): Fixture {
   if (!fm) return f;

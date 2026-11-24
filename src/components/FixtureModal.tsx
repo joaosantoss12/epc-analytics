@@ -21,7 +21,6 @@ import { CardGlyph, CornerGlyph, GoalGlyph, PenMissGlyph, SubGlyph } from './Gly
 import { Pitch } from './Pitch';
 import { espnMomentum, Momentum } from './Momentum';
 import { LiveTracker, PredictedXI } from './LiveTracker';
-import { smMatch } from '../lib/sportmonks';
 import { Crest } from './LogoSelect';
 import { Modal } from './Modal';
 import { PreMatch } from './PreMatch';
@@ -107,7 +106,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
     () => (started ? football<Fixture>('fixtures', { id: base.fixture.id }, { fresh: fresh.current }) : Promise.resolve(null)),
     [base.fixture.id, started],
   );
-  // FotMob (sem quota da API-Football): preenche eventos e estatísticas que faltem e junta o xG.
+  // Sportmonks: preenche eventos e estatísticas que faltem e junta o xG.
   const fm = useAsync(() => (started ? fotmobMatch(base, fresh.current) : Promise.resolve(null)), [base.fixture.id, started]);
   const fmd = fm.data?.response[0];
   const raw = detail.data?.response[0];
@@ -606,34 +605,20 @@ const newestFirst = (events: FxEvent[]) => {
 };
 
 /**
- * Cantos dos lances da ESPN, no mesmo formato dos eventos da API-Football (que não os traz).
- * Mesmo pedido que o momentum (cache partilhada): não gasta a quota da API-Football.
+ * Cantos com minuto (lances da Sportmonks), no mesmo formato dos eventos da API-Football (que não os traz).
+ * Mesmo pedido que o momentum e as estatísticas (cache partilhada).
  */
 function useCorners(f: Fixture): { corners: FxEvent[]; missing: boolean } {
   const live = isLive(f);
-  const espn = useAsync(() => espnMomentum(f), [f.fixture.id]);
+  const sm = useAsync(() => espnMomentum(f), [f.fixture.id]);
   useEffect(() => {
     if (!live) return;
-    const t = setInterval(espn.refresh, 65_000);
+    const t = setInterval(sm.refresh, 65_000);
     return () => clearInterval(t);
-  }, [live, espn.refresh]);
-  const plays = espn.data?.response[0]?.plays ?? [];
-  const noPlays = !espn.loading && plays.length === 0;
-  // Sem lances da ESPN: cantos com minuto pela cronologia da Sportmonks (nas 30 ligas do plano).
-  const sm = useAsync(() => (noPlays ? smMatch(f) : Promise.resolve(null)), [f.fixture.id, noPlays, espn.data]);
-  const smCorners = (sm.data?.response[0]?.timeline ?? [])
-    .filter((t) => t.t === 'corner')
-    .map((t) => ({
-      time: { elapsed: t.m, extra: t.x || null },
-      team: t.s === 'h' ? f.teams.home : f.teams.away,
-      player: { name: 'Canto' },
-      assist: { name: null },
-      type: 'Corner',
-      detail: '',
-    }));
-  // Nem uma nem outra (ligas sem lances minuto a minuto): os cantos não têm minuto.
-  const missing = noPlays && !sm.loading && smCorners.length === 0;
-  if (noPlays) return { corners: smCorners, missing };
+  }, [live, sm.refresh]);
+  const plays = sm.data?.response[0]?.plays ?? [];
+  // Sem lances (fora das ligas do plano): os cantos não têm minuto.
+  const missing = !sm.loading && plays.length === 0;
   const corners = plays
     .filter((p) => p.k === 'corner-awarded')
     .map((p) => ({
@@ -1403,7 +1388,7 @@ function Stats({ f, half, fm }: { f: Fixture; half: Half; fm?: FmMatch }) {
     const pick = (r?: HalfStats) => r && { ...r, statistics: (half === '1' ? r.statistics_1h : r.statistics_2h) ?? [] };
     let h = pick(rows.find((r) => r.team.id === f.teams.home.id));
     let a = pick(rows.find((r) => r.team.id === f.teams.away.id));
-    // Sem estatísticas por parte na API-Football: usam-se as do FotMob.
+    // Sem estatísticas por parte no detalhe: usam-se as das tendências da Sportmonks.
     const fmHalf = fm && fmStatistics(half === '1' ? fm.stats.h1 : fm.stats.h2, f);
     if (!(h?.statistics.length && a?.statistics.length) && fmHalf) [h, a] = fmHalf;
     return (

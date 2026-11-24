@@ -169,7 +169,7 @@ function attacks(plays: Play[] | undefined, fm: FmMatch | undefined, from: numbe
  * Perigo no último terço de cada lado entre `from` e `to`, pesado pelo que costuma acabar em canto:
  * remate bloqueado (desvio → canto) 1.2, à baliza 1 (defesa para fora), ao poste 1.1, para fora 0.6, canto 1,
  * livre no meio-campo ofensivo 0.3 (bola parada perto da área), fora de jogo 0.25 (ataque à profundidade).
- * Sem lances ESPN usa os remates do FotMob: dentro da área ×1.25, mais o xG.
+ * Sem lances usa os remates do mapa de remates (se houver): dentro da área ×1.25, mais o xG.
  */
 function danger(plays: Play[] | undefined, fm: FmMatch | undefined, from: number, to: number) {
   const out = { home: 0, away: 0 };
@@ -194,7 +194,7 @@ function danger(plays: Play[] | undefined, fm: FmMatch | undefined, from: number
   return out;
 }
 
-/** Momentum oficial (FotMob) médio entre `from` e `to`: −1 (fora domina) a 1 (casa domina). */
+/** Momentum oficial médio entre `from` e `to`: −1 (fora domina) a 1 (casa domina). */
 function momentumAvg(fm: FmMatch | undefined, from: number, to: number) {
   const pts = (fm?.momentum ?? []).filter(([t]) => t > from && t <= to);
   return pts.length >= 4 ? pts.reduce((s, [, v]) => s + v, 0) / pts.length / 100 : null;

@@ -1,4 +1,4 @@
-// Lance a lance: cada remate, canto, falta, cartão e golo do jogo, com equipa e minuto (lances da ESPN).
+// Lance a lance: cada remate, canto, falta, cartão e golo do jogo, com equipa e minuto (lances da Sportmonks).
 // Usa os mesmos lances do momentum: não faz pedidos extra.
 import { useState } from 'react';
 import type { Fixture } from '../lib/football';
@@ -8,7 +8,7 @@ import type { EspnData } from './Momentum';
 
 type Play = EspnData['plays'][number];
 
-/** Nome em PT de cada tipo de lance da ESPN. */
+/** Nome em PT de cada tipo de lance. */
 function kindLabel(k: string) {
   if (k === 'own-goal') return 'Autogolo';
   if (k.startsWith('penalty')) return k.includes('scored') ? 'Golo de penálti' : 'Penálti falhado';

@@ -61,7 +61,7 @@ export default function Predictions() {
   const [added, setAdded] = useState<string | null>(null);
   const [favOnly, setFavOnly] = usePersisted('pred:favOnly', false);
   const [cols, setCols] = useColumns('predictions');
-  const { isFavorite } = useData();
+  const { isFavorite, isFavoriteTeam } = useData();
   const isFav = useFavoriteFixture();
   const res = useAsync(() => Promise.all(leagues.map(modelFixtures)), [leaguesKey]);
   const book = useBookmaker();
@@ -134,10 +134,10 @@ export default function Predictions() {
     () =>
       model
         ? [...model.teams.values()]
-            .filter((t) => !favOnly || isFavorite('league', league) || isFavorite('team', t.id))
+            .filter((t) => !favOnly || isFavorite('league', league) || isFavoriteTeam(t.id, t.name))
             .sort((a, b) => b.played - a.played || a.name.localeCompare(b.name))
         : [],
-    [model, favOnly, isFavorite, league],
+    [model, favOnly, isFavorite, isFavoriteTeam, league],
   );
 
   return (

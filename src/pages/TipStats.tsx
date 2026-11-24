@@ -168,7 +168,7 @@ const dueAt = (fx: FixtureLog) =>
 
 /**
  * Pede cada jogo por acabar (1 pedido à API-Football por jogo, uma vez: depois fica guardado) e liquida as tips.
- * Os cantos da 1ª parte vêm dos lances da ESPN, que não contam para a quota.
+ * Os cantos da 1ª parte vêm dos lances da Sportmonks, que não contam para a quota da API-Football.
  */
 async function settlePending(logs: Record<string, FixtureLog>, onStep: (left: number) => void) {
   const now = Date.now();

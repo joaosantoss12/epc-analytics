@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { football, isLive, kickoffAt, type Fixture } from '../lib/football';
+import { isLive, type Fixture } from '../lib/football';
 import { fotmobMatch, type FmMatch } from '../lib/fotmob';
+import { smMatch, smPlays } from '../lib/sportmonks';
 import { useAsync } from '../lib/useAsync';
 import { BlockedGlyph, CardGlyph, CornerGlyph, GoalGlyph, OffGlyph, OnGlyph, PenMissGlyph, PostGlyph } from './Glyphs';
 import { Icon } from './Icon';
 import { LivePitch } from './LivePitch';
 
 // Momentum: pressão 0–100 por minuto, a barra vai para o lado de quem pressiona.
-// Fonte principal: a curva de momentum do FotMob. Sem ela, calcula-se pelos lances da ESPN (remates, cantos, faltas…).
-// Os marcadores e o campo usam os lances da ESPN ou, em falta, os remates e eventos do FotMob.
+// Calcula-se pelos lances da Sportmonks (remates, cantos, faltas, cartões, golos), que também dão os marcadores e o campo.
 // Tudo pelo nosso servidor, sem gastar a quota da API-Football. Sem dados reais não se desenha nada (nada de estimativas).
 
 const HOME = 'bg-amber';
 const AWAY = 'bg-wait';
 
 type Side = 'h' | 'a';
-/** Lance como vem do servidor (ESPN). */
+/** Lance (montado a partir da Sportmonks). */
 interface Play {
   m: number;
   x: number;
@@ -63,7 +63,7 @@ interface Ev {
   who?: string;
 }
 
-/** Lances da ESPN → eventos. Numa falta, a pressão é de quem a sofre. */
+/** Lances → eventos. Numa falta, a pressão é de quem a sofre. */
 function fromEspn(plays: Play[]): Ev[] {
   const out: Ev[] = [];
   for (const p of plays) {
@@ -75,7 +75,7 @@ function fromEspn(plays: Play[]): Ev[] {
   return out;
 }
 
-/** Remates do FotMob como lances (já vêm do ponto de vista de quem ataca, como os da ESPN). */
+/** Remates do mapa de remates como lances (do ponto de vista de quem ataca). */
 export function fmPlays(fm: FmMatch): Play[] {
   return fm.shots.map((s) => ({
     m: s.m,
@@ -87,7 +87,7 @@ export function fmPlays(fm: FmMatch): Play[] {
   }));
 }
 
-/** Marcadores a partir do FotMob: remates do mapa de remates, golos (também autogolos) e cartões dos eventos. */
+/** Marcadores sem lances: remates do mapa de remates, golos (também autogolos) e cartões dos eventos. */
 function fromFotmob(fm: FmMatch): Ev[] {
   const out: Ev[] = fromEspn(fmPlays(fm).filter((p) => p.k !== 'goal'));
   for (const e of fm.events) {
@@ -97,7 +97,7 @@ function fromFotmob(fm: FmMatch): Ev[] {
   return out;
 }
 
-/** Barras a partir da curva do FotMob. Os descontos vêm comprimidos num ponto (45.5, 90.75…) que vale para todos eles. */
+/** Barras a partir de uma curva de momentum. Os descontos vêm comprimidos num ponto (45.5, 90.75…) que vale para todos eles. */
 function curveBars(curve: [number, number][], slots: Slot[], now: number) {
   const exact = new Map(curve.map(([m, v]) => [m, v]));
   return slots.map((s, i) => {
@@ -108,9 +108,9 @@ function curveBars(curve: [number, number][], slots: Slot[], now: number) {
   });
 }
 
-/** Pedido dos lances (mesmos parâmetros em todo o lado, para partilhar a cache). */
-export const espnMomentum = (f: Fixture) =>
-  football<EspnData>('espn/momentum', { fixture: f.fixture.id, ts: kickoffAt(f), home: f.teams.home.name, away: f.teams.away.name, league: f.league.id });
+/** Lances do jogo (Sportmonks; o mesmo pedido das estatísticas e do campo, partilhado pela cache). */
+export const espnMomentum = (f: Fixture, fresh = false) =>
+  smMatch(f, fresh).then((r) => ({ ...r, response: r.response.map((d): EspnData => smPlays(d)) }));
 
 /** Pressão ofensiva somada (pesos do momentum) de cada lado entre os minutos `from` e `to`. */
 export function threat(plays: Play[], from: number, to: number) {
@@ -189,7 +189,7 @@ export function Momentum({ f }: { f: Fixture }) {
   const data = espn.data?.response[0];
   const fmd = fm.data?.response[0];
   const curve = fmd?.momentum.length ? fmd.momentum : null;
-  // Lances para o campo e para os marcadores: ESPN se houver, senão os remates do FotMob.
+  // Lances para o campo e para os marcadores.
   const plays = data?.plays.length ? data.plays : fmd ? fmPlays(fmd) : [];
   if (!plays.length && !curve)
     return (
@@ -198,7 +198,7 @@ export function Momentum({ f }: { f: Fixture }) {
           <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-dim" />
           <span>
             <b className="font-semibold text-fg">Momentum indisponível.</b>{' '}
-            {data || fmd ? 'Ainda não há lances registados neste jogo.' : 'Nem o FotMob nem a ESPN têm lances deste jogo. É comum em taças e ligas secundárias.'}
+            {data || fmd ? 'Ainda não há lances registados neste jogo.' : 'A Sportmonks não tem lances deste jogo (só cobre as ligas do plano).'}
           </span>
         </p>
         <QuickStats f={f} evs={null} />
@@ -355,8 +355,8 @@ export function Momentum({ f }: { f: Fixture }) {
       <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-snug text-dim">
         <Icon name="info" className="mt-px h-3 w-3 shrink-0" />
         {curve
-          ? `Momentum do FotMob (pressão de cada equipa minuto a minuto). Marcadores: ${data?.plays.length ? 'ESPN' : 'FotMob'}.`
-          : 'Pressão calculada a partir dos remates, cantos e faltas no ataque já ocorridos (lances: ESPN). Golo = 100.'}
+          ? 'Momentum oficial (pressão de cada equipa minuto a minuto).'
+          : 'Pressão calculada a partir dos remates, cantos e faltas no ataque já ocorridos (lances: Sportmonks). Golo = 100.'}
       </p>
     </section>
     </>
@@ -443,7 +443,7 @@ function QuickStats({ f, evs }: { f: Fixture; evs: Ev[] | null }) {
   const val = (s: typeof hs | undefined, t: (typeof STAT_TYPES)[number], side: Side) => {
     const v = s?.statistics.find((x) => x.type === t.key)?.value;
     if (v != null) return Number(v) || 0;
-    // Sem estatísticas oficiais: conta-se pelos lances da ESPN, ou pelos cartões dos eventos.
+    // Sem estatísticas oficiais: conta-se pelos lances, ou pelos cartões dos eventos.
     if (evs) return evs.filter((e) => e.side === side && t.count.includes(e.kind)).length;
     const teamId = side === 'h' ? f.teams.home.id : f.teams.away.id;
     if (t.key === 'Yellow Cards' || t.key === 'Red Cards')

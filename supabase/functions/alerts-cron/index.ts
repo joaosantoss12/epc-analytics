@@ -1,7 +1,8 @@
 // Corre por cron a cada minuto (ver README). Lê os jogos ao vivo (1 pedido partilhado, cache 60s) e avalia os bots ativos.
 // Só usa marcador e minuto (vem no live=all): nenhum pedido extra por jogo.
 // De 5 em 5 minutos liquida os disparos pendentes com 1 pedido `fixtures?ids=` (até 20 jogos).
-import { admin, apiFootball, callApi, json } from '../_shared/apifootball.ts';
+import { admin, json } from '../_shared/apifootball.ts';
+import { dataCall, footballData } from '../_shared/data.ts';
 import { type BotConfig, type LiveGame, MAX_FIRES, marketName, matches, settle } from '../_shared/bots.ts';
 import { type PushMessage, type PushSub, sendPush } from '../_shared/push.ts';
 import { esc, sendTelegram } from '../_shared/telegram.ts';
@@ -82,7 +83,7 @@ Deno.serve(async (req) => {
   let hits = 0;
   let pushed = 0;
   if (rules.length) {
-    const live = await apiFootball('fixtures', { live: 'all' });
+    const live = await footballData('fixtures', { live: 'all' });
     cached = live.cached;
     all = (live.data as { response: Live[] }).response ?? [];
     const fixtures = all.filter((f) => ['1H', '2H', 'HT'].includes(f.fixture.status.short));
@@ -197,7 +198,7 @@ async function settlePending(live: Live[] | null) {
   ].slice(0, 20);
   if (!ids.length) return done;
 
-  const res = await callApi('fixtures', { ids: ids.join('-') });
+  const res = await dataCall('fixtures', { ids: ids.join('-') });
   if (res.error) return done;
   for (const f of (res.data!.response as Live[]) ?? []) {
     const st = f.fixture.status.short;
