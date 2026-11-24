@@ -1,11 +1,12 @@
-// Jogo ao vivo (Sportmonks): a bola a mexer no campo, com rasto e zona de perigo, mapa de território, replay do jogo
-// todo e os números até ao minuto escolhido. Mais o onze provável.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+// Jogo ao vivo (Sportmonks): só o momento atual, com a bola a mexer no campo, rasto e zona de perigo, mapa de
+// território e os números do jogo. Mais o onze provável.
+import { forwardRef, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isLive, type Fixture } from '../lib/football';
 import { clockLabel, predictedLineups, smMatch, trendAt, type SmMatch } from '../lib/sportmonks';
 import { useAsync } from '../lib/useAsync';
 import { CornerGlyph, OnGlyph } from './Glyphs';
 import { Icon } from './Icon';
+import { Crest } from './LogoSelect';
 import { Markings, Pitch } from './Pitch';
 
 const POLL_MS = 15_000;
@@ -14,8 +15,6 @@ const POLL_MS = 15_000;
  * frente e a bola nunca pára à espera de dados.
  */
 const LIVE_LAG = 25;
-/** Velocidades do replay (1× = tempo real). */
-const SPEEDS = [1, 4, 10] as const;
 /** Sem registos durante mais do que isto (ou mudança de parte): a bola salta em vez de atravessar o campo. */
 const GAP = 20;
 /** Enquanto a posição se repete, a bola já vai deslizando esta fração do caminho até à próxima. */
@@ -43,7 +42,7 @@ function zone(x: number, y: number, d: SmMatch) {
 // --- Trajetória -----------------------------------------------------------------------------------
 // A Sportmonks dá uma posição a cada ~5 s e muitas vezes repete a mesma durante 10–30 s. Juntamos as repetições num
 // só ponto (com início e fim) e desenhamos a bola a deslizar entre pontos, em "tempo virtual": as partes ficam
-// seguidas umas às outras (s de jogo), para o replay e o modo ao vivo serem só um número a avançar.
+// seguidas umas às outras (s de jogo), para o modo ao vivo ser só um número a avançar.
 
 interface Key {
   /** Tempo virtual em que a bola chega a esta posição e até quando lá fica (posição repetida). */
@@ -136,7 +135,7 @@ function posAt(tr: Track, v: number, motion: boolean) {
   return { x: k.x + dx * g - dy * arc * (68 / 105), y: k.y + dy * g + dx * arc * (105 / 68), still: u < hold ? 1 : Math.max(0, 1 - w * 3) };
 }
 
-/** Pequeno vaivém (em m) enquanto a jogada está numa zona, em tempo real (não acelera no replay). */
+/** Pequeno vaivém (em m) enquanto a jogada está numa zona, em tempo real. */
 function wander(t: number, amp: number) {
   return [((Math.sin(t * 1.7) + 0.5 * Math.sin(t * 3.1 + 1.3)) / 1.5) * amp, ((Math.sin(t * 1.3 + 0.7) + 0.5 * Math.sin(t * 2.6 + 2.1)) / 1.5) * amp * 0.8];
 }
@@ -155,123 +154,132 @@ export function LiveTracker({ f }: { f: Fixture }) {
 
   if (sm.loading && !d) return <div className="card mb-4 h-72 animate-pulse" aria-label="A carregar o jogo ao vivo" />;
   if (!d || d.phase === 'pre' || (!d.ball.length && !Object.keys(d.trends).length)) return null;
-  return <Tracker d={d} following={following} />;
+  return <Tracker d={d} f={f} following={following} />;
 }
 
-export function Tracker({ d, following }: { d: SmMatch; following: boolean }) {
+/** Zona da bola, para o ecrã só voltar a ser desenhado quando ela muda. */
+const zoneKey = (x: number, y: number) => {
+  const box = y >= 0.2 && y <= 0.8;
+  return x >= 0.843 && box ? 'H' : x <= 0.157 && box ? 'A' : x >= 2 / 3 ? 'h' : x <= 1 / 3 ? 'a' : 'm';
+};
+
+/** Emblema e nome de uma equipa, do lado do campo que defende. */
+function Side({ team, align }: { team: Fixture['teams']['home']; align: 'left' | 'right' }) {
+  return (
+    <span className={`flex min-w-0 flex-1 items-center gap-2 ${align === 'right' ? 'flex-row-reverse text-right' : ''}`}>
+      <Crest src={team.logo} size="sm" />
+      <span className="min-w-0 truncate text-xs font-semibold">{team.name}</span>
+    </span>
+  );
+}
+
+/** Só o momento atual: ao vivo a bola anda sozinha; com o jogo terminado fica o mapa de território. */
+export function Tracker({ d, f, following }: { d: SmMatch; f: Fixture; following: boolean }) {
   const pts = d.ball;
   const track = useMemo(() => buildTrack(pts), [pts]);
   const trackRef = useRef(track);
   trackRef.current = track;
   const motion = !reduced();
-  // Tempo virtual mostrado (avança a cada frame, sem re-render); `now` é a cópia para o resto do ecrã (4×/s).
+  // Tempo virtual da bola: avança a cada frame direto no SVG; o React só volta a desenhar quando muda o minuto ou a zona.
   const pos = useRef(following ? Math.max(track.v0, track.v1 - LIVE_LAG) : track.v1);
-  const [now, setNow] = useState(pos.current);
-  const [mode, setMode] = useState<'live' | 'paused' | 'playing'>(following ? 'live' : 'paused');
-  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(4);
-  const [view, setView] = useState<'ball' | 'heat'>('ball');
+  if (!following) pos.current = track.v1;
+  const [, setUi] = useState('');
+  const [pick, setView] = useState<'ball' | 'heat'>('ball');
+  const view = following ? pick : 'heat';
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const box = useRef<HTMLElement>(null);
   const ball = useRef<SVGGElement>(null);
   const trail = useRef<(SVGLineElement | null)[]>([]);
 
   useEffect(() => {
+    if (!following) return;
+    // Fora do ecrã (ou noutra aba) não se desenha nada; o relógio continua a contar.
+    let visible = true;
+    const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
+    if (box.current) io.observe(box.current);
     let raf = 0;
     let prev = performance.now();
-    let ui = 0;
+    let last = '';
     const frame = (t: number) => {
+      raf = requestAnimationFrame(frame);
       const dt = Math.min(0.25, (t - prev) / 1000);
       prev = t;
       const tr = trackRef.current;
       let v = pos.current;
-      if (mode === 'live') {
-        const behind = tr.v1 - LIVE_LAG - v;
-        // Tempo real; apanha o atraso aos poucos (ou de vez, se o separador esteve escondido) e abranda se se adiantar.
-        if (behind > 120) v = tr.v1 - LIVE_LAG;
-        else v += dt * (behind > 30 ? 2.5 : behind > 8 ? 1.3 : behind < -8 ? 0.6 : 1);
-        v = Math.min(v, tr.v1);
-        if (!following && v >= tr.v1) setMode('paused');
-      } else if (mode === 'playing') {
-        v += dt * speed;
-        if (v >= tr.v1) {
-          v = following ? Math.max(tr.v0, tr.v1 - LIVE_LAG) : tr.v1;
-          setMode(following ? 'live' : 'paused');
-        }
-      }
-      pos.current = v;
-      // Bola + rasto, direto no SVG.
+      const behind = tr.v1 - LIVE_LAG - v;
+      // Tempo real; apanha o atraso aos poucos (ou de vez, se o separador esteve escondido) e abranda se se adiantar.
+      if (behind > 120) v = tr.v1 - LIVE_LAG;
+      else v += dt * (behind > 30 ? 2.5 : behind > 8 ? 1.3 : behind < -8 ? 0.6 : 1);
+      pos.current = v = Math.max(tr.v0, Math.min(v, tr.v1));
+      if (!visible) return;
       const p = posAt(tr, v, motion);
-      if (p && ball.current) {
-        const [wx, wy] = motion && mode !== 'paused' ? wander(t / 1000, 0.25 + p.still * 0.75) : [0, 0];
-        const bx = Math.max(0.6, Math.min(104.4, p.x * 105 + wx));
-        const by = Math.max(0.6, Math.min(67.4, p.y * 68 + wy));
-        ball.current.setAttribute('transform', `translate(${bx.toFixed(2)} ${by.toFixed(2)})`);
-        let ax = bx;
-        let ay = by;
-        let gone = false;
-        for (let k = 0; k < TRAIL_N; k++) {
-          const el = trail.current[k];
-          if (!el) continue;
-          const at = v - ((k + 1) * TRAIL_S) / TRAIL_N;
-          const q: ReturnType<typeof posAt> = gone ? null : posAt(tr, at, motion);
-          const qx: number = (q?.x ?? 0) * 105;
-          const qy: number = (q?.y ?? 0) * 68;
-          gone = gone || !q || at < tr.v0 || Math.hypot(qx - ax, qy - ay) > 30;
-          if (gone) {
-            el.setAttribute('opacity', '0');
-            continue;
-          }
-          el.setAttribute('x1', ax.toFixed(2));
-          el.setAttribute('y1', ay.toFixed(2));
-          el.setAttribute('x2', qx.toFixed(2));
-          el.setAttribute('y2', qy.toFixed(2));
-          el.setAttribute('opacity', (0.5 * (1 - k / TRAIL_N)).toFixed(2));
-          ax = qx;
-          ay = qy;
+      if (!p) return;
+      const [part, sec] = clockOf(tr, v);
+      const key = `${part}|${Math.floor(sec / 60)}|${zoneKey(p.x, p.y)}`;
+      if (key !== last) {
+        last = key;
+        setUi(key);
+      }
+      if (viewRef.current !== 'ball' || !ball.current) return;
+      const [wx, wy] = motion ? wander(t / 1000, 0.25 + p.still * 0.75) : [0, 0];
+      const bx = Math.max(0.6, Math.min(104.4, p.x * 105 + wx));
+      const by = Math.max(0.6, Math.min(67.4, p.y * 68 + wy));
+      ball.current.setAttribute('transform', `translate(${bx.toFixed(2)} ${by.toFixed(2)})`);
+      let ax = bx;
+      let ay = by;
+      let gone = false;
+      for (let k = 0; k < TRAIL_N; k++) {
+        const el = trail.current[k];
+        if (!el) continue;
+        const at = v - ((k + 1) * TRAIL_S) / TRAIL_N;
+        const q: ReturnType<typeof posAt> = gone ? null : posAt(tr, at, motion);
+        const qx: number = (q?.x ?? 0) * 105;
+        const qy: number = (q?.y ?? 0) * 68;
+        gone = gone || !q || at < tr.v0 || Math.hypot(qx - ax, qy - ay) > 30;
+        if (gone) {
+          el.setAttribute('opacity', '0');
+          continue;
         }
+        el.setAttribute('x1', ax.toFixed(2));
+        el.setAttribute('y1', ay.toFixed(2));
+        el.setAttribute('x2', qx.toFixed(2));
+        el.setAttribute('y2', qy.toFixed(2));
+        el.setAttribute('opacity', (0.5 * (1 - k / TRAIL_N)).toFixed(2));
+        ax = qx;
+        ay = qy;
       }
-      if (t - ui > 250) {
-        ui = t;
-        setNow(v);
-      }
-      raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  }, [mode, speed, following, motion]);
+    return () => {
+      cancelAnimationFrame(raf);
+      io.disconnect();
+    };
+  }, [following, motion]);
 
+  const now = pos.current;
   const [part, sec] = clockOf(track, now);
+  const minute = Math.floor(sec / 60);
   const here = posAt(track, now, motion);
-  const cur: Pt | undefined = here ? [part, sec, here.x, here.y] : undefined;
-  const z = here ? zone(here.x, here.y, d) : null;
-  const atLive = following && mode === 'live';
-  const clock = cur ? clockLabel(part, Math.floor(sec)) : '';
-  const seen = view === 'heat' ? pts.filter((_, k) => track.vs[k] <= now) : [];
-  const goLive = () => {
-    pos.current = Math.max(track.v0, track.v1 - LIVE_LAG);
-    setNow(pos.current);
-    setMode('live');
-  };
+  const z = following && here ? zone(here.x, here.y, d) : null;
+  const clock = here ? clockLabel(part, Math.floor(sec)) : '';
+  const status = following ? (d.state === 'HT' ? 'Intervalo' : clock) : d.phase === 'post' ? 'Final' : clock;
 
   return (
-    <section className="card mb-4 overflow-hidden" aria-label="Jogo ao vivo: posição da bola">
-      <header className="flex items-center gap-2 border-b border-line px-4 py-2.5 text-xs">
-        <span className="h-2 w-2 shrink-0 rounded-full bg-amber" />
-        <span className="min-w-0 truncate font-semibold">{d.home.name}</span>
-        <span className="mx-auto flex shrink-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sub">
-          {atLive ? (
-            <>
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-win opacity-60 motion-reduce:hidden" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-win" />
-              </span>
-              <span className="text-win">Ao vivo</span>
-            </>
-          ) : (
-            <span>Replay</span>
+    <section ref={box} className="card mb-4 overflow-hidden" aria-label="Jogo ao vivo: posição da bola">
+      {/* Cada equipa do lado que defende: a casa ataca para a direita. */}
+      <header className="flex items-center gap-3 border-b border-line px-4 py-2.5">
+        <Side team={f.teams.home} align="left" />
+        <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sub">
+          {following && (
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-win opacity-60 motion-reduce:hidden" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-win" />
+            </span>
           )}
-          {cur && <span className="nums text-fg">· {d.state === 'HT' && atLive ? 'Intervalo' : clock}</span>}
+          <span className={`nums ${following ? 'text-win' : ''}`}>{status}</span>
         </span>
-        <span className="min-w-0 truncate text-right font-semibold">{d.away.name}</span>
-        <span className="h-2 w-2 shrink-0 rounded-full bg-wait" />
+        <Side team={f.teams.away} align="right" />
       </header>
 
       <div className="p-3 sm:p-4">
@@ -280,133 +288,119 @@ export function Tracker({ d, following }: { d: SmMatch; following: boolean }) {
             className={`flex min-h-[28px] flex-1 items-center gap-1.5 truncate rounded-lg px-2.5 text-xs font-semibold transition-colors ${
               view === 'ball' && z?.hot ? (z.side === 'h' ? 'bg-amber/15 text-amber' : 'bg-wait/15 text-wait') : 'text-sub'
             }`}
-            aria-live={atLive ? 'polite' : 'off'}
+            aria-live={following ? 'polite' : 'off'}
           >
             {view === 'ball' && z?.hot && <Icon name="zap" className="h-3.5 w-3.5 shrink-0" />}
             <span className="truncate">{view === 'heat' ? 'Onde a bola passou mais tempo' : (z?.text ?? '')}</span>
           </p>
-          <div className="flex shrink-0 rounded-lg bg-white/[0.04] p-0.5 text-[11px] font-semibold" role="group" aria-label="Vista do campo">
-            {(['ball', 'heat'] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setView(v)}
-                aria-pressed={view === v}
-                className={`min-h-[28px] rounded-md px-2.5 transition-colors ${view === v ? 'bg-white/10 text-fg' : 'text-sub hover:text-fg'}`}
-              >
-                {v === 'ball' ? 'Bola' : 'Território'}
-              </button>
-            ))}
-          </div>
+          {following && (
+            <div className="flex shrink-0 rounded-lg bg-white/[0.04] p-0.5 text-[11px] font-semibold" role="group" aria-label="Vista do campo">
+              {(['ball', 'heat'] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setView(v)}
+                  aria-pressed={view === v}
+                  className={`min-h-[28px] rounded-md px-2.5 transition-colors ${view === v ? 'bg-white/10 text-fg' : 'text-sub hover:text-fg'}`}
+                >
+                  {v === 'ball' ? 'Bola' : 'Território'}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="relative aspect-[105/68] w-full overflow-hidden rounded-xl border border-white/10 bg-[#1d6b3a]">
-          <Markings className="block" />
+          {/* Emblemas em marca de água, cada um no meio-campo que a equipa defende. */}
+          {[f.teams.home, f.teams.away].map((t, i) =>
+            t.logo ? (
+              <img
+                key={i}
+                src={t.logo}
+                alt=""
+                aria-hidden
+                loading="lazy"
+                className={`pointer-events-none absolute top-1/2 h-[30%] w-auto -translate-y-1/2 object-contain opacity-[0.12] ${i ? 'right-[13%]' : 'left-[13%]'}`}
+              />
+            ) : null,
+          )}
+          <Markings className="relative block" />
           <svg
             viewBox="0 0 105 68"
             className="absolute inset-0 h-full w-full"
             role="img"
             aria-label={view === 'heat' ? 'Mapa de território da bola' : `Bola aos ${clock}: ${z?.text ?? ''}`}
           >
-            {view === 'heat' && <Heat pts={seen} />}
-            <g style={{ display: view === 'heat' ? 'none' : undefined }}>
-              {/* Terço de ataque de quem tem a bola lá (a casa ataca para a direita). */}
-              <rect
-                x={z?.side === 'a' ? 0 : 70}
-                y={0}
-                width={35}
-                height={68}
-                fill={z?.side === 'a' ? AWAY_HEX : HOME_HEX}
-                opacity={!z?.side ? 0 : z.hot ? 0.2 : 0.09}
-                style={{ transition: 'opacity 400ms, fill 400ms' }}
-              />
-              {Array.from({ length: TRAIL_N }, (_, k) => (
-                <line
-                  key={k}
-                  ref={(el) => {
-                    trail.current[k] = el;
-                  }}
-                  stroke="#fff"
-                  strokeWidth={0.8 - (k / TRAIL_N) * 0.4}
-                  strokeLinecap="round"
-                  opacity={0}
+            {view === 'heat' && <Heat pts={pts} />}
+            {view === 'ball' && (
+              <g>
+                {/* Terço de ataque de quem tem a bola lá. */}
+                <rect
+                  x={z?.side === 'a' ? 0 : 70}
+                  y={0}
+                  width={35}
+                  height={68}
+                  fill={z?.side === 'a' ? AWAY_HEX : HOME_HEX}
+                  opacity={!z?.side ? 0 : z.hot ? 0.2 : 0.09}
+                  style={{ transition: 'opacity 400ms, fill 400ms' }}
                 />
-              ))}
-              {here && (
-                <g ref={ball} transform={`translate(${here.x * 105} ${here.y * 68})`}>
-                  <circle r={3.2} fill="#fff" opacity={0.18}>
-                    {motion && <animate attributeName="r" values="2.2;4;2.2" dur="1.6s" repeatCount="indefinite" />}
-                  </circle>
-                  <circle r={1.45} fill="#fff" stroke="#0B0F1A" strokeWidth={0.35} />
-                </g>
-              )}
-            </g>
+                {Array.from({ length: TRAIL_N }, (_, k) => (
+                  <line
+                    key={k}
+                    ref={(el) => {
+                      trail.current[k] = el;
+                    }}
+                    stroke="#fff"
+                    strokeWidth={0.8 - (k / TRAIL_N) * 0.4}
+                    strokeLinecap="round"
+                    opacity={0}
+                  />
+                ))}
+                {here && (
+                  <BallMark
+                    ref={ball}
+                    x={here.x * 105}
+                    y={here.y * 68}
+                  />
+                )}
+              </g>
+            )}
           </svg>
-          <span className="pointer-events-none absolute bottom-1.5 right-2 rounded bg-black/45 px-1.5 py-0.5 text-[10px] font-semibold text-white">{d.home.name} →</span>
-          <span className="pointer-events-none absolute bottom-1.5 left-2 rounded bg-black/45 px-1.5 py-0.5 text-[10px] font-semibold text-white">← {d.away.name}</span>
         </div>
 
-        {view === 'heat' && <Territory pts={seen} d={d} />}
+        {view === 'heat' && <Territory pts={pts} d={d} />}
 
-        {/* Replay: arrastar para qualquer momento; play em tempo real ou acelerado. */}
-        <div className="mt-3 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              if (mode !== 'paused') return setMode('paused');
-              if (pos.current >= track.v1 - 1) pos.current = track.v0;
-              setMode('playing');
-            }}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.06] text-fg transition-colors hover:bg-white/10"
-            aria-label={mode === 'paused' ? 'Ver replay' : 'Pausar'}
-          >
-            <Icon name={mode === 'paused' ? 'play' : 'pause'} className="h-4 w-4" />
-          </button>
-          {!atLive && (
-            <button
-              type="button"
-              onClick={() => setSpeed((s) => SPEEDS[(SPEEDS.indexOf(s) + 1) % SPEEDS.length])}
-              className="nums h-9 w-11 shrink-0 rounded-lg bg-white/[0.04] text-xs font-bold text-sub transition-colors hover:text-fg"
-              aria-label={`Velocidade do replay: ${speed}×`}
-            >
-              {speed}×
-            </button>
-          )}
-          <input
-            type="range"
-            min={Math.floor(track.v0)}
-            max={Math.ceil(track.v1)}
-            step={1}
-            value={Math.round(now)}
-            onChange={(e) => {
-              pos.current = Number(e.target.value);
-              setNow(pos.current);
-              if (mode === 'live') setMode('paused');
-            }}
-            aria-label="Momento do jogo"
-            aria-valuetext={clock}
-            className="h-9 min-w-0 flex-1 cursor-pointer accent-amber"
-          />
-          {following && !atLive ? (
-            <button type="button" onClick={goLive} className="min-h-[36px] shrink-0 rounded-lg bg-win/15 px-2.5 text-[11px] font-bold uppercase tracking-wide text-win">
-              Ao vivo
-            </button>
-          ) : (
-            <span className="nums w-12 shrink-0 text-right text-xs font-semibold text-sub">{clock}</span>
-          )}
-        </div>
+        <LiveStats d={d} part={following ? part : 99} minute={following ? minute : 998} />
 
-        <TrendStats d={d} cur={cur} />
-
-        <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-snug text-dim">
-          <Icon name="info" className="mt-px h-3 w-3 shrink-0" />
-          Posição registada a cada ~5 s pela Sportmonks; entre registos o movimento é suavizado.{' '}
-          {following ? 'Ao vivo a bola segue cerca de 25 s atrás do jogo, para nunca parar à espera de dados.' : 'Usa o play para rever o jogo.'}
-        </p>
+        {following && (
+          <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-snug text-dim">
+            <Icon name="info" className="mt-px h-3 w-3 shrink-0" />
+            Posição da bola registada a cada ~5 s pela Sportmonks, com o movimento suavizado entre registos.
+          </p>
+        )}
       </div>
     </section>
   );
 }
+
+/** A bola: a posição inicial só se aplica ao montar; depois quem a move é o loop de animação. */
+const BallMark = memo(
+  forwardRef<SVGGElement, { x: number; y: number }>(function BallMark({ x, y }, ref) {
+    const [start] = useState(`translate(${x.toFixed(2)} ${y.toFixed(2)})`);
+    return (
+      <g ref={ref} transform={start}>
+        <circle r={3} fill="#fff" opacity={0.16} />
+        <circle r={1.45} fill="#fff" stroke="#0B0F1A" strokeWidth={0.35} />
+      </g>
+    );
+  }),
+  () => true,
+);
+
+/** Números do jogo até ao minuto atual; só se recalculam quando o minuto muda ou chegam dados novos. */
+const LiveStats = memo(function LiveStats({ d, part, minute }: { d: SmMatch; part: number; minute: number }) {
+  return <TrendStats d={d} cur={[part, minute * 60, 0, 0]} />;
+});
 
 // --- Território -----------------------------------------------------------------------------------
 
