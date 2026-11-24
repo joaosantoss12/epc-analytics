@@ -84,7 +84,7 @@ export function Modal({
   // Portal para o <body>: um antepassado com transform/filtro (animações, blur) prende o `fixed` e o fundo não cobria o topo.
   return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-ink/35 pt-[env(safe-area-inset-top)] backdrop-blur-md sm:items-center sm:p-4 ${aside ? 'lg:gap-4' : ''}`}
+      className={`fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-ink/75 pt-[env(safe-area-inset-top)] sm:items-center sm:p-4 ${aside ? 'lg:gap-4' : ''}`}
       onClick={onClose}
     >
       {panel(0, title, heading, children)}

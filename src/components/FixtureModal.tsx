@@ -100,6 +100,9 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
   // Marcadores e amarelos (vêm das tips extra) para a aposta hardcore.
   const [players, setPlayers] = useState<PlayerTip[] | null>(null);
   const [ptab, setPtab] = useState<PredTab>(isLive(base) ? 'Ao vivo' : 'Resumo');
+  // Separadores pesados da Previsão só se montam na primeira visita (depois ficam, escondidos).
+  const opened = useRef(new Set<PredTab>());
+  opened.current.add(ptab);
   const logged = Object.keys(useTipLog(base.fixture.id)?.tips ?? {}).length;
   // O detalhe (eventos/estatísticas/onzes) só é pedido para jogos já começados.
   const fresh = useRef(false);
@@ -155,16 +158,22 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
   // A Previsão abre sempre ao lado do jogo: modelo da liga e confrontos diretos (1 pedido por jogo aberto, cache de 1 dia).
   const model = useAsync(() => modelFixtures(base.league.id), [base.league.id]);
   const h2h = useAsync(() => headToHead(base.teams.home.id, base.teams.away.id), [base.teams.home.id, base.teams.away.id]);
-  const m = model.data?.response.length ? buildModel(...modelInput(model.data)) : null;
-  const baseXg = m ? expectedGoals(m, f.teams.home.id, f.teams.away.id) : null;
-  const adj = baseXg && !h2h.loading ? h2hAdjust(baseXg, h2h.data?.response ?? [], f.teams.home.id) : null;
-  const pred = baseXg && adj && m ? predict(adj.home, adj.away, baseXg.sample, m.rho, m.cal) : null;
+  // O modelo da liga (com o teste às cegas) é pesado: só se recalcula quando chegam dados novos, não a cada render.
+  const m = useMemo(() => (model.data?.response.length ? buildModel(...modelInput(model.data)) : null), [model.data]);
+  const homeId = f.teams.home.id;
+  const awayId = f.teams.away.id;
+  const baseXg = useMemo(() => (m ? expectedGoals(m, homeId, awayId) : null), [m, homeId, awayId]);
+  const adj = useMemo(
+    () => (baseXg && !h2h.loading ? h2hAdjust(baseXg, h2h.data?.response ?? [], homeId) : null),
+    [baseXg, h2h.loading, h2h.data, homeId],
+  );
+  const pred = useMemo(() => (baseXg && adj && m ? predict(adj.home, adj.away, baseXg.sample, m.rho, m.cal) : null), [baseXg, adj, m]);
   const book = useBookmaker();
   // Odds da casa (1 pedido; cache de 1h). Num jogo já começado são as de pré-jogo,
   // comparáveis com a previsão (que também é de pré-jogo).
   const odds = useAsync(() => fixtureOdds(base.fixture.id, book.id), [base.fixture.id, book.id]);
   const bookLabel = started ? `${book.label} pré-jogo` : book.label;
-  const bo = marketOdds(odds.data?.response[0]);
+  const bo = useMemo(() => marketOdds(odds.data?.response[0]), [odds.data]);
   // Estatísticas por jogo (cantos/cartões) da loja do servidor: sem pedidos extra à API quando já existem.
   const matchStats = useAsync(() => leagueMatchStats(base.league.id), [base.league.id]);
   const ctx = useMemo(
@@ -173,22 +182,26 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
     [model.data, matchStats.data],
   );
   // Probabilidade final de cada mercado: modelo misturado com o mercado sem margem (onde a casa cota o mercado todo).
-  const fair = devig(bo);
-  const eng = { bt: m?.backtest, n: baseXg?.n ?? 0 };
+  const fair = useMemo(() => devig(bo), [bo]);
+  const eng = useMemo(() => ({ bt: m?.backtest, n: baseXg?.n ?? 0 }), [m, baseXg]);
   const final = (key: string, q: number, odd?: number) => assess(key, q, odd, fair, eng);
   const exp = useMemo(() => (ctx && adj ? fixtureExpected(ctx, f, [adj.home, adj.away]) : adj ? { goals: [adj.home, adj.away] as [number, number] } : null), [ctx, adj?.home, adj?.away, f]);
   const insight = ctx && adj ? fixtureInsight(ctx, f, [adj.home, adj.away]) : null;
   // Blocos de 15' de cada lado (minutos dos golos da loja do servidor): golo no fim e ritmo ao vivo.
   const timing = useMemo(() => (ctx ? matchTiming(ctx.goalTimes, f.teams.home.id, f.teams.away.id) : null), [ctx, f.teams.home.id, f.teams.away.id]);
-  const groups = (pred && exp ? marketGroups(f, pred, exp, bo, ctx?.disp, timing) : []).map((g) => ({
-    ...g,
-    rows: g.rows.map((row) => {
-      const a = final(row.key, row.q, row.odd);
-      return { ...row, q: a.p, model: row.q, market: a.market, conf: a.conf, tier: a.tier, kelly: a.kelly };
-    }),
-  }));
+  const groups = useMemo(
+    () =>
+      (pred && exp ? marketGroups(f, pred, exp, bo, ctx?.disp, timing) : []).map((g) => ({
+        ...g,
+        rows: g.rows.map((row) => {
+          const a = assess(row.key, row.q, row.odd, fair, eng);
+          return { ...row, q: a.p, model: row.q, market: a.market, conf: a.conf, tier: a.tier, kelly: a.kelly };
+        }),
+      })),
+    [f, pred, exp, bo, ctx, timing, fair, eng],
+  );
   // Com o mercado (título do grupo): o Top 5 leva uma linha de cada.
-  const rows = groups.flatMap((g) => g.rows.map((r) => ({ ...r, group: g.title })));
+  const rows = useMemo(() => groups.flatMap((g) => g.rows.map((r) => ({ ...r, group: g.title }))), [groups]);
   const p1x2 = pred ? Object.fromEntries((['home', 'draw', 'away'] as const).map((k) => [k, final(k, pred.p[k], bo[k])])) : null;
   const match = `${f.teams.home.name} vs ${f.teams.away.name}`;
   const live = isLive(f);
@@ -371,18 +384,22 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
           )}
 
           <div className={ptab === 'Mercados' ? 'space-y-5' : 'hidden'} role="tabpanel" aria-label="Mercados">
-            <Markets groups={groups} book={bookLabel} statsLoading={matchStats.loading} />
+            {opened.current.has('Mercados') && (
+              <>
+                <Markets groups={groups} book={bookLabel} statsLoading={matchStats.loading} />
 
-            {exp && <AsianLines pred={pred} exp={exp} disp={ctx?.disp} />}
+                {exp && <AsianLines pred={pred} exp={exp} disp={ctx?.disp} />}
 
-            {pred && book.id !== PINNACLE && (
-              <SharpCheck fixture={f.fixture.id} pred={pred} exp={ctx && exp ? exp : undefined} disp={ctx?.disp} bo={bo} book={bookLabel} started={started} />
+                {pred && book.id !== PINNACLE && (
+                  <SharpCheck fixture={f.fixture.id} pred={pred} exp={ctx && exp ? exp : undefined} disp={ctx?.disp} bo={bo} book={bookLabel} started={started} />
+                )}
+              </>
             )}
 
           </div>
 
           <div className={ptab === 'Histórico' ? 'space-y-5' : 'hidden'} role="tabpanel" aria-label="Histórico">
-            {logged ? (
+            {!opened.current.has('Histórico') ? null : logged ? (
               <TipHistory f={f} />
             ) : (
               <EmptyState icon="clock" title="Ainda sem tips">
@@ -433,7 +450,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
     >
       {/* Placar */}
       <div className="relative overflow-hidden rounded-2xl border border-line bg-gradient-to-b from-white/[0.04] to-transparent px-3 py-5">
-        <div className="pointer-events-none absolute inset-x-0 -top-16 mx-auto h-32 w-64 rounded-full bg-amber/10 blur-3xl" />
+        <div className="pointer-events-none absolute inset-x-0 -top-16 mx-auto h-40 w-80 bg-[radial-gradient(closest-side,rgba(245,179,0,0.12),transparent)]" />
         <FavStar kind="fixture" id={f.fixture.id} name={`${f.teams.home.name} vs ${f.teams.away.name}`} logo={f.league.logo} className="absolute right-2 top-2 z-10" />
         <div className="relative grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-center">
           <TeamHead team={f.teams.home} />
