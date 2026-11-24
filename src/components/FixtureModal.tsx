@@ -20,7 +20,7 @@ import { Flag } from './Flag';
 import { CardGlyph, CornerGlyph, GoalGlyph, PenMissGlyph, SubGlyph } from './Glyphs';
 import { Pitch } from './Pitch';
 import { espnMomentum, Momentum } from './Momentum';
-import { LiveTracker, PredictedXI } from './LiveTracker';
+import { PredictedXI } from './LiveTracker';
 import { Crest } from './LogoSelect';
 import { Modal } from './Modal';
 import { PreMatch } from './PreMatch';
@@ -516,10 +516,8 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
         {tab === 'Tabela' && <LeagueTable f={f} />}
 
         {tab === 'Eventos' && started && !detail.loading && (
-          <>
-            <LiveTracker f={f} />
-            <Momentum f={f} />
-          </>
+          // Campo com a bola ao vivo (LiveTracker) desligado por agora: com muitos jogos em simultâneo gasta demasiados pedidos.
+          <Momentum f={f} />
         )}
 
         {(tab === 'Eventos' || tab === 'Estatísticas') && started && !detail.loading && (
