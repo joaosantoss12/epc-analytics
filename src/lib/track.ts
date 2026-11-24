@@ -116,8 +116,25 @@ function countRequests() {
   };
 }
 
-/** Fecha o troço atual e envia-o (keepalive: chega mesmo a fechar o separador). */
-function flushStay(ids: { visitor: string; session: string }) {
+type Leave = { visitor: string; session: string; path: string; secs: number; requests: number };
+/** Troços por enviar: vão todos num só pedido quando o separador é escondido ou fechado (menos carga no servidor). */
+let pending: Leave[] = [];
+
+/** Fecha o troço atual e guarda-o; com `send`, envia tudo o que está pendente (keepalive: chega mesmo a fechar o separador). */
+function flushStay(ids: { visitor: string; session: string }, send = false) {
+  collect(ids);
+  if (!send || !pending.length || !realFetch || noTrack !== false) return;
+  const rows = pending;
+  pending = [];
+  void realFetch(`${supabaseUrl}/rest/v1/page_leaves`, {
+    method: 'POST',
+    keepalive: true,
+    headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify(rows),
+  }).catch(() => undefined);
+}
+
+function collect(ids: { visitor: string; session: string }) {
   if (!stay || !realFetch || noTrack !== false) return;
   const ms = stay.visibleMs + (stay.since != null ? Date.now() - stay.since : 0);
   const secs = Math.min(MAX_SECS, Math.round(ms / 1000));
@@ -126,12 +143,8 @@ function flushStay(ids: { visitor: string; session: string }) {
   stay.since = document.visibilityState === 'visible' ? Date.now() : null;
   stay.requests = 0;
   if (secs < 1 && row.requests === 0) return;
-  void realFetch(`${supabaseUrl}/rest/v1/page_leaves`, {
-    method: 'POST',
-    keepalive: true,
-    headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-    body: JSON.stringify(row),
-  }).catch(() => undefined);
+  // O keepalive tem limite de 64 KB: com muitas páginas sem esconder o separador, guarda só as últimas.
+  pending = [...pending, row].slice(-100);
 }
 
 let listening = false;
@@ -152,8 +165,8 @@ function startStay(path: string) {
   // Separador escondido ou fechado: envia o que já há; ao voltar, o tempo recomeça a contar.
   document.addEventListener('visibilitychange', () => {
     if (!stay) return;
-    if (document.visibilityState === 'hidden') flushStay(ids());
+    if (document.visibilityState === 'hidden') flushStay(ids(), true);
     else stay.since = Date.now();
   });
-  window.addEventListener('pagehide', () => stay && flushStay(ids()));
+  window.addEventListener('pagehide', () => stay && flushStay(ids(), true));
 }

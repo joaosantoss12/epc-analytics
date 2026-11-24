@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { norm } from '../lib/competitions';
 import { supabase } from '../lib/supabase';
 import { splitMarket, type Bankroll, type Bet, type BetInput, type Favorite, type FavKind, type ListItem, type ListKind, type Movement, type Profile } from '../lib/types';
@@ -93,8 +93,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const reload = useCallback(async () => {
+  const retry = useRef<{ n: number; timer?: ReturnType<typeof setTimeout> }>({ n: 0 });
+  const reload = useCallback(async (): Promise<void> => {
     if (!userId) return;
+    clearTimeout(retry.current.timer);
     const [p, b, m, bt, l, fv] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
       supabase.from('bankrolls').select('*').order('created_at'),
@@ -103,12 +105,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
       supabase.from('user_lists').select('id, kind, name').order('name'),
       supabase.from('favorites').select('id, kind, ref_id, name, logo').order('name'),
     ]);
-    setProfile(p.data ? nums(p.data as Profile, ['unit_value']) : null);
-    setBankrolls(((b.data as Bankroll[]) ?? []).map((r) => nums(r, ['initial_amount', 'goal'])));
-    setMovements(((m.data as Movement[]) ?? []).map((r) => nums(r, ['amount'])));
-    setBets(((bt.data as Bet[]) ?? []).map((r) => ({ ...nums(r, ['odd', 'stake', 'cashout_amount', 'profit']), ...cleanMarket(r) })));
-    setLists((l.data as ListItem[]) ?? []);
-    setFavorites((fv.data as Favorite[]) ?? []);
+    // Um pedido que falhou (servidor lento, timeout) não apaga o que já estava carregado: o perfil vazio escondia
+    // o plano e o admin, e as listas vazias pareciam apostas perdidas. Tenta-se de novo com espera crescente.
+    if (!p.error) setProfile(p.data ? nums(p.data as Profile, ['unit_value']) : null);
+    if (!b.error) setBankrolls(((b.data as Bankroll[]) ?? []).map((r) => nums(r, ['initial_amount', 'goal'])));
+    if (!m.error) setMovements(((m.data as Movement[]) ?? []).map((r) => nums(r, ['amount'])));
+    if (!bt.error) setBets(((bt.data as Bet[]) ?? []).map((r) => ({ ...nums(r, ['odd', 'stake', 'cashout_amount', 'profit']), ...cleanMarket(r) })));
+    if (!l.error) setLists((l.data as ListItem[]) ?? []);
+    if (!fv.error) setFavorites((fv.data as Favorite[]) ?? []);
+    const failed = [p, b, m, bt, l, fv].some((r) => r.error);
+    if (failed && retry.current.n < 5) {
+      const wait = 2000 * 2 ** retry.current.n++;
+      retry.current.timer = setTimeout(() => void reload(), wait);
+      return;
+    }
+    retry.current.n = 0;
     setLoading(false);
   }, [userId]);
 
@@ -118,7 +129,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       return;
     }
     setLoading(true);
+    retry.current.n = 0;
     void reload();
+    return () => clearTimeout(retry.current.timer);
   }, [userId, reload]);
 
   // Banca guardada que já não existe → volta a "todas".
