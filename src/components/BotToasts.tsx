@@ -14,6 +14,9 @@ interface Toast {
   market: string | null;
 }
 
+/** Avisos ao vivo dos bots: `true` volta a ligá-los (e reativar o Realtime em alert_hits, ver 0023). */
+const BOT_TOASTS = false;
+
 /** Aviso dentro da app quando um bot dispara (Realtime em `alert_hits`). Desaparece ao fim de 8s. */
 export function BotToasts() {
   const { session } = useAuth();
@@ -23,7 +26,8 @@ export function BotToasts() {
   const pro = planRank(profile) >= 2;
 
   useEffect(() => {
-    if (!uid || !pro) return;
+    // Desligado por agora (2026-11-24): o Realtime pesava demasiado na base de dados. Ver migração 0023.
+    if (!BOT_TOASTS || !uid || !pro) return;
     const names = new Map<string, string>();
     supabase
       .from('alert_rules')
