@@ -6,6 +6,8 @@ import { admin, cors, json } from '../_shared/apifootball.ts';
 import { grantOf, isStakely, PLANS, stripe, stripeReady, syncCustomer, type Plan, type Sub } from '../_shared/stripe.ts';
 
 const PORTAL_CONFIG = Deno.env.get('STRIPE_PORTAL_CONFIG') || undefined;
+/** Endereços oficiais do site: o retorno do Stripe vai para aquele de onde a pessoa veio. */
+const SITES = ['https://app-epc.vercel.app', 'https://stakely-alpha.vercel.app'];
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -17,8 +19,10 @@ Deno.serve(async (req) => {
   if (!user) return json({ error: 'Sessão inválida.' }, 401);
 
   const { action, plan, returnUrl } = await req.json().catch(() => ({}));
-  // APP_URL manda; o URL do browser só serve em dev (localhost), para não haver redirecionamentos abertos.
-  const local = typeof returnUrl === 'string' && /^http:\/\/localhost(:\d+)?$/.test(returnUrl) ? returnUrl : '';
+  // APP_URL manda; o URL do browser só serve se for localhost (dev) ou um dos endereços oficiais do site, para
+  // voltar ao mesmo endereço (a sessão fica por endereço) sem haver redirecionamentos abertos.
+  const local =
+    typeof returnUrl === 'string' && (/^http:\/\/localhost(:\d+)?$/.test(returnUrl) || SITES.includes(returnUrl)) ? returnUrl : '';
   const origin = (local || Deno.env.get('APP_URL') || '').replace(/\/$/, '');
   if (!origin) return json({ error: 'APP_URL não configurado.' }, 503);
 

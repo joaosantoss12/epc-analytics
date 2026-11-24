@@ -11,7 +11,7 @@ export const isIOSApp = isNative && Capacitor.getPlatform() === 'ios';
 export const canPurchase = !isIOSApp;
 
 /** Site público (para links que têm de abrir fora da app, ex.: política de privacidade). */
-export const SITE_URL = 'https://stakely-alpha.vercel.app';
+export const SITE_URL = 'https://app-epc.vercel.app';
 
 /** Para onde voltam o login com Google e os links dos emails, dentro da app. */
 export const AUTH_CALLBACK = 'app.stakely://auth-callback';
