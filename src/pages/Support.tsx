@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
-import { AgentBadge, StatusBadge, SupportThread } from '../components/SupportThread';
+import { StaffBubble, StatusBadge, SupportThread } from '../components/SupportThread';
 import { EmptyState, PageHeader, Segmented, SkeletonList } from '../components/ui';
-import { greeting, listAgents, myTickets, openTicket, STATUS_LABEL, type Agent, type Ticket, type TicketStatus } from '../lib/support';
+import { GREETING, myTickets, openTicket, STATUS_LABEL, type Ticket, type TicketStatus } from '../lib/support';
 
 type Filter = 'all' | TicketStatus;
 const when = (s: string) => new Date(s).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' });
@@ -43,7 +43,6 @@ export function TicketList({ list, selected, onSelect, staff = false }: { list: 
             {staff && <p className="truncate text-xs text-sub">{t.email ?? t.nickname ?? 'sem email'}</p>}
             <p className="flex flex-wrap items-center gap-1.5">
               <StatusBadge status={t.status} />
-              <AgentBadge name={t.agent_name} />
             </p>
           </button>
         </li>
@@ -137,22 +136,11 @@ export default function Support() {
   );
 }
 
-/** Novo pedido em formato chat: abre já com a saudação do agente; a primeira mensagem cria o pedido. */
+/** Novo pedido em formato chat: abre já com a saudação da equipa; a primeira mensagem cria o pedido. */
 function NewTicket({ onCancel, onCreated }: { onCancel: () => void; onCreated: (id: string) => void | Promise<void> }) {
-  const [agent, setAgent] = useState<Agent | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-
-  useEffect(() => {
-    listAgents().then(
-      (list) => {
-        const on = list.filter((a) => a.active);
-        setAgent(on.length ? on[Math.floor(Math.random() * on.length)] : { id: '', name: 'Equipa EPC', active: true });
-      },
-      () => setAgent({ id: '', name: 'Equipa EPC', active: true }),
-    );
-  }, []);
 
   async function send() {
     const body = text.trim();
@@ -163,32 +151,20 @@ function NewTicket({ onCancel, onCreated }: { onCancel: () => void; onCreated: (
     setBusy(true);
     setErr(null);
     try {
-      await onCreated(await openTicket(subject, body, agent?.id || null));
+      await onCreated(await openTicket(subject, body));
     } catch (e2) {
       setErr((e2 as Error).message);
       setBusy(false);
     }
   }
 
-  const name = agent?.name ?? '';
   return (
     <div className="card flex flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 truncate font-bold">Novo pedido</h2>
-        {agent && <AgentBadge name={name} />}
       </div>
       <div className="min-h-[200px] space-y-3 px-4 py-4">
-        {!agent ? (
-          <SkeletonList rows={1} />
-        ) : (
-          <div className="flex items-start gap-2.5">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-amber text-sm font-extrabold text-ink">{name.slice(0, 1).toUpperCase()}</span>
-            <div className="rounded-2xl rounded-tl-sm border border-amber/30 bg-amber-soft px-3.5 py-2.5 text-sm">
-              <p className="text-[11px] font-bold text-amber">{name}</p>
-              <p className="mt-0.5 text-fg">{greeting(name)}</p>
-            </div>
-          </div>
-        )}
+        <StaffBubble text={GREETING} />
       </div>
       <div className="space-y-2 border-t border-line p-3">
         <textarea
@@ -204,7 +180,7 @@ function NewTicket({ onCancel, onCreated }: { onCancel: () => void; onCreated: (
           aria-label="Mensagem"
         />
         <div className="flex flex-wrap items-center gap-2">
-          <button className="btn-primary min-h-[40px]" disabled={busy || !agent || !text.trim()} onClick={() => void send()}>
+          <button className="btn-primary min-h-[40px]" disabled={busy || !text.trim()} onClick={() => void send()}>
             <Icon name="send" className="h-4 w-4" /> {busy ? 'A enviar…' : 'Enviar'}
           </button>
           <button type="button" className="btn-ghost min-h-[40px]" onClick={onCancel}>

@@ -7,7 +7,7 @@ import { adminPrices, adminSetPrice, adminSetUser, adminUsers, type AdminUser } 
 import { PERIOD_MONTHS, type BillingPeriod, type PlanPrice } from '../lib/billing';
 import { PLAN_NAME, type PaidPlan } from '../lib/types';
 import { SupportThread } from '../components/SupportThread';
-import { allTickets, deleteAgent, listAgents, saveAgent, type Agent, type Ticket, type TicketStatus } from '../lib/support';
+import { allTickets, type Ticket, type TicketStatus } from '../lib/support';
 import { TicketFilter, TicketList } from './Support';
 
 const TipStats = lazy(() => import('./TipStats'));
@@ -296,8 +296,7 @@ function SupportAdmin() {
 
   return (
     <div className="space-y-6">
-      <PageHeader icon="send" title="Apoio" subtitle="Pedidos de todos os utilizadores. As respostas saem com o nome do agente do pedido." />
-      <Agents />
+      <PageHeader icon="send" title="Apoio" subtitle="Pedidos de todos os utilizadores. As respostas saem como Apoio EPC." />
       {err && (
         <p role="alert" className="text-sm text-loss">
           {err}
@@ -326,64 +325,3 @@ function SupportAdmin() {
   );
 }
 
-/** Nomes de quem ajuda: cada pedido novo fica com um agente ativo ao calhas. */
-function Agents() {
-  const [agents, setAgents] = useState<Agent[] | null>(null);
-  const [name, setName] = useState('');
-  const [err, setErr] = useState<string | null>(null);
-  const load = () => listAgents().then(setAgents, (e: Error) => setErr(e.message));
-  useEffect(() => {
-    void load();
-  }, []);
-  const run = (fn: () => Promise<void>) => {
-    setErr(null);
-    fn().then(load, (e: Error) => setErr(e.message));
-  };
-
-  return (
-    <div className="card space-y-3 p-4">
-      <p className="font-semibold">Agentes de apoio</p>
-      <p className="text-xs text-sub">Cada pedido novo fica com um agente ativo ao calhas, que se apresenta: "Olá, sou o … e estou aqui para te ajudar." Mudar o nome não muda os pedidos já abertos.</p>
-      <form
-        className="flex max-w-sm gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const n = name.trim();
-          if (n) run(() => saveAgent({ name: n, active: true }).then(() => setName('')));
-        }}
-      >
-        <input className="input flex-1" maxLength={40} placeholder="Novo agente" value={name} onChange={(e) => setName(e.target.value)} aria-label="Nome do novo agente" />
-        <button className="btn-ghost" type="submit" disabled={!name.trim()}>
-          <Icon name="plus" className="h-4 w-4" /> Adicionar
-        </button>
-      </form>
-      <ul className="flex flex-wrap gap-2">
-        {agents?.map((a) => (
-          <AgentChip key={a.id} a={a} onSave={(n) => run(() => saveAgent(n))} onDelete={() => run(() => deleteAgent(a.id))} />
-        ))}
-      </ul>
-      {err && <p className="text-xs text-loss">{err}</p>}
-    </div>
-  );
-}
-
-function AgentChip({ a, onSave, onDelete }: { a: Agent; onSave: (a: Agent) => void; onDelete: () => void }) {
-  const [name, setName] = useState(a.name);
-  const dirty = name.trim() !== a.name && name.trim().length > 0;
-  return (
-    <li className={`flex items-center gap-1.5 rounded-xl border border-line px-2 py-1.5 ${a.active ? '' : 'opacity-60'}`}>
-      <input className="input h-8 w-28 px-2 text-sm" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} aria-label="Nome do agente" />
-      {dirty && (
-        <button className="grid h-8 w-8 place-items-center rounded-lg text-win hover:bg-white/[0.06]" title="Guardar nome" onClick={() => onSave({ ...a, name: name.trim() })}>
-          <Icon name="check" className="h-4 w-4" />
-        </button>
-      )}
-      <label className="flex items-center gap-1 text-xs text-sub" title="Recebe pedidos novos">
-        <input type="checkbox" className="accent-amber" checked={a.active} onChange={(e) => onSave({ ...a, active: e.target.checked })} /> ativo
-      </label>
-      <button className="grid h-8 w-8 place-items-center rounded-lg text-dim hover:bg-white/[0.06] hover:text-loss" title="Apagar agente" onClick={onDelete}>
-        <Icon name="trash" className="h-4 w-4" />
-      </button>
-    </li>
-  );
-}
