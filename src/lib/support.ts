@@ -35,8 +35,14 @@ const must = <T>(r: { data: T | null; error: { message: string } | null }): T =>
   return r.data as T;
 };
 
-export const myTickets = async () =>
-  must(await supabase.from('support_tickets').select('id, user_id, subject, status, created_at, updated_at').order('updated_at', { ascending: false }).limit(200)) as Ticket[];
+/** Só os pedidos de quem tem a sessão (a RLS deixa os admins ler todos: aqui filtra-se sempre pelo próprio). */
+export async function myTickets() {
+  const uid = (await supabase.auth.getSession()).data.session?.user.id;
+  if (!uid) return [] as Ticket[];
+  return must(
+    await supabase.from('support_tickets').select('id, user_id, subject, status, created_at, updated_at').eq('user_id', uid).order('updated_at', { ascending: false }).limit(200),
+  ) as Ticket[];
+}
 export const ticketMessages = async (id: string) =>
   must(await supabase.from('support_messages').select('id, ticket_id, author, body, created_at').eq('ticket_id', id).order('id')) as TicketMessage[];
 export const openTicket = async (subject: string, body: string) => must(await supabase.rpc('support_open', { p_subject: subject, p_body: body })) as string;
