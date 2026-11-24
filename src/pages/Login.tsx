@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
+import { PlanBadge } from '../components/ui';
+import type { PaidPlan } from '../lib/types';
 import { APK_URL, InstallSheet, installed } from '../components/InstallApp';
 import { authRedirect, canPurchase, isIOSApp, isNative } from '../lib/native';
 import { appleNative, googleNative, onAuthResult } from '../lib/nativeAuth';
@@ -9,7 +11,7 @@ import { supabase } from '../lib/supabase';
 type Mode = 'login' | 'signup' | 'magic' | 'reset';
 
 /** Tudo o que a plataforma tem (as grátis primeiro). As Apostas Premium só aparecem onde se pode comprar. */
-const FEATURES = [
+const FEATURES: { icon: string; title: string; text: string; pro: boolean; plan?: PaidPlan; buy?: boolean }[] = [
   { icon: '📒', title: 'Gestão de Banca', text: 'Lucro, ROI e evolução da banca; regista, filtra e exporta as tuas apostas. Grátis.', pro: false },
   { icon: '📈', title: 'Evolução da Banca', text: 'O gráfico da tua banca ao longo do tempo, aposta a aposta.', pro: false },
   { icon: '📖', title: 'Guia e tutoriais', text: 'Cada página e funcionalidade explicada passo a passo, com exemplos.', pro: false },
@@ -23,13 +25,13 @@ const FEATURES = [
   { icon: '📋', title: 'Planeamento', text: 'Os jogos que batem nos teus filtros, com base no que as equipas fazem esta época.', pro: true },
   { icon: '⚡', title: 'Planeamento Live', text: 'Os melhores jogos para entrar ao vivo em golos, amarelos e cantos.', pro: true },
   { icon: '🏗️', title: 'Construtor de Múltiplas', text: 'Múltiplas com critérios reais, odds da tua casa e probabilidades do modelo.', pro: true },
-  { icon: '🔔', title: 'Alertas ao vivo', text: 'Bots com as tuas regras, avisos no telemóvel e Telegram.', pro: true },
+  { icon: '🔔', title: 'Alertas ao vivo', text: 'Bots com as tuas regras, avisos no telemóvel e Telegram.', pro: true, plan: 'master' as const },
   { icon: '🩺', title: 'Diagnóstico', text: 'O que as tuas apostas dizem sobre a forma como apostas.', pro: true },
   { icon: '🎟️', title: 'Apostas Premium EPC', text: 'As apostas premium do dia, escolhidas e explicadas pela equipa EPC.', pro: false, buy: true },
-].filter((f) => !('buy' in f) || canPurchase);
+].filter((f) => !f.buy || canPurchase);
 
 /** Separador do plano: as Apostas Premium (compra à parte) ficam com as pagas. */
-const inPlan = (f: (typeof FEATURES)[number], plan: 'free' | 'pro') => (plan === 'pro' ? f.pro || 'buy' in f : !f.pro && !('buy' in f));
+const inPlan = (f: (typeof FEATURES)[number], plan: 'free' | 'pro') => (plan === 'pro' ? f.pro || !!f.buy : !f.pro && !f.buy);
 
 export default function Login() {
   const [mode, setMode] = useState<Mode>('login');
@@ -158,7 +160,7 @@ export default function Login() {
                 <div className="flex items-center gap-2">
                   <span className="text-lg">{f.icon}</span>
                   <span className="font-semibold">{f.title}</span>
-                  {f.pro && <span className="ml-auto rounded bg-amber-soft px-1.5 py-0.5 text-[10px] font-bold text-amber">PRO</span>}
+                  {f.pro && <PlanBadge plan={f.plan ?? 'pro'} className="ml-auto rounded px-1.5 py-0.5 text-[10px]" />}
                 </div>
                 <p className="mt-1.5 text-sm text-sub">{f.text}</p>
               </div>
