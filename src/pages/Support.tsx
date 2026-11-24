@@ -99,25 +99,22 @@ export default function Support() {
         <SkeletonList rows={4} />
       ) : (
         list && (
-          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+          <div className={`grid items-start gap-5 ${ticket || creating ? 'lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]' : ''}`}>
             <div className={`space-y-3 ${ticket || creating ? 'hidden lg:block' : ''}`}>
               {list.length > 0 && <TicketFilter list={list} value={filter} onChange={setFilter} />}
               {list.length === 0 ? (
                 <EmptyState icon="send" title="Ainda não tens pedidos">
                   Carrega em <b>Novo pedido</b> e conta-nos o que precisas.
                 </EmptyState>
-              ) : shown.length === 0 ? (
-                <p className="text-sm text-sub">Nenhum pedido neste filtro.</p>
               ) : (
-                <TicketList list={shown} selected={selected} onSelect={select} />
+                shown.length > 0 && <TicketList list={shown} selected={selected} onSelect={select} />
               )}
             </div>
-            <div className={ticket || creating ? '' : 'hidden lg:block'}>
-              {(ticket || creating) && (
-                <button className="mb-3 inline-flex items-center gap-1 text-sm text-sub hover:text-fg lg:hidden" onClick={() => select(null)}>
-                  <Icon name="chevronLeft" className="h-4 w-4" /> Os meus pedidos
-                </button>
-              )}
+            {(ticket || creating) && (
+            <div>
+              <button className="mb-3 inline-flex items-center gap-1 text-sm text-sub hover:text-fg lg:hidden" onClick={() => select(null)}>
+                <Icon name="chevronLeft" className="h-4 w-4" /> Os meus pedidos
+              </button>
               {creating ? (
                 <NewTicket
                   onCancel={() => setCreating(false)}
@@ -126,12 +123,11 @@ export default function Support() {
                     select(id);
                   }}
                 />
-              ) : ticket ? (
-                <SupportThread key={ticket.id} ticket={ticket} onChange={() => void load()} />
               ) : (
-                list.length > 0 && <div className="card grid min-h-[200px] place-items-center p-6 text-center text-sm text-sub">Escolhe um pedido para ver a conversa.</div>
+                ticket && <SupportThread key={ticket.id} ticket={ticket} onChange={() => void load()} />
               )}
             </div>
+            )}
           </div>
         )
       )}
