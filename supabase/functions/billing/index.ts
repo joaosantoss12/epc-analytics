@@ -7,7 +7,7 @@ import { grantOf, isStakely, PLANS, stripe, stripeReady, syncCustomer, type Plan
 
 const PORTAL_CONFIG = Deno.env.get('STRIPE_PORTAL_CONFIG') || undefined;
 /** Endereços oficiais do site: o retorno do Stripe vai para aquele de onde a pessoa veio. */
-const SITES = ['https://epcanalytics.vercel.app', 'https://app-epc.vercel.app', 'https://stakely-alpha.vercel.app'];
+const SITES = ['https://epc-analytics-app.vercel.app', 'https://epcanalytics.vercel.app', 'https://app-epc.vercel.app', 'https://stakely-alpha.vercel.app'];
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
