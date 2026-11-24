@@ -29,21 +29,38 @@ const PAGES: PageGuide[] = [
       'Em “Nova aposta” registas simples, múltiplas, BetBuilders ou apostas em jogadores. Ao lado do mercado escolhes PRE (pré-jogo) ou LIVE (ao vivo).',
       'Os períodos (Sempre, 7 dias, 30 dias, Este mês, Este ano) mudam as estatísticas do topo.',
       'Mais abaixo tens a lista de apostas (pré-jogo com risco azul, ao vivo com risco amarelo). Clica com o botão direito numa aposta para a marcar como ganha, perdida ou anulada sem a abrir.',
-      'A meta, o gráfico de evolução, os rankings por mercado, casa e competição e o calendário estão em “Evolução Banca”.',
+      'A meta, o gráfico de evolução, os rankings e o calendário estão em “Evolução Banca” (vê abaixo).',
       'Nas Definições ficas só com os mercados que usas: os que escreves ficam guardados e podes tirar os predefinidos.',
     ],
     shots: [shot('banca', 'Resumo da banca com lucro, ROI, meta e evolução'), shot('banca-nova', 'Formulário de nova aposta'), shot('banca-lista', 'Lista de apostas com resultados e lucro')],
+  },
+  {
+    id: 'evolucao',
+    to: '/evolucao',
+    icon: 'trendUp',
+    title: 'Evolução Banca',
+    intro: 'Como a tua banca evoluiu, onde ganhas e perdes e o calendário de resultados. Usa as apostas que registas na Banca.',
+    steps: [
+      'Escolhe a banca e o período no topo: tudo o que está na página muda com eles.',
+      'O gráfico mostra o saldo aposta a aposta, com o eixo ajustado à variação para se ver bem cada subida e descida.',
+      'A meta mostra quanto falta para o objetivo que definiste em “Gerir banca”.',
+      'Os rankings dizem em que mercados, casas e competições ganhas e perdes mais.',
+      'No calendário cada dia tem a cor do resultado: toca num dia para ver as apostas dele.',
+    ],
+    shots: [shot('evolucao', 'Evolução da banca com gráfico, rankings e calendário')],
   },
   {
     id: 'jogos',
     to: '/jogos',
     icon: 'ball',
     title: 'Jogos',
-    intro: 'Resultados, eventos e previsões de todas as ligas. Toca num jogo para abrir o detalhe.',
+    intro: 'Resultados, eventos e previsões de todas as ligas, das principais às taças e provas europeias. Toca num jogo para abrir o detalhe.',
     steps: [
       'Escolhe o dia e filtra por liga; os jogos ao vivo aparecem primeiro.',
-      'No detalhe tens Pré-jogo, Análise, Tabela, Eventos e Estatísticas, e ao lado a Previsão do modelo.',
-      'Na Previsão vês probabilidades, odd justa e as melhores apostas, e podes mandar qualquer mercado para a Múltipla.',
+      'No detalhe tens Pré-jogo, Análise, Tabela, Eventos, Estatísticas e Onzes. Ao vivo, eventos e estatísticas atualizam-se a cada 10 segundos.',
+      'No Pré-jogo há também onde ver o jogo, ausências, meteorologia, treinadores, rivais, transferências, equipa da semana e tabela ao vivo.',
+      'Ao lado, a Previsão do modelo tem Resumo, Ao vivo, Jogadores, Mercados e Histórico, com probabilidades, odd justa e as melhores apostas.',
+      'A Antevisão com IA (antes do jogo) e a Análise com IA (ao vivo) explicam o jogo e escolhem até 4 apostas.',
       'O botão “Registar aposta” abre o formulário já preenchido com as equipas e a competição.',
     ],
     shots: [shot('jogos', 'Lista de jogos do dia'), shot('jogo', 'Detalhe de um jogo ao vivo com a Previsão', 650)],
@@ -98,11 +115,27 @@ const PAGES: PageGuide[] = [
     plan: 'elite',
     intro: 'Encontra os jogos certos para entrar ao vivo, com base no que as equipas fazem esta época.',
     steps: [
-      'Ajusta os filtros (mais de 2.5, ambas marcam, golo na 1.ª parte, cartões do árbitro…).',
+      'Ajusta os filtros (mais de 2.5, ambas marcam, golo na 1.ª parte, cantos, cartões do árbitro…).',
+      'Nos cantos vês o total esperado e as linhas +8.5, +9.5, +10.5 e +4.5 na 1.ª parte.',
       'Os jogos que passam em todos os filtros aparecem em baixo com as percentagens de cada equipa.',
-      'Guarda as combinações que usas mais em “Guardar filtro”.',
+      'Guarda as combinações que usas mais em “Guardar filtro” e limpa tudo com um toque.',
     ],
-    shots: [shot('live', 'Filtros de planeamento live e jogos encontrados')],
+    shots: [shot('live', 'Filtros de planeamento e jogos encontrados')],
+  },
+  {
+    id: 'planeamento-live',
+    to: '/planeamento-live',
+    icon: 'zap',
+    title: 'Planeamento Live',
+    plan: 'elite',
+    intro: 'Os jogos do dia com melhor perfil para entrar ao vivo em golos, amarelos e cantos, a partir do que as equipas fizeram esta época.',
+    steps: [
+      'Escolhe as ligas e o período (hoje, amanhã, 3 ou 7 dias) e, por baixo, o mercado: golos, amarelos ou cantos.',
+      'Escolhe a linha (por exemplo +2 golos no jogo ou +0.5 golos na 1.ª parte) e ajusta a média mínima e o mínimo de jogos.',
+      'Os jogos encontrados vêm por melhor média ou por hora, com as médias de cada equipa e a % de jogos em que a linha bateu.',
+      'Abre um jogo para o seguir ao vivo com a Previsão e a Análise com IA.',
+    ],
+    shots: [shot('planeamento-live', 'Planeamento Live com os melhores jogos para entrar ao vivo')],
   },
   {
     id: 'construtor',
@@ -127,9 +160,10 @@ const PAGES: PageGuide[] = [
     plan: 'master',
     intro: 'Bots que vigiam os jogos ao vivo pelo marcador e pelo minuto e te avisam na app e no telemóvel.',
     steps: [
-      'Carrega em “Novo bot” e define as regras (minuto, resultado, ligas…).',
-      'Edita, duplica ou apaga bots a qualquer momento.',
+      'Carrega em “Novo bot” e define as regras em 4 passos: bot e mercado, onde e quando, ao vivo (minuto e resultado) e notificações.',
+      'Edita, duplica ou apaga bots a qualquer momento; o mercado serve para medir a % de acerto de cada bot.',
       'Em “Últimos disparos” vês os jogos que acionaram cada bot.',
+      'Na Comunidade há um ranking de bots: clona os melhores para a tua conta ou partilha os teus.',
     ],
     shots: [shot('alertas', 'Lista de bots de alertas')],
   },
@@ -156,6 +190,7 @@ const PAGES: PageGuide[] = [
       'Para entrares no ranking, torna a tua banca pública em Definições.',
       'O ranking pede um mínimo de apostas fechadas e ordena por ROI.',
       'Toca num jogador para ver o perfil público dele.',
+      'No ranking de bots vês os bots partilhados com o acerto de cada um e podes cloná-los (MASTER).',
     ],
     shots: [shot('comunidade', 'Ranking da comunidade')],
   },
@@ -193,9 +228,23 @@ const PAGES: PageGuide[] = [
     steps: [
       'Nickname, liga e equipa favoritas.',
       'Favoritos de ligas e desportos, que aparecem primeiro em todo o lado.',
+      'Os teus mercados: os que escreves ficam guardados e podes tirar os predefinidos que não usas.',
       'Banca pública, casa das odds, mostrar valores em euros ou unidades, subscrição e Telegram.',
     ],
     shots: [shot('definicoes', 'Definições de perfil e favoritos')],
+  },
+  {
+    id: 'apoio',
+    to: '/apoio',
+    icon: 'send',
+    title: 'Apoio',
+    intro: 'Fala connosco em formato chat: dúvidas, problemas com a conta ou pagamentos, sugestões. Só tu vês os teus pedidos.',
+    steps: [
+      '“Novo pedido” abre uma conversa: escreve o problema e carrega em Enviar.',
+      'A equipa responde como Apoio EPC no mesmo chat; o estado do pedido passa de “A aguardar resposta” a “Aberto”.',
+      'Filtra os teus pedidos por estado e toca num para ver a conversa e responder.',
+    ],
+    shots: [shot('apoio', 'Página de Apoio com a lista de pedidos e a conversa')],
   },
 ];
 
@@ -208,6 +257,18 @@ interface Feature {
 }
 
 const FEATURES: Feature[] = [
+  {
+    icon: 'sparkles',
+    title: 'Análise com IA num jogo',
+    steps: [
+      'Abre um jogo e vai à Previsão: “Antevisão com IA” antes do jogo, “Análise com IA” ao vivo.',
+      'A IA lê as estatísticas, a forma, a classificação e as odds, explica o que espera e escolhe até 4 apostas com o porquê.',
+      'Em Mercados podes pedir à IA para avaliar só um mercado (por exemplo cantos ou ambas marcam).',
+      'Se alguém já analisou o jogo há pouco, vês essa análise sem gastar a tua. Por dia: 1 no gratuito e no PRO, 3 no MASTER e 5 no ELITE.',
+    ],
+    shot: shot('jogo', 'Detalhe de um jogo ao vivo com a Previsão', 650),
+    to: '/jogos',
+  },
   {
     icon: 'ticket',
     title: 'Registar uma aposta a partir de um jogo',
@@ -255,6 +316,12 @@ const FEATURES: Feature[] = [
     title: 'Notificações e Telegram',
     steps: ['Os bots de Alertas avisam-te na app e no telemóvel.', 'Em Definições → Telegram ligas a tua conta para receberes os alertas também lá.'],
     to: '/definicoes',
+  },
+  {
+    icon: 'send',
+    title: 'Pedir ajuda',
+    steps: ['No menu, carrega em Apoio e depois em “Novo pedido”.', 'Escreve o que se passa: a primeira linha fica como assunto.', 'Recebes a resposta no mesmo chat; podes responder até o pedido ficar resolvido.'],
+    to: '/apoio',
   },
 ];
 
