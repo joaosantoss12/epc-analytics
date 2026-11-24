@@ -86,7 +86,7 @@ export function SupportThread({ ticket, staff = false, onChange }: { ticket: Tic
                 <div key={m.id} className="flex items-start gap-2.5">
                   <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-amber text-sm font-extrabold text-ink">{ticket.agent_name.slice(0, 1).toUpperCase()}</span>
                   <div className="rounded-2xl rounded-tl-sm border border-amber/30 bg-amber-soft px-3.5 py-2.5 text-sm">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-amber">Sistema</p>
+                    <p className="text-[11px] font-bold text-amber">{ticket.agent_name}</p>
                     <p className="mt-0.5 text-fg">{m.body}</p>
                   </div>
                 </div>
