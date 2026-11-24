@@ -100,6 +100,8 @@ export function AiPanel({
   const [error, setError] = useState<string | null>(null);
   const [left, setLeft] = useState<number | null>(answer?.left ?? null);
   const [added, setAdded] = useState<Set<string>>(new Set());
+  /** Com 2.ª opinião: 0 = Análise 1, 1 = Análise 2. */
+  const [tab, setTab] = useState(0);
   /** O pensamento da análise em curso e se a IA já passou a escrever a resposta. */
   const [thought, setThought] = useState('');
   const [writing, setWriting] = useState(false);
@@ -113,6 +115,10 @@ export function AiPanel({
   const done = !reuse && answer?.stamp === stamp;
   const live = mode !== 'pre';
   const force = mode === 'force';
+  /** A análise à vista (a 1.ª ou a 2.ª opinião) e as apostas em que as duas IAs concordam. */
+  const alt = answer?.alt ?? null;
+  const view = answer ? (tab === 1 && alt ? alt : answer) : null;
+  const agree = new Set(alt && answer ? alt.picks.map((p) => p.key).filter((k) => answer.picks.some((q) => q.key === k)) : []);
 
   // Ao abrir o jogo, mostra a última análise feita (por qualquer utilizador), sem gastar.
   useEffect(() => {
@@ -120,7 +126,10 @@ export function AiPanel({
     let on = true;
     aiPeek(mode, fixture, market).then((p) => {
       if (!on || asked.current) return;
-      if (p.answer) setAnswer(p.answer);
+      if (p.answer) {
+        setAnswer(p.answer);
+        setTab(0);
+      }
       if (p.left != null) setLeft(p.left);
     });
     return () => {
@@ -149,6 +158,7 @@ export function AiPanel({
       return;
     }
     setAnswer(r);
+    setTab(0);
     setLeft(r.left);
     setAdded(new Set());
     onAnswer(r);
@@ -252,18 +262,38 @@ export function AiPanel({
       ) : (
         answer && (
           <div className="border-t border-line" aria-live="polite">
+            {alt && (
+              <div className="flex items-center gap-1 border-b border-line px-3 pt-2" role="tablist" aria-label="Duas análises de IAs diferentes">
+                {['Análise 1', 'Análise 2'].map((label, i) => (
+                  <button
+                    key={label}
+                    role="tab"
+                    aria-selected={tab === i}
+                    onClick={() => setTab(i)}
+                    className={`-mb-px min-h-[40px] border-b-2 px-3 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber ${
+                      tab === i ? 'border-amber text-fg' : 'border-transparent text-dim hover:text-sub'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                <span className="ml-auto pb-1 text-[11px] text-dim">
+                  {agree.size ? `Concordam em ${agree.size} ${agree.size === 1 ? 'aposta' : 'apostas'}` : 'Duas IAs, duas leituras'}
+                </span>
+              </div>
+            )}
             <div className="px-3 py-3">
               <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-amber">{t.eyebrow}</p>
-              <p className="text-sm leading-snug">{answer.read}</p>
+              <p className="text-sm leading-snug">{view!.read}</p>
             </div>
-            {!answer.picks.length ? (
+            {!view!.picks.length ? (
               <p className="flex items-center gap-2 border-t border-line px-3 py-4 text-xs text-sub">
                 <Icon name="shield" className="h-4 w-4 shrink-0 text-dim" />
                 {t.empty}
               </p>
             ) : (
               <ul className="border-t border-line [&>li+li]:border-t [&>li]:border-line">
-                {answer.picks.map((p) => {
+                {view!.picks.map((p) => {
                   const o = pool.get(p.key);
                   const st = STRENGTH[p.strength] ?? STRENGTH.média;
                   return (
@@ -276,6 +306,11 @@ export function AiPanel({
                             {st.label}
                           </span>
                           <span className="rounded bg-white/[0.06] px-1.5 py-px text-[10px] font-semibold text-sub">{p.signal}</span>
+                          {agree.has(p.key) && (
+                            <span title="As duas IAs escolheram esta aposta" className="inline-flex items-center gap-1 rounded bg-win-soft px-1.5 py-px text-[10px] font-bold text-win">
+                              <Icon name="check" className="h-3 w-3" /> As 2 IAs
+                            </span>
+                          )}
                         </p>
                         <p className="mt-1 text-xs leading-snug text-sub">{p.reason}</p>
                         {o ? (
@@ -328,7 +363,7 @@ export function AiPanel({
                 })}
               </ul>
             )}
-            {answer.thought && (
+            {answer.thought && tab === 0 && (
               <details className="group border-t border-line">
                 <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 px-3 text-xs font-semibold text-sub hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber [&::-webkit-details-marker]:hidden">
                   <Icon name="chevronRight" className="h-4 w-4 transition-transform group-open:rotate-90 motion-reduce:transition-none" />

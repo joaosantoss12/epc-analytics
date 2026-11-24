@@ -81,7 +81,7 @@ type Gen = { answer: Answer; thought?: string } | { error: string; status: numbe
 /** O que a análise vai mostrando enquanto corre: bocados do resumo do pensamento e o início da escrita. */
 type Step = { type: 'thought'; text: string } | { type: 'writing' };
 /** O que fica na cache e vai para o cliente: a análise validada e o resumo do pensamento (só a Gemini o dá). */
-type Saved = Answer & { thought?: string };
+type Saved = Answer & { thought?: string; alt?: Answer };
 
 /** `force`: ao vivo, mas só com as linhas do mercado que o utilizador escolheu forçar. */
 type Mode = 'live' | 'pre' | 'force';
@@ -486,11 +486,11 @@ const COMPAT: Record<'groq' | 'cerebras' | 'openrouter' | 'mistral', Compat & { 
     strict: (m) => OSS(m) || /kimi|llama-4/.test(m),
     extra: (m, mode) => (OSS(m) ? { reasoning_effort: mode === 'pre' ? 'medium' : 'low', include_reasoning: false } : /qwen3/.test(m) ? { reasoning_effort: 'none' } : {}),
   },
-  // Grátis: ~1 milhão de tokens/dia por modelo, 30 pedidos/min, contexto curto no plano grátis.
+  // Grátis: 1 milhão de tokens/dia, 5 pedidos/min e 30 mil tokens/min. Corre em paralelo como 2.ª opinião.
   cerebras: {
     url: 'https://api.cerebras.ai/v1/chat/completions',
     budget: 7500,
-    models: modelsOf('cerebras', ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b', 'llama3.1-8b']),
+    models: modelsOf('cerebras', ['gpt-oss-120b', 'qwen-3.8-27b']),
     strict: () => true,
     extra: (m, mode) => (OSS(m) ? { reasoning_effort: mode === 'pre' ? 'medium' : 'low' } : {}),
   },
@@ -647,12 +647,13 @@ async function bench(slot: Slot, f: Fail) {
 }
 
 /** Corre a cadeia até um slot responder; os pagos só enquanto o teto `AI_PAID_DAILY` deixar. */
-async function chain(mode: Mode, snapshot: string, options: Opt[], content: string, paidLeft: boolean, step?: (s: Step) => void): Promise<Gen & { paid?: boolean; by?: string }> {
+async function chain(mode: Mode, snapshot: string, options: Opt[], content: string, paidLeft: boolean, step?: (s: Step) => void, lane?: (p: Provider) => boolean): Promise<Gen & { paid?: boolean; by?: string }> {
   const t0 = Date.now();
   const skip = await benchedNow();
   let last: Fail = { error: 'A IA está cheia neste momento. Tenta daqui a uns minutos.', status: 503 };
   let tried = 0;
   for (const slot of SLOTS) {
+    if (lane && !lane(slot.provider)) continue;
     if (skip.has(slot.id) || (benched.get(slot.id) ?? 0) > Date.now()) continue;
     const paid = PAID.includes(slot.provider);
     if (paid && !paidLeft) continue;
@@ -779,27 +780,43 @@ Deno.serve(async (req) => {
 
   const paidUsed = await count(paidKey);
   let gotPaid = false;
-  const generate = async (step?: (s: Step) => void): Promise<Gen> => {
-    const r = await chain(mode, snapshot, options, content, paidUsed < PAID_DAILY, step);
-    if ('answer' in r && r.paid) gotPaid = true;
-    return r;
+  /**
+   * 2.ª opinião: a Cerebras corre à parte, ao mesmo tempo que o resto da cadeia (Groq primeiro). Se as duas
+   * responderem, vão as duas análises; se uma falhar (limite, erro), vai só a outra.
+   */
+  const SECOND: Provider = 'cerebras';
+  const dual = ORDER.includes(SECOND) && ORDER.some((p) => p !== SECOND);
+  const generate = async (step?: (s: Step) => void): Promise<Gen & { alt?: Answer }> => {
+    const paidLeft = paidUsed < PAID_DAILY;
+    const [a, b] = await Promise.all([
+      chain(mode, snapshot, options, content, paidLeft, step, dual ? (p) => p !== SECOND : undefined),
+      dual ? chain(mode, snapshot, options, content, false, undefined, (p) => p === SECOND) : Promise.resolve(null),
+    ]);
+    if ('answer' in a) {
+      if (a.paid) gotPaid = true;
+      return b && 'answer' in b ? { ...a, alt: b.answer } : a;
+    }
+    return b && 'answer' in b ? b : a;
   };
 
-  /** Valida a resposta, guarda-a na cache e conta a análise: o corpo para o cliente e o código HTTP. */
-  const finish = async (gen: Gen): Promise<{ out: Record<string, unknown>; status: number }> => {
-    if ('error' in gen) return { out: { error: gen.error }, status: gen.status };
-    const answer = gen.answer;
-    // Só chaves da lista, sem repetidas, no máximo 4 (o esquema não fecha as chaves: é aqui que se confirma).
-    const allowed = new Set(keys);
+  /** Só chaves da lista, sem repetidas, no máximo 4 (o esquema não fecha as chaves: é aqui que se confirma). */
+  const allowed = new Set(keys);
+  const signals = SIGNALS[mode];
+  const tidy = (answer: Answer): Answer => {
     const seen = new Set<string>();
-    const signals = SIGNALS[mode];
     const picks = (Array.isArray(answer.picks) ? answer.picks : [])
       .filter((p) => allowed.has(p?.key) && !seen.has(p.key) && seen.add(p.key))
       .slice(0, maxPicks(mode))
       .map((p) => ({ key: p.key, reason: str(p.reason, 400), signal: signals.includes(p.signal) ? p.signal : 'outro', strength: STRENGTHS.includes(p.strength) ? p.strength : 'média' }));
+    return { read: str(answer.read, 400), picks };
+  };
+
+  /** Valida a resposta, guarda-a na cache e conta a análise (as duas opiniões contam como uma). */
+  const finish = async (gen: Gen & { alt?: Answer }): Promise<{ out: Record<string, unknown>; status: number }> => {
+    if ('error' in gen) return { out: { error: gen.error }, status: gen.status };
     // O pensamento guarda as mudanças de linha (vem em parágrafos com títulos a **negrito**).
     const thought = (gen.thought ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, MAX_THOUGHT);
-    const saved: Saved = { read: str(answer.read, 400), picks, ...(thought ? { thought } : {}) };
+    const saved: Saved = { ...tidy(gen.answer), ...(thought ? { thought } : {}), ...(gen.alt ? { alt: tidy(gen.alt) } : {}) };
     const at = new Date().toISOString();
     await Promise.all([
       admin.from('api_cache').upsert({ key: cacheKey, data: saved, fetched_at: at }),

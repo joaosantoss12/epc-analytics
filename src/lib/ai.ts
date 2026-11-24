@@ -64,6 +64,8 @@ export interface AiAnswer {
   /** Veio já feita, ao abrir o jogo (a última análise deste jogo); `mine` se foi este utilizador que a pediu. */
   shared?: boolean;
   mine?: boolean;
+  /** 2.ª opinião (outra IA, ao mesmo tempo): só vem quando as duas responderam. */
+  alt?: { read: string; picks: AiPick[] };
 }
 
 export type AiResult = AiAnswer | { error: string; left?: number };
