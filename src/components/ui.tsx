@@ -8,7 +8,7 @@ const PLANS_FROM: Record<PaidPlan, string> = { pro: 'PRO, MASTER e ELITE', maste
 /** Plano mínimo de uma ferramenta: "PRO+" (todos os planos pagos), "MASTER+" (MASTER e ELITE) ou "ELITE". */
 export function PlanBadge({ plan, className = 'rounded-md px-1.5 py-0.5 text-[10px]' }: { plan: PaidPlan; className?: string }) {
   return (
-    <span title={`Incluído nos planos ${PLANS_FROM[plan]}`} className={`${className} shrink-0 bg-amber-soft font-bold tracking-wider text-amber`}>
+    <span title={plan === 'elite' ? 'Só no plano ELITE' : `Incluído nos planos ${PLANS_FROM[plan]}`} className={`${className} shrink-0 bg-amber-soft font-bold tracking-wider text-amber`}>
       {planLabel(plan)}
     </span>
   );

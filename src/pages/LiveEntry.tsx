@@ -221,7 +221,7 @@ export default function LiveEntry() {
       <PageHeader
         icon="zap"
         title="Planeamento Live"
-        plan="pro"
+        plan="elite"
         actions={<ClearFilters page="livePlan" />}
         subtitle="Os jogos com melhor perfil para entrar ao vivo em golos, amarelos e cantos, a partir do que as equipas fizeram esta época."
       />

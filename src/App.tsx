@@ -95,6 +95,7 @@ function Shell() {
               "Previsões",
               "Probabilidades de Poisson para cada mercado dos próximos jogos.",
               <Predictions />,
+              3,
             )}
           />
           <Route
@@ -103,6 +104,7 @@ function Shell() {
               "Value Bets",
               "Odds das casas acima da odd justa do modelo.",
               <ValueBets />,
+              3,
             )}
           />
           <Route
@@ -119,6 +121,7 @@ function Shell() {
               "Planeamento",
               "Filtra os jogos pelo perfil de golos das equipas.",
               <LivePlan />,
+              3,
             )}
           />
           <Route
@@ -127,6 +130,7 @@ function Shell() {
               "Planeamento Live",
               "Os jogos com melhor perfil para entrar ao vivo em golos, amarelos e cantos.",
               <LiveEntry />,
+              3,
             )}
           />
           <Route

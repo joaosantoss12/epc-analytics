@@ -111,7 +111,7 @@ export default function ValueBets() {
 
   return (
     <div className="mx-auto max-w-[calc(21.6rem_+_70%)] space-y-5">
-      <PageHeader icon="gem" title="Value Bets" plan="pro" actions={<ClearFilters page="value" />} subtitle={`Odds da tua casa acima da odd justa. A probabilidade final junta o modelo Dixon-Coles ao preço do mercado sem margem; valor = probabilidade × odd − 1 e a stake sugerida é ¼ de Kelly. Muda a casa nas Definições.`} />
+      <PageHeader icon="gem" title="Value Bets" plan="elite" actions={<ClearFilters page="value" />} subtitle={`Odds da tua casa acima da odd justa. A probabilidade final junta o modelo Dixon-Coles ao preço do mercado sem margem; valor = probabilidade × odd − 1 e a stake sugerida é ¼ de Kelly. Muda a casa nas Definições.`} />
 
       <LeaguePicker multi value={leagues} onChange={setLeagues} />
 

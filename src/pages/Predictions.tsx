@@ -146,7 +146,7 @@ export default function Predictions() {
       <PageHeader
         icon="sparkles"
         title="Previsões"
-        plan="pro"
+        plan="elite"
         actions={<ClearFilters page="pred" />}
         subtitle="Modelo Dixon-Coles: força de ataque e defesa de cada equipa ajustada aos adversários, fator casa e correção dos resultados baixos. Onde a casa cota, a probabilidade final mistura o modelo com o mercado sem margem. Cantos, cartões (com o árbitro) e remates vêm das médias da época. Probabilidades, não certezas."
       />

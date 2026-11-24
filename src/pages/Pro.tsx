@@ -10,9 +10,9 @@ import { isPro, PLAN_NAME, planOf, type PaidPlan } from '../lib/types';
 
 // Planos mensais com renovação automática (preços de Black Friday). O valor cobrado é o do preço no Stripe.
 const PLANS: { id: PaidPlan; name: string; price: number; was: number; ai: number; perks: string[]; hero?: boolean }[] = [
-  { id: 'pro', name: 'PRO', price: 7.99, was: 10.99, ai: 1, perks: ['Diagnóstico da banca', 'Construtor de múltiplas', 'Previsões, Value Bets e Planeamento'] },
+  { id: 'pro', name: 'PRO', price: 7.99, was: 10.99, ai: 1, perks: ['Diagnóstico da banca', 'Construtor de múltiplas'] },
   { id: 'master', name: 'MASTER', price: 10.99, was: 14.99, ai: 3, perks: ['Tudo do PRO', 'Bots de alertas ao vivo', 'Clonar bots da Comunidade'], hero: true },
-  { id: 'elite', name: 'ELITE', price: 20.99, was: 27.99, ai: 5, perks: ['Tudo do MASTER', 'Todas as ferramentas e novidades', 'Prioridade no suporte'] },
+  { id: 'elite', name: 'ELITE', price: 20.99, was: 27.99, ai: 5, perks: ['Tudo do MASTER', 'Previsões e Value Bets', 'Planeamento e Planeamento Live', 'Todas as novidades e prioridade no suporte'] },
 ];
 const eur = (n: number) => `${n.toFixed(2).replace('.', ',')}€`;
 const longDate = (d: string | Date) => new Date(d).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -33,7 +33,7 @@ const FEATURES: Feature[] = [
     id: 'f-previsoes',
     icon: 'sparkles',
     title: 'Previsões',
-    min: 'pro',
+    min: 'elite',
     intro: 'Um modelo estatístico (Dixon-Coles) calcula a probabilidade de cada resultado e a odd justa de cada mercado dos próximos jogos.',
     steps: [
       'Filtra por ligas e período; alterna entre Próximos jogos, Equipas e Árbitros.',
@@ -60,7 +60,7 @@ const FEATURES: Feature[] = [
     id: 'f-value-bets',
     icon: 'gem',
     title: 'Value Bets',
-    min: 'pro',
+    min: 'elite',
     intro: 'As odds que estão acima da odd justa do modelo, ou seja, onde a casa paga mais do que devia.',
     steps: [
       'Define o valor mínimo e o intervalo de odds com os controlos deslizantes.',
@@ -73,7 +73,7 @@ const FEATURES: Feature[] = [
     id: 'f-planeamento',
     icon: 'activity',
     title: 'Planeamento e Planeamento Live',
-    min: 'pro',
+    min: 'elite',
     intro: 'Encontra os jogos certos para entrar ao vivo em golos, amarelos e cantos, com base no que as equipas fazem esta época.',
     steps: [
       'Ajusta os filtros (mais de 2.5, ambas marcam, golo na 1.ª parte, cartões do árbitro…).',
@@ -449,6 +449,6 @@ function Included() {
 /** Em que planos está a ferramenta. */
 function PlanTag({ plan }: { plan: PaidPlan }) {
   return (
-    <span className="rounded-md bg-amber-soft px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-amber">{plan === 'pro' ? 'TODOS OS PLANOS' : `${PLAN_NAME[plan]} E ELITE`}</span>
+    <span className="rounded-md bg-amber-soft px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-amber">{plan === 'pro' ? 'TODOS OS PLANOS' : plan === 'elite' ? 'SÓ ELITE' : `${PLAN_NAME[plan]} E ELITE`}</span>
   );
 }

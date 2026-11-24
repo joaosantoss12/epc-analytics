@@ -67,7 +67,7 @@ const PAGES: PageGuide[] = [
     to: '/previsoes',
     icon: 'sparkles',
     title: 'Previsões',
-    plan: 'pro',
+    plan: 'elite',
     intro: 'Um modelo estatístico (Dixon-Coles) calcula a probabilidade de cada resultado e a odd justa de cada mercado.',
     steps: [
       'Filtra por ligas e período; alterna entre Próximos jogos, Equipas e Árbitros.',
@@ -81,7 +81,7 @@ const PAGES: PageGuide[] = [
     to: '/value-bets',
     icon: 'gem',
     title: 'Value Bets',
-    plan: 'pro',
+    plan: 'elite',
     intro: 'Mostra as odds que estão acima da odd justa do modelo, ou seja, onde a casa paga mais do que devia.',
     steps: [
       'Define o valor mínimo e o intervalo de odds com os controlos deslizantes.',
@@ -95,7 +95,7 @@ const PAGES: PageGuide[] = [
     to: '/live',
     icon: 'activity',
     title: 'Planeamento',
-    plan: 'pro',
+    plan: 'elite',
     intro: 'Encontra os jogos certos para entrar ao vivo, com base no que as equipas fazem esta época.',
     steps: [
       'Ajusta os filtros (mais de 2.5, ambas marcam, golo na 1.ª parte, cartões do árbitro…).',
@@ -333,7 +333,7 @@ export default function Dashboard() {
         {showPro && (
           <div className="card flex flex-wrap items-center justify-between gap-3 border-amber/30 p-4">
             <p className="text-sm text-sub">
-              As ferramentas marcadas com <PlanBadge plan="pro" /> estão em todos os planos pagos (PRO, MASTER e ELITE); as marcadas com <PlanBadge plan="master" /> só no MASTER e no ELITE.
+              Ferramentas pagas: <PlanBadge plan="pro" /> em todos os planos (PRO, MASTER e ELITE), <PlanBadge plan="master" /> no MASTER e no ELITE, <PlanBadge plan="elite" /> só no ELITE.
             </p>
             <Link to="/pro" className="btn-ghost text-sm">
               <Icon name="crown" className="h-4 w-4" /> Ver os planos
