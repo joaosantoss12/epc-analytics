@@ -217,7 +217,7 @@ export default function LiveEntry() {
   const fmt = (v: number) => (market.step < 0.1 ? v.toFixed(2) : v.toFixed(1));
 
   return (
-    <div className="mx-auto max-w-[calc(21.6rem_+_70%)] space-y-5">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
       <PageHeader
         icon="zap"
         title="Planeamento Live"

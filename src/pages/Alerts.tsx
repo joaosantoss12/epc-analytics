@@ -107,7 +107,7 @@ export default function Alerts() {
   const overall = hitRate(hits);
 
   return (
-    <div className="mx-auto max-w-[calc(21.6rem_+_70%)] space-y-5">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
       <PageHeader
         icon="bell"
         title="Bots de alertas"

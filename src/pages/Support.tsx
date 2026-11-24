@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { AgentBadge, StatusBadge, SupportThread } from '../components/SupportThread';
 import { EmptyState, PageHeader, Segmented, SkeletonList } from '../components/ui';
-import { myTickets, openTicket, STATUS_LABEL, type Ticket, type TicketStatus } from '../lib/support';
+import { greeting, listAgents, myTickets, openTicket, STATUS_LABEL, type Agent, type Ticket, type TicketStatus } from '../lib/support';
 
 type Filter = 'all' | TicketStatus;
 const when = (s: string) => new Date(s).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' });
@@ -73,7 +73,7 @@ export default function Support() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-6">
       <PageHeader
         icon="send"
         title="Apoio"
@@ -139,50 +139,86 @@ export default function Support() {
   );
 }
 
+/** Novo pedido em formato chat: abre já com a saudação do agente; a primeira mensagem cria o pedido. */
 function NewTicket({ onCancel, onCreated }: { onCancel: () => void; onCreated: (id: string) => void | Promise<void> }) {
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
+  const [agent, setAgent] = useState<Agent | null>(null);
+  const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const ok = subject.trim() && body.trim();
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!ok) return;
+  useEffect(() => {
+    listAgents().then(
+      (list) => {
+        const on = list.filter((a) => a.active);
+        setAgent(on.length ? on[Math.floor(Math.random() * on.length)] : { id: '', name: 'Equipa EPC', active: true });
+      },
+      () => setAgent({ id: '', name: 'Equipa EPC', active: true }),
+    );
+  }, []);
+
+  async function send() {
+    const body = text.trim();
+    if (!body || busy) return;
+    // O assunto é a primeira linha da mensagem (cortada).
+    const first = body.split(/\r?\n/)[0].trim();
+    const subject = first.length > 70 ? `${first.slice(0, 67).trimEnd()}…` : first;
     setBusy(true);
     setErr(null);
     try {
-      await onCreated(await openTicket(subject.trim(), body.trim()));
+      await onCreated(await openTicket(subject, body, agent?.id || null));
     } catch (e2) {
       setErr((e2 as Error).message);
       setBusy(false);
     }
   }
 
+  const name = agent?.name ?? '';
   return (
-    <form className="card space-y-4 p-5" onSubmit={submit}>
-      <h2 className="font-bold">Novo pedido</h2>
-      <label className="block space-y-1 text-sm">
-        <span className="text-sub">Assunto</span>
-        <input className="input w-full" maxLength={120} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Ex.: Não consigo ver o meu plano" required />
-      </label>
-      <label className="block space-y-1 text-sm">
-        <span className="text-sub">Mensagem</span>
-        <textarea className="input min-h-[140px] w-full resize-y" maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Conta-nos o que se passa, com o máximo de detalhe." required />
-      </label>
-      {err && (
-        <p role="alert" className="text-sm text-loss">
-          {err}
-        </p>
-      )}
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <button type="button" className="btn-ghost min-h-[44px]" onClick={onCancel}>
-          Cancelar
-        </button>
-        <button type="submit" className="btn-primary min-h-[44px]" disabled={!ok || busy}>
-          <Icon name="send" className="h-4 w-4" /> {busy ? 'A enviar…' : 'Enviar pedido'}
-        </button>
+    <div className="card flex flex-col">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+        <h2 className="min-w-0 flex-1 truncate font-bold">Novo pedido</h2>
+        {agent && <AgentBadge name={name} />}
       </div>
-    </form>
+      <div className="min-h-[200px] space-y-3 px-4 py-4">
+        {!agent ? (
+          <SkeletonList rows={1} />
+        ) : (
+          <div className="flex items-start gap-2.5">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-amber text-sm font-extrabold text-ink">{name.slice(0, 1).toUpperCase()}</span>
+            <div className="rounded-2xl rounded-tl-sm border border-amber/30 bg-amber-soft px-3.5 py-2.5 text-sm">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-amber">Sistema</p>
+              <p className="mt-0.5 text-fg">{greeting(name)}</p>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="space-y-2 border-t border-line p-3">
+        <textarea
+          className="input min-h-[80px] w-full resize-y"
+          placeholder="Escreve a tua mensagem: conta-nos o que se passa…"
+          value={text}
+          maxLength={4000}
+          autoFocus
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send();
+          }}
+          aria-label="Mensagem"
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <button className="btn-primary min-h-[40px]" disabled={busy || !agent || !text.trim()} onClick={() => void send()}>
+            <Icon name="send" className="h-4 w-4" /> {busy ? 'A enviar…' : 'Enviar'}
+          </button>
+          <button type="button" className="btn-ghost min-h-[40px]" onClick={onCancel}>
+            Cancelar
+          </button>
+          {err && (
+            <span role="alert" className="text-xs text-loss">
+              {err}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

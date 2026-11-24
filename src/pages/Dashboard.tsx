@@ -267,7 +267,7 @@ export default function Dashboard() {
   const showPro = canPurchase && !isPro(profile);
 
   return (
-    <div className="mx-auto max-w-[calc(24rem_+_60%)] space-y-10 pb-10">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-10 pb-10">
       {/* Boas-vindas */}
       <section className="card relative overflow-hidden p-6 sm:p-8">
         <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(600px_300px_at_90%_-20%,rgba(245,179,0,0.14),transparent)]" />

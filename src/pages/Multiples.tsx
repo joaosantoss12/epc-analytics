@@ -50,7 +50,7 @@ export default function Multiples() {
   const payout = sys ? sys.max : stake * combined;
 
   return (
-    <div className="mx-auto max-w-[calc(19.2rem_+_70%)] space-y-6">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-6">
       <PageHeader
         icon="layers"
         title="Múltiplas"

@@ -200,7 +200,7 @@ export default function Pro() {
   const chosenOffer = chosen ? offerOf(prices, chosen, period) : null;
 
   return (
-    <div className="mx-auto max-w-[calc(19.2rem_+_70%)] space-y-10">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-10">
       <div className="relative text-center">
         <div className="pointer-events-none absolute inset-x-0 -top-10 mx-auto h-40 w-[28rem] max-w-full rounded-full bg-amber/10 blur-3xl" />
         <span className="relative inline-flex items-center gap-1.5 rounded-full bg-amber-soft px-3 py-1 text-xs font-bold tracking-wider text-amber ring-1 ring-inset ring-amber/25">

@@ -46,7 +46,7 @@ export default function Community() {
   const month = monthRange();
 
   return (
-    <div className="mx-auto max-w-[calc(16.8rem_+_70%)] space-y-5">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
       <PageHeader icon="users" title="Comunidade" subtitle="Só percentagens: os valores em euros de ninguém são partilhados." />
 
       {!profile?.is_public && (

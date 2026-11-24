@@ -142,7 +142,7 @@ export default function Predictions() {
   );
 
   return (
-    <div className="mx-auto max-w-[calc(21.6rem_+_70%)] space-y-5">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
       <PageHeader
         icon="sparkles"
         title="Previsões"

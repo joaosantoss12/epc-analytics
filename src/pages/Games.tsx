@@ -68,7 +68,7 @@ export default function Games() {
   const liveCount = (day.data?.response ?? []).filter((f) => isLive(f) && inScope(f)).length;
 
   return (
-    <div className="mx-auto max-w-[calc(19.2rem_+_70%)] space-y-5">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
       <PageHeader
         icon="ball"
         title="Jogos"

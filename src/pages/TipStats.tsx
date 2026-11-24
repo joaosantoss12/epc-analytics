@@ -393,7 +393,7 @@ export default function TipStats() {
   );
   if (!Object.keys(logs).length)
     return (
-      <div className="mx-auto max-w-[calc(19.2rem_+_70%)] space-y-5">
+      <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
         {header}
         {!synced ? (
           <p className="flex items-center gap-2 text-xs text-sub" aria-live="polite">
@@ -460,7 +460,7 @@ export default function TipStats() {
   const list = all ? d.settled : d.settled.slice(0, SHOW);
 
   return (
-    <div className="mx-auto max-w-[calc(19.2rem_+_70%)] space-y-5">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
       {header}
 
       <div className="flex flex-wrap items-end gap-3">

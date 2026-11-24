@@ -28,7 +28,7 @@ export default function Admin() {
   const nav = useNavigate();
   const tab: Tab = TABS.some((t) => t.value === raw) ? (raw as Tab) : 'utilizadores';
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-6">
       <Segmented label="Secções de admin" value={tab} onChange={(t) => nav(`/admin/${t}`)} options={TABS} />
       <Suspense fallback={<SkeletonList rows={4} />}>
         {tab === 'utilizadores' && <Users />}

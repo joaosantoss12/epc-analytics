@@ -7,7 +7,7 @@ import { canPurchase } from '../lib/native';
 export default function Premium() {
   if (!canPurchase) return <Navigate to="/" replace />;
   return (
-    <div className="mx-auto max-w-[calc(19.2rem_+_70%)] space-y-6">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-6">
       <PageHeader icon="ticket" title="Apostas Premium EPC" subtitle="As apostas premium do dia, escolhidas e explicadas pela equipa EPC." />
       <div className="card relative overflow-hidden px-6 py-14 text-center">
         <div className="pointer-events-none absolute inset-x-0 -top-16 mx-auto h-48 w-[30rem] max-w-full rounded-full bg-amber/10 blur-3xl" />

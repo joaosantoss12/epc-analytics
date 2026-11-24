@@ -45,7 +45,10 @@ export const myTickets = async () =>
   must(await supabase.from('support_tickets').select('id, user_id, subject, status, agent_name, created_at, updated_at').order('updated_at', { ascending: false }).limit(200)) as Ticket[];
 export const ticketMessages = async (id: string) =>
   must(await supabase.from('support_messages').select('id, ticket_id, author, body, created_at').eq('ticket_id', id).order('id')) as TicketMessage[];
-export const openTicket = async (subject: string, body: string) => must(await supabase.rpc('support_open', { p_subject: subject, p_body: body })) as string;
+export const openTicket = async (subject: string, body: string, agent?: string | null) =>
+  must(await supabase.rpc('support_open', { p_subject: subject, p_body: body, p_agent: agent ?? null })) as string;
+/** Saudação do sistema (igual à que o servidor grava no pedido). */
+export const greeting = (name: string) => `Olá, sou o ${name} e estou aqui para te ajudar.`;
 export const replyTicket = async (id: string, body: string) => void must(await supabase.rpc('support_reply', { p_ticket: id, p_body: body }));
 export const setTicketStatus = async (id: string, status: TicketStatus) => void must(await supabase.rpc('support_set_status', { p_ticket: id, p_status: status }));
 

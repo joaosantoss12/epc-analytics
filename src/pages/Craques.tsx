@@ -109,7 +109,7 @@ function GameShell() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-6">
       <PageHeader
         icon="cards"
         title="Craques"

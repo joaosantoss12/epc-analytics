@@ -36,7 +36,7 @@ export default function Settings() {
   if (!profile) return null;
 
   return (
-    <div className="mx-auto max-w-[calc(14.4rem_+_70%)] space-y-5">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
       <h1 className="text-2xl font-extrabold">Definições</h1>
 
       <section className="card space-y-4 p-5">

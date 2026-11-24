@@ -262,7 +262,7 @@ export default function Builder() {
   const toggleAll = (keys: string[]) => set('markets', allOn(keys) ? f.markets.filter((k) => !keys.includes(k)) : [...f.markets, ...keys.filter((k) => !f.markets.includes(k))]);
 
   return (
-    <div className="mx-auto max-w-[calc(21.6rem_+_70%)] space-y-6">
+    <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-6">
       <PageHeader
         icon="zap"
         title="Construtor de Múltiplas"
