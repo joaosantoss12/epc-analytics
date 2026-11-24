@@ -51,11 +51,11 @@ export const isAfTeam = (id: unknown) => Number(id) >= AF_TEAM;
 const list = (r: { data?: unknown }) => (((r.data as { response?: unknown[] })?.response ?? []) as Raw[]);
 
 /**
- * Jogos de um dia ou ao vivo da API-Football, só das ligas de AF_LEAGUES (a resposta completa traz o mundo inteiro
- * e pesa megas). Cache própria com a lista já filtrada.
+ * Jogos de um dia ou ao vivo da API-Football: todas as ligas do mundo, menos as que vêm da Sportmonks (sem jogos
+ * repetidos). Cache própria com a lista já filtrada.
  */
 export async function afFixtureList(p: Params): Promise<Result> {
-  const key = `af1|${cacheKey('fixtures', p)}`;
+  const key = `af2|${cacheKey('fixtures', p)}`;
   const hit = await read(key);
   if (hit && age(hit) < ttl('fixtures', p)) return { data: hit.data, cached: true, fetchedAt: hit.fetched_at };
   const res = await callApi('fixtures', p);
@@ -63,7 +63,7 @@ export async function afFixtureList(p: Params): Promise<Result> {
     if (hit) return { data: hit.data, cached: true, stale: true, error: res.error, fetchedAt: hit.fetched_at };
     return { data: { response: [], paging: null }, cached: false, error: res.error };
   }
-  const data = { response: list(res).filter((f) => AF_LEAGUES.has(Number(f.league?.id))), paging: null };
+  const data = { response: list(res).filter((f) => !LEAGUE[Number(f.league?.id)]), paging: null };
   await write(key, data);
   return { data, cached: false, fetchedAt: new Date().toISOString() };
 }
