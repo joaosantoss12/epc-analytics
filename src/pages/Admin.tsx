@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { PageHeader, PlanBadge, Segmented, SkeletonList } from '../components/ui';
 import { useData } from '../context/DataContext';
-import { adminPrices, adminSetPrice, adminSetUser, adminUsers, type AdminUser } from '../lib/admin';
+import { adminPrices, adminSetPrice, adminSetTrialDays, adminSetUser, adminTrialDays, adminUsers, type AdminUser } from '../lib/admin';
 import { PERIOD_MONTHS, type BillingPeriod, type PlanPrice } from '../lib/billing';
 import { PLAN_NAME, type PaidPlan } from '../lib/types';
 import { SupportThread } from '../components/SupportThread';
@@ -47,6 +47,80 @@ const inDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString().
 const active = (u: AdminUser) => Boolean(u.pro_until && new Date(u.pro_until) > new Date());
 
 // ───────────── Utilizadores ─────────────
+/** Dias grátis de ELITE para contas novas (só as criadas depois de guardar). */
+function TrialDays() {
+  const [days, setDays] = useState<number | null>(null);
+  const [val, setVal] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    adminTrialDays().then(
+      (d) => {
+        setDays(d);
+        setVal(String(d));
+      },
+      (e: Error) => setMsg({ ok: false, text: e.message }),
+    );
+  }, []);
+  const n = Number(val);
+  const valid = val.trim() !== '' && Number.isInteger(n) && n >= 0 && n <= 365;
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!valid) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await adminSetTrialDays(n);
+      setDays(n);
+      setMsg({ ok: true, text: n > 0 ? `Contas novas ficam com ${PLAN_NAME.elite} durante ${n} ${n === 1 ? 'dia' : 'dias'}.` : 'Desligado: contas novas começam sem plano.' });
+    } catch (e2) {
+      setMsg({ ok: false, text: (e2 as Error).message });
+    }
+    setBusy(false);
+  }
+
+  return (
+    <form className="card space-y-3 p-4" onSubmit={save}>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="flex-1 font-semibold">Dias grátis para contas novas</p>
+        {days != null && (
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ring-inset ${days > 0 ? 'bg-win-soft text-win ring-win/30' : 'bg-white/[0.05] text-dim ring-line'}`}>
+            {days > 0 ? `Ativo · ${days} ${days === 1 ? 'dia' : 'dias'}` : 'Desligado'}
+          </span>
+        )}
+      </div>
+      <p className="text-xs text-sub">
+        Cada conta criada depois de guardar fica com o plano {PLAN_NAME.elite} durante estes dias; no fim volta ao gratuito (a não ser que subscreva). Não mexe nas contas que já
+        existem. 0 desliga.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          className="input w-28"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={365}
+          step={1}
+          value={val}
+          disabled={days == null}
+          onChange={(e) => setVal(e.target.value)}
+          aria-label="Dias grátis"
+        />
+        <span className="text-sm text-sub">dias</span>
+        <button className="btn-primary" type="submit" disabled={busy || !valid || n === days}>
+          {busy ? 'A guardar…' : 'Guardar'}
+        </button>
+        {msg && (
+          <span role={msg.ok ? 'status' : 'alert'} className={`text-xs ${msg.ok ? 'text-win' : 'text-loss'}`}>
+            {msg.text}
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}
+
 function Users() {
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
@@ -70,6 +144,7 @@ function Users() {
   return (
     <div className="space-y-5">
       <PageHeader icon="users" title="Utilizadores" subtitle="Dá ou tira admin e planos à mão. Sem pesquisa mostra os admins e quem tem plano ativo." />
+      <TrialDays />
       <form
         className="flex max-w-xl gap-2"
         onSubmit={(e) => {

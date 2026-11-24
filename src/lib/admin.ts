@@ -30,3 +30,14 @@ export const adminSetUser = (id: string, patch: { is_admin?: boolean; plan?: Pai
 export const adminPrices = () => call<{ prices: PlanPrice[] }>({ action: 'prices' }).then((r) => r.prices);
 export const adminSetPrice = (plan: PaidPlan, period: BillingPeriod, eur: number | null, was: number | null) =>
   call<{ prices: PlanPrice[] }>({ action: 'set-price', plan, period, eur, was }).then((r) => r.prices);
+
+/** Dias grátis de ELITE para cada conta criada a partir de agora (0 = desligado). */
+export async function adminTrialDays(): Promise<number> {
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', 'trial_days').maybeSingle();
+  if (error) throw new Error(error.message);
+  return Number(data?.value ?? 0) || 0;
+}
+export async function adminSetTrialDays(days: number) {
+  const { error } = await supabase.from('app_settings').upsert({ key: 'trial_days', value: days, updated_at: new Date().toISOString() });
+  if (error) throw new Error(error.message);
+}
