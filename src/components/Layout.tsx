@@ -81,13 +81,6 @@ export const TOOLS_NAV: NavItem[] = [
     hint: "Bots ao vivo com as tuas regras",
   },
   {
-    to: "/tips",
-    label: "Tips do modelo",
-    icon: "chart",
-    admin: true,
-    hint: "Green, red e profit das tips",
-  },
-  {
     to: "/diagnostico",
     label: "Diagnóstico",
     icon: "stethoscope",
@@ -113,11 +106,17 @@ export const TOOLS_NAV: NavItem[] = [
     hint: "Modo treinador: plantel, mercado e temporadas",
   },
   {
-    to: "/admin/trafego",
-    label: "Tráfego",
-    icon: "eye",
+    to: "/apoio",
+    label: "Apoio",
+    icon: "send",
+    hint: "Fala connosco: dúvidas e problemas",
+  },
+  {
+    to: "/admin",
+    label: "Admin",
+    icon: "shield",
     admin: true,
-    hint: "Visitas e visitantes do site",
+    hint: "Utilizadores, preços, tips do modelo e tráfego",
   },
 ];
 

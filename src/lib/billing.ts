@@ -7,8 +7,27 @@ export async function syncBilling() {
   await supabase.functions.invoke('billing', { body: { action: 'sync' } }).catch(() => null);
 }
 
+export type BillingPeriod = 'month' | 'quarter' | 'year';
+/** Meses de cada período (para o preço por mês). */
+export const PERIOD_MONTHS: Record<BillingPeriod, number> = { month: 1, quarter: 3, year: 12 };
+export interface PlanPrice {
+  plan: PaidPlan;
+  period: BillingPeriod;
+  /** Euros cobrados por período. */
+  eur: number;
+  /** Preço riscado (por período), se houver. */
+  was: number | null;
+  price: string;
+}
+
+/** Preços em vigor no Stripe (mensal, trimestral, anual). null = não foi possível ler. */
+export async function fetchPrices(): Promise<PlanPrice[] | null> {
+  const { data } = await supabase.functions.invoke('billing', { body: { action: 'prices' } }).catch(() => ({ data: null }));
+  return Array.isArray(data?.prices) ? (data.prices as PlanPrice[]) : null;
+}
+
 /** Abre o Stripe Checkout (plano) ou o portal de faturação; devolve a mensagem de erro, se houver. */
-export async function openBilling(body: { action: 'checkout'; plan: PaidPlan } | { action: 'portal' }): Promise<string | null> {
+export async function openBilling(body: { action: 'checkout'; plan: PaidPlan; period: BillingPeriod } | { action: 'portal' }): Promise<string | null> {
   const { data, error } = await supabase.functions.invoke('billing', { body: { ...body, returnUrl: window.location.origin } });
   if (data?.url) {
     window.location.href = data.url;

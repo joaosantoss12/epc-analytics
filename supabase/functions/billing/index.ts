@@ -1,9 +1,20 @@
-// Subscrições mensais no Stripe.
-// { action: 'checkout', plan } → URL do Stripe Checkout (quem já tem subscrição vai para o portal, a mudar de plano)
+// Subscrições no Stripe (mensal, trimestral, anual).
+// { action: 'prices' }                 → preços em vigor (público, para a página de planos)
+// { action: 'checkout', plan, period } → URL do Stripe Checkout (quem já tem subscrição vai para o portal, a mudar de plano)
 // { action: 'portal' }         → URL do portal (cancelar, mudar de plano, cartão, faturas)
 // { action: 'sync' }           → acerta o perfil com o Stripe já (ao voltar do checkout, sem esperar pelo webhook)
 import { admin, cors, json } from '../_shared/apifootball.ts';
-import { grantOf, isStakely, PLANS, stripe, stripeReady, syncCustomer, type Plan, type Sub } from '../_shared/stripe.ts';
+import { age, read, write } from '../_shared/cache.ts';
+import { grantOf, isStakely, PERIODS, planPrices, PLANS, PRICES_KEY, priceFor, stripe, stripeReady, syncCustomer, type Period, type Plan, type Sub } from '../_shared/stripe.ts';
+
+/** Preços com cache curta (a página de planos abre muitas vezes; o painel de admin limpa-a ao mudar um preço). */
+async function cachedPrices() {
+  const hit = await read(PRICES_KEY);
+  if (hit && age(hit) < 600) return hit.data;
+  const list = await planPrices();
+  await write(PRICES_KEY, list);
+  return list;
+}
 
 const PORTAL_CONFIG = Deno.env.get('STRIPE_PORTAL_CONFIG') || undefined;
 /** Endereços oficiais do site: o retorno do Stripe vai para aquele de onde a pessoa veio. */
@@ -12,13 +23,22 @@ const SITES = ['https://epc-analytics-app.vercel.app', 'https://epcanalytics.ver
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (!stripeReady()) return json({ error: 'Pagamentos ainda não configurados.' }, 503);
+  const body = await req.json().catch(() => ({}));
+  if (body.action === 'prices') {
+    try {
+      return json({ prices: await cachedPrices() });
+    } catch (e) {
+      return json({ error: (e as Error).message }, 400);
+    }
+  }
 
   const token = req.headers.get('Authorization')?.replace('Bearer ', '');
   const { data: auth } = await admin.auth.getUser(token ?? '');
   const user = auth?.user;
   if (!user) return json({ error: 'Sessão inválida.' }, 401);
 
-  const { action, plan, returnUrl } = await req.json().catch(() => ({}));
+  const { action, plan, returnUrl } = body;
+  const period: Period = body.period in PERIODS ? body.period : 'month';
   // APP_URL manda; o URL do browser só serve se for localhost (dev) ou um dos endereços oficiais do site, para
   // voltar ao mesmo endereço (a sessão fica por endereço) sem haver redirecionamentos abertos.
   const local =
@@ -53,7 +73,10 @@ Deno.serve(async (req) => {
     if (action === 'portal') return json({ url: (await portal()).url });
 
     const p = PLANS[plan as Plan];
-    if (!p?.price) return json({ error: 'Plano inválido.' }, 400);
+    const pr = p ? await priceFor(plan as Plan, period) : null;
+    if (!p || !pr) return json({ error: 'Plano inválido.' }, 400);
+    const per = PERIODS[period];
+    const eur = pr.eur.toFixed(2).replace('.', ',');
 
     // Já tem uma subscrição viva: nunca uma segunda (seriam duas cobranças por mês). Abre o portal a mudar de plano.
     const subs = await stripe<{ data: Sub[] }>('GET', `subscriptions?customer=${encodeURIComponent(customer)}&status=all&limit=30`);
@@ -73,17 +96,17 @@ Deno.serve(async (req) => {
       mode: 'subscription',
       customer,
       client_reference_id: user.id,
-      line_items: { 0: { price: p.price, quantity: 1 } },
+      line_items: { 0: { price: pr.price, quantity: 1 } },
       // Só `app`/`user_id`/`plan`: os webhooks dos outros sites da conta reagem a `planId`, `seller`, `telegram_user_id`.
-      metadata: { app: 'stakely', user_id: user.id, plan },
-      subscription_data: { metadata: { app: 'stakely', user_id: user.id, plan }, description: `EPC ${p.label} · mensal, renova automaticamente` },
+      metadata: { app: 'stakely', user_id: user.id, plan, period },
+      subscription_data: { metadata: { app: 'stakely', user_id: user.id, plan, period }, description: `EPC ${p.label} · ${per.label}, renova automaticamente` },
       allow_promotion_codes: true,
       billing_address_collection: 'auto',
       customer_update: { name: 'auto', address: 'auto' },
       locale: 'pt',
       custom_text: {
         submit: {
-          message: `Subscrição mensal: ao subscrever autorizas a cobrança automática de ${p.eur}€ todos os meses neste método de pagamento, até cancelares. Cancela quando quiseres em Definições → Gerir subscrição; o acesso mantém-se até ao fim do mês já pago.`,
+          message: `Subscrição ${per.label}: ao subscrever autorizas a cobrança automática de ${eur}€ ${per.every} neste método de pagamento, até cancelares. Cancela quando quiseres em Definições → Gerir subscrição; o acesso mantém-se até ao fim do ${per.unit} já pago.`,
         },
       },
       success_url: `${origin}/pro?ok=1`,

@@ -271,7 +271,15 @@ export default function Dashboard() {
       {/* Boas-vindas */}
       <section className="card relative overflow-hidden p-6 sm:p-8">
         <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(600px_300px_at_90%_-20%,rgba(245,179,0,0.14),transparent)]" />
-        <div className="relative">
+        <img
+          src="/epc-logo.png"
+          alt="EPC"
+          width={366}
+          height={320}
+          className="pointer-events-none absolute right-6 top-1/2 hidden h-40 w-auto -translate-y-1/2 drop-shadow-[0_10px_40px_rgba(245,179,0,0.25)] md:block lg:right-10 lg:h-48"
+        />
+        <div className="relative md:pr-48 lg:pr-60">
+          <img src="/epc-logo.png" alt="" width={366} height={320} className="mb-4 h-16 w-auto md:hidden" />
           <p className="text-xs font-bold uppercase tracking-widest text-amber">Uma ferramenta da EPC</p>
           <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
             Bem-vindo à EPC Analytics{profile?.nickname ? `, ${profile.nickname}` : ''}

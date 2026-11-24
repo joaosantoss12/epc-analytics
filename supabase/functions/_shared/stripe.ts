@@ -8,7 +8,100 @@ export const PLANS = {
   elite: { price: Deno.env.get('STRIPE_PRICE_ELITE') ?? '', label: 'ELITE', eur: '20,99' },
 } as const;
 export type Plan = keyof typeof PLANS;
-export const planOfPrice = (price?: string) => (Object.keys(PLANS) as Plan[]).find((k) => price && PLANS[k].price === price) ?? null;
+export const PLAN_IDS = Object.keys(PLANS) as Plan[];
+
+/** Períodos de cobrança. O mensal tem o preço dos segredos; todos podem ter um preço novo do painel de admin (lookup key). */
+export const PERIODS = {
+  month: { interval: 'month', count: 1, label: 'mensal', every: 'todos os meses', unit: 'mês' },
+  quarter: { interval: 'month', count: 3, label: 'trimestral', every: 'a cada 3 meses', unit: 'trimestre' },
+  year: { interval: 'year', count: 1, label: 'anual', every: 'todos os anos', unit: 'ano' },
+} as const;
+export type Period = keyof typeof PERIODS;
+export const PERIOD_IDS = Object.keys(PERIODS) as Period[];
+/** Chave da cache dos preços (billing lê, o painel de admin limpa). */
+export const PRICES_KEY = 'billing|prices';
+export const lookupKey = (plan: Plan, period: Period) => `epc_${plan}_${period}`;
+
+export interface Price {
+  id: string;
+  active?: boolean;
+  product?: string;
+  unit_amount?: number | null;
+  lookup_key?: string | null;
+  metadata?: { app?: string; plan?: string; period?: string; was?: string };
+}
+/** Plano de um preço: o dos segredos (mensal antigo) ou o marcado nos metadados (preços criados no painel). */
+export function planOfPrice(price?: Price | string | null): Plan | null {
+  if (!price) return null;
+  const id = typeof price === 'string' ? price : price.id;
+  const env = PLAN_IDS.find((k) => PLANS[k].price === id);
+  if (env) return env;
+  const meta = typeof price === 'string' ? undefined : price.metadata;
+  return meta?.app === 'stakely' && PLAN_IDS.includes(meta.plan as Plan) ? (meta.plan as Plan) : null;
+}
+
+export interface PlanPrice {
+  plan: Plan;
+  period: Period;
+  /** Euros por período (ex.: 29.97 no trimestral). */
+  eur: number;
+  /** Preço riscado (opcional), também por período. */
+  was: number | null;
+  price: string;
+}
+
+/** Preços em vigor (os do painel por lookup key; o mensal cai para o dos segredos se não houver nenhum). */
+export async function planPrices(): Promise<PlanPrice[]> {
+  const keys = PLAN_IDS.flatMap((p) => PERIOD_IDS.map((d) => lookupKey(p, d)));
+  const q = keys.map((k) => `lookup_keys[]=${encodeURIComponent(k)}`).join('&');
+  const { data } = await stripe<{ data: Price[] }>('GET', `prices?active=true&limit=100&${q}`);
+  const out: PlanPrice[] = [];
+  for (const plan of PLAN_IDS) {
+    for (const period of PERIOD_IDS) {
+      let pr = data.find((x) => x.lookup_key === lookupKey(plan, period));
+      if (!pr && period === 'month' && PLANS[plan].price) pr = await stripe<Price>('GET', `prices/${PLANS[plan].price}`).catch(() => undefined);
+      if (!pr?.unit_amount) continue;
+      const was = Number(pr.metadata?.was);
+      out.push({ plan, period, eur: pr.unit_amount / 100, was: was > 0 ? was : null, price: pr.id });
+    }
+  }
+  return out;
+}
+
+/** ID do preço a cobrar (null = esse plano/período não está à venda). */
+export async function priceFor(plan: Plan, period: Period) {
+  return (await planPrices()).find((p) => p.plan === plan && p.period === period) ?? null;
+}
+
+/**
+ * Muda o preço de um plano/período: cria um preço novo no mesmo produto e passa-lhe a lookup key (os preços do
+ * Stripe não se editam). As subscrições que já existem continuam no preço antigo. `eur` null = deixa de estar à venda.
+ */
+export async function setPlanPrice(plan: Plan, period: Period, eur: number | null, was: number | null) {
+  const key = lookupKey(plan, period);
+  const { data: old } = await stripe<{ data: Price[] }>('GET', `prices?active=true&lookup_keys[]=${key}`);
+  if (eur == null) {
+    if (period === 'month') throw new Error('O mensal não se pode desligar.');
+    for (const o of old) await stripe('POST', `prices/${o.id}`, { active: false });
+    return null;
+  }
+  if (!PLANS[plan].price) throw new Error('Falta o preço mensal deste plano nos segredos.');
+  const base = await stripe<Price>('GET', `prices/${PLANS[plan].price}`);
+  const per = PERIODS[period];
+  const created = await stripe<Price>('POST', 'prices', {
+    currency: 'eur',
+    unit_amount: Math.round(eur * 100),
+    product: base.product,
+    recurring: { interval: per.interval, interval_count: per.count },
+    lookup_key: key,
+    transfer_lookup_key: true,
+    nickname: `EPC ${PLANS[plan].label} ${per.label}`,
+    metadata: { app: 'stakely', plan, period, was: was && was > 0 ? String(was) : '' },
+  });
+  // O antigo sai de venda (quem já o tem continua a pagá-lo); os dos segredos ficam como estão.
+  for (const o of old) if (o.id !== created.id && !PLAN_IDS.some((k) => PLANS[k].price === o.id)) await stripe('POST', `prices/${o.id}`, { active: false });
+  return created.id;
+}
 
 function encode(obj: Record<string, unknown>, prefix = ''): string[] {
   return Object.entries(obj).flatMap(([k, v]) => {
@@ -66,14 +159,14 @@ export interface Sub {
   metadata?: { app?: string; user_id?: string; plan?: string };
   current_period_start?: number;
   current_period_end?: number;
-  items?: { data: { price?: { id: string }; current_period_start?: number; current_period_end?: number }[] };
+  items?: { data: { price?: Price; current_period_start?: number; current_period_end?: number }[] };
 }
 const LIVE = ['active', 'trialing', 'past_due'];
 /** Pagamento falhado (`past_due`): o Stripe volta a tentar; o acesso aguenta 3 dias do novo período, não o mês todo. */
 const GRACE_S = 3 * 86400;
 const periodEnd = (s: Sub) => s.current_period_end ?? s.items?.data?.[0]?.current_period_end ?? 0;
 const periodStart = (s: Sub) => s.current_period_start ?? s.items?.data?.[0]?.current_period_start ?? 0;
-export const isStakely = (s: Sub) => s.metadata?.app === 'stakely' || Boolean(planOfPrice(s.items?.data?.[0]?.price?.id));
+export const isStakely = (s: Sub) => s.metadata?.app === 'stakely' || Boolean(planOfPrice(s.items?.data?.[0]?.price));
 const iso = (t: number) => new Date(t * 1000).toISOString();
 
 /** O que a subscrição dá ao perfil (null = nenhuma subscrição viva). */
@@ -81,7 +174,7 @@ export function grantOf(s: Sub | undefined) {
   if (!s) return null;
   const end = periodEnd(s);
   const until = s.status === 'past_due' ? Math.min(end, periodStart(s) + GRACE_S) : end;
-  const plan = planOfPrice(s.items?.data?.[0]?.price?.id) ?? (s.metadata?.plan as Plan | undefined) ?? 'pro';
+  const plan = planOfPrice(s.items?.data?.[0]?.price) ?? (s.metadata?.plan as Plan | undefined) ?? 'pro';
   const cancelAt = s.cancel_at ?? (s.cancel_at_period_end ? end : null);
   return { pro_until: iso(until), pro_plan: plan, pro_cancel_at: cancelAt ? iso(cancelAt) : null, renews_at: cancelAt ? null : iso(end), past_due: s.status === 'past_due' };
 }
@@ -107,7 +200,8 @@ export async function syncCustomer(
   const g = grantOf(live);
   const patch: Record<string, unknown> = { stripe_customer_id: prof.stripe_customer_id ?? customer };
   if (g) Object.assign(patch, { pro_until: g.pro_until, pro_plan: g.pro_plan, pro_cancel_at: g.pro_cancel_at });
-  else if (prof.pro_plan) {
+  // Sem subscrição viva, o acesso só acaba se veio do Stripe: um dado no painel de admin para além do último período pago fica.
+  else if (prof.pro_plan && (!prof.pro_until || prof.pro_until <= iso(Math.max(0, ...mine.map(periodEnd)) + 86400))) {
     const now = new Date().toISOString();
     Object.assign(patch, { pro_until: prof.pro_until && prof.pro_until < now ? prof.pro_until : now, pro_plan: null, pro_cancel_at: null });
   }

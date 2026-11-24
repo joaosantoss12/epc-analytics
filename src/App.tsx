@@ -26,7 +26,8 @@ const LiveEntry = lazy(() => import("./pages/LiveEntry"));
 const Builder = lazy(() => import("./pages/Builder"));
 const Alerts = lazy(() => import("./pages/Alerts"));
 const Diagnosis = lazy(() => import("./pages/Diagnosis"));
-const TipStats = lazy(() => import("./pages/TipStats"));
+const Admin = lazy(() => import("./pages/Admin"));
+const Support = lazy(() => import("./pages/Support"));
 const Community = lazy(() => import("./pages/Community"));
 const Pro = lazy(() => import("./pages/Pro"));
 const Craques = lazy(() => import("./pages/Craques"));
@@ -34,7 +35,6 @@ const Carreira = lazy(() => import("./pages/Carreira"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const BankEvolution = lazy(() => import("./pages/BankEvolution"));
 const Premium = lazy(() => import("./pages/Premium"));
-const Traffic = lazy(() => import("./pages/Traffic"));
 
 const page = (el: ReactNode) => (
   <Suspense
@@ -142,7 +142,7 @@ function Shell() {
               2,
             )}
           />
-          <Route path="tips" element={page(<AdminGate><TipStats /></AdminGate>)} />
+          <Route path="tips" element={<Navigate to="/admin/tips" replace />} />
           <Route
             path="diagnostico"
             element={pro(
@@ -151,8 +151,10 @@ function Shell() {
               <Diagnosis />,
             )}
           />
-          <Route path="admin/trafego" element={page(<AdminGate><Traffic /></AdminGate>)} />
+          <Route path="admin" element={page(<AdminGate><Admin /></AdminGate>)} />
+          <Route path="admin/:tab" element={page(<AdminGate><Admin /></AdminGate>)} />
           <Route path="comunidade" element={page(<Community />)} />
+          <Route path="apoio" element={page(<Support />)} />
           <Route path="pro" element={page(<Pro />)} />
           <Route path="craques" element={page(<Craques />)} />
           <Route path="carreira" element={page(<Carreira />)} />
