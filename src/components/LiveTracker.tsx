@@ -9,9 +9,9 @@ import { Icon } from './Icon';
 import { Crest } from './LogoSelect';
 import { Markings, Pitch } from './Pitch';
 
-const POLL_MS = 15_000;
+const POLL_MS = 10_000;
 /**
- * Ao vivo a bola anda este tempo (s de jogo) atrás do último registo: com pedidos a cada 15 s há sempre posições à
+ * Ao vivo a bola anda este tempo (s de jogo) atrás do último registo: com pedidos a cada 10 s há sempre posições à
  * frente e a bola nunca pára à espera de dados.
  */
 const LIVE_LAG = 25;

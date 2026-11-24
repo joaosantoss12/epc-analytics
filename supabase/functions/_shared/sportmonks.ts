@@ -299,7 +299,8 @@ export const INCLUDE = 'participants;state;periods;metadata;ballCoordinates;tren
 async function ttl(d: SmData, ts: number) {
   if (d.phase === 'live') {
     const left = (await currentRate())?.remaining ?? 2500;
-    return left > 1500 ? 15 : left > 800 ? 30 : left > 300 ? 60 : 180;
+    // 9 s (e não 10) para o pedido de 10 em 10 s do site apanhar sempre dados novos.
+    return left > 1500 ? 9 : left > 800 ? 30 : left > 300 ? 60 : 180;
   }
   if (d.phase === 'pre') return ts - now() < 3600 ? 300 : 1800;
   return now() - ts < 4 * 3600 ? 600 : 7 * 86400;
