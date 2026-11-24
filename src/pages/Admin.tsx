@@ -311,7 +311,7 @@ function SupportAdmin() {
           <TicketFilter list={list} value={filter} onChange={setFilter} />
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
             <div className="space-y-3">
-              {shown.length === 0 ? <p className="text-sm text-sub">Nenhum pedido neste filtro.</p> : <TicketList list={shown} selected={sel} onSelect={setSel} staff />}
+              {shown.length > 0 && <TicketList list={shown} selected={sel} onSelect={setSel} staff />}
             </div>
             {ticket ? (
               <SupportThread key={ticket.id} ticket={ticket} staff onChange={() => void load()} />
