@@ -7,29 +7,45 @@
 // Cache partilhada por conteúdo (o mesmo retrato = a mesma resposta, sem gastar) e teto diário por utilizador e total.
 // Com `stream: true` no pedido responde aos bocados (SSE, um evento JSON de cada vez), para a ficha mostrar o resumo
 // do pensamento da IA enquanto ela trabalha (só a Gemini o dá; com as outras chega só o fim).
-// Fornecedor: o que `AI_PROVIDER` disser (groq | gemini | mistral | claude); sem ele, o primeiro com chave: Groq
-// (`GROQ_API_KEY`, plano grátis, não treina com os pedidos; a lista de mercados é cortada para caber), Gemini
-// (`GEMINI_API_KEY`, pago com faturação no AI Studio: o grátis não pode servir utilizadores no Espaço Económico
-// Europeu, Portugal incluído), Mistral (`MISTRAL_API_KEY`, plano grátis) e, por fim, a Claude (`ANTHROPIC_API_KEY`).
-// Claude (`AI_PROVIDER=claude`, paga por tokens): Sonnet 5.5 (ou `CLAUDE_MODEL`) com o Haiku 5.5 de reserva; sem
-// saldo ou com a chave inválida, a análise vai ao Groq grátis em vez de falhar.
+// Fornecedores em cadeia (para a capacidade crescer com mais contas, não para a conter): cada combinação
+// fornecedor × chave × modelo tem a sua quota grátis. Tenta-se uma de cada vez, pela ordem de `AI_ORDER`
+// (por omissão: groq, cerebras, openrouter, mistral, gemini, claude); quem dá 429 de hoje fica de lado umas horas
+// (`ai-dead:*` em `api_cache`) e quem dá 429 do minuto fica de lado um minuto. Fornecedores sem chave não entram.
+// Várias contas: `GROQ_API_KEY`, `GROQ_API_KEY_2` … `GROQ_API_KEY_9` (o mesmo para CEREBRAS, OPENROUTER, MISTRAL).
+// Modelos: lista por omissão em cada fornecedor; `GROQ_MODELS`, `CEREBRAS_MODELS`, … (separados por vírgula) trocam-na
+// sem novo deploy. Os pagos (Gemini com faturação, Claude) ficam no fim e têm teto próprio (`AI_PAID_DAILY`).
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { admin, cors, json } from '../_shared/apifootball.ts';
 
-type Provider = 'groq' | 'gemini' | 'mistral' | 'claude';
-const KEYS: Record<Provider, string> = { groq: 'GROQ_API_KEY', gemini: 'GEMINI_API_KEY', mistral: 'MISTRAL_API_KEY', claude: 'ANTHROPIC_API_KEY' };
-const FORCED = Deno.env.get('AI_PROVIDER') ?? '';
-const PROVIDER: Provider = Object.hasOwn(KEYS, FORCED) ? (FORCED as Provider) : (['groq', 'gemini', 'mistral'] as const).find((p) => Deno.env.get(KEYS[p])) ?? 'claude';
+type Provider = 'groq' | 'cerebras' | 'openrouter' | 'mistral' | 'gemini' | 'claude';
+const ENV: Record<Provider, string> = { groq: 'GROQ', cerebras: 'CEREBRAS', openrouter: 'OPENROUTER', mistral: 'MISTRAL', gemini: 'GEMINI', claude: 'ANTHROPIC' };
+const PAID: Provider[] = ['gemini', 'claude'];
+const ORDER = (Deno.env.get('AI_ORDER') ?? 'groq,cerebras,openrouter,mistral,gemini,claude')
+  .split(',')
+  .map((x) => x.trim())
+  .filter((x): x is Provider => Object.hasOwn(ENV, x));
+/** Todas as chaves de um fornecedor: `X_API_KEY`, `X_API_KEY_2` … `X_API_KEY_9`. */
+const keysOf = (p: Provider) =>
+  ['', ..._range(2, 9).map((n) => `_${n}`)].map((suf) => Deno.env.get(`${ENV[p]}_API_KEY${suf}`)).filter((k): k is string => !!k);
+function _range(a: number, b: number) {
+  return Array.from({ length: b - a + 1 }, (_, i) => a + i);
+}
+const modelsOf = (p: Provider, def: string[]) => {
+  const env = Deno.env.get(`${ENV[p]}_MODELS`);
+  return env ? env.split(',').map((m) => m.trim()).filter(Boolean) : def;
+};
 /** Principal e reserva (ocupado, recusa ou em baixo → o seguinte). `CLAUDE_MODEL` troca o principal sem novo deploy. */
 const CLAUDE_MODELS = [Deno.env.get('CLAUDE_MODEL') || 'claude-sonnet-5-5', 'claude-haiku-5-5'];
-/** Troca o modelo principal do fornecedor ativo sem novo deploy (um nome que não exista cai no de reserva). */
-const MODEL = Deno.env.get('AI_MODEL');
 const USER_DAILY = Number(Deno.env.get('AI_USER_DAILY') ?? 20);
 /** Admins (profiles.is_admin) têm um teto próprio. */
 const ADMIN_DAILY = Number(Deno.env.get('AI_ADMIN_DAILY') ?? 10);
 /** Análises por dia de cada plano pago (PRO ativo sem plano = acesso dado à mão → ELITE). Nunca abaixo do gratuito. */
 const PLAN_DAILY: Record<string, number> = { pro: 1, master: 3, elite: 5 };
-const TOTAL_DAILY = Number(Deno.env.get('AI_DAILY_LIMIT') ?? 300);
+const TOTAL_DAILY = Number(Deno.env.get('AI_DAILY_LIMIT') ?? 5000);
+/** Teto diário das análises feitas por fornecedores pagos (Gemini com faturação, Claude): rede de segurança. */
+const PAID_DAILY = Number(Deno.env.get('AI_PAID_DAILY') ?? 100);
+/** Tempo total para tentar fornecedores (a função do Supabase morre aos 150 s). */
+const BUDGET_MS = 110_000;
 /** O mesmo retrato pedido de novo dentro deste tempo vem da cache (o jogo muda a cada minuto, o retrato também). */
 const CACHE_S = 6 * 3600;
 const MAX_SNAPSHOT = 16_000;
@@ -39,7 +55,7 @@ const MAX_THOUGHT = 6000;
 
 /** Criado só depois de confirmar que há chave (lê `ANTHROPIC_API_KEY`). Dentro dos 150 s de uma função do Supabase. */
 let client: Anthropic | null = null;
-const ai = () => (client ??= new Anthropic({ timeout: 60_000, maxRetries: 0 }));
+const ai = () => (client ??= new Anthropic({ apiKey: keysOf('claude')[0], timeout: 60_000, maxRetries: 0 }));
 
 interface Opt {
   k: string;
@@ -235,26 +251,18 @@ async function claudeOnce(model: string, mode: Mode, content: string, timeout: n
   }
 }
 
-/**
- * Sonnet → Haiku (ocupado, recusa, em baixo) → Groq grátis (sem saldo, chave inválida, ou ainda há tempo depois de
- * os dois falharem). Tudo dentro dos 150 s de uma função do Supabase.
- */
-async function claude(mode: Mode, content: string, snapshot: string, options: Opt[], step?: (s: Step) => void): Promise<Gen> {
-  const t0 = Date.now();
-  let last: ClaudeFail = { error: 'A IA não respondeu. Tenta daqui a pouco.', status: 502 };
+/** Sonnet → Haiku (ocupado, recusa, em baixo). Sem saldo ou chave inválida: passa ao fornecedor seguinte. */
+async function claude(mode: Mode, content: string, step?: (s: Step) => void): Promise<Gen | Fail> {
+  let last: Fail = DOWN;
   for (const [i, model] of CLAUDE_MODELS.entries()) {
     const r = await claudeOnce(model, mode, content, i ? 40_000 : 60_000, step);
     if ('answer' in r) return r;
-    last = r;
+    last = { error: r.error, status: r.status, retry: true, ...(r.account ? { day: true } : {}) };
     if (r.account) break;
     if (!r.retry) return { error: r.error, status: r.status };
     console.warn('ai-tips', model, 'falhou, a tentar o seguinte:', r.error);
   }
-  if (Deno.env.get(KEYS.groq) && (last.account || Date.now() - t0 < 60_000)) {
-    console.warn('ai-tips: Claude indisponível, a usar o Groq:', last.error);
-    return groq(mode, snapshot, options);
-  }
-  return { error: last.error, status: last.status };
+  return last;
 }
 
 /**
@@ -275,19 +283,23 @@ function chatText(c: unknown) {
 }
 
 /** Erro já em PT; `retry` passa ao modelo de reserva (o principal pode estar cheio, sem quota, em baixo ou não existir). */
-type Fail = { error: string; status: number; retry?: boolean };
+type Fail = { error: string; status: number; retry?: boolean; day?: boolean; minute?: boolean };
 
-const BAD_KEY: Fail = { error: 'A chave da IA no servidor é inválida.', status: 503 };
+const BAD_KEY: Fail = { error: 'A chave da IA no servidor é inválida.', status: 503, retry: true, day: true };
 const DOWN: Fail = { error: 'A IA não respondeu. Tenta daqui a pouco.', status: 502, retry: true };
 const SLOW: Fail = { error: 'A IA demorou demasiado a responder. Tenta outra vez.', status: 504, retry: true };
-const busy = (free: boolean): Fail => ({ error: `A IA${free ? ' grátis' : ''} tem muitos pedidos agora. Tenta daqui a um minuto.`, status: 503, retry: true });
+const busy = (free: boolean): Fail => ({ error: `A IA${free ? ' grátis' : ''} tem muitos pedidos agora. Tenta daqui a um minuto.`, status: 503, retry: true, minute: true });
+const FULL: Fail = { error: 'A IA chegou ao limite de hoje. Tenta amanhã.', status: 503, retry: true, day: true };
 
 /** Erro HTTP do fornecedor: primeiro os que ele dá de forma própria (`own`), depois os comuns. */
 function httpFail(status: number, msg: string, own: Fail | null): Fail {
   if (status >= 500) return DOWN;
   if (own) return own;
   if (status === 401) return BAD_KEY;
-  if (status === 404) return { error: 'O modelo da IA não está disponível para esta conta.', status: 502, retry: true };
+  if (status === 404) return { error: 'O modelo da IA não está disponível para esta conta.', status: 502, retry: true, day: true };
+  if (status === 402 || status === 403) return { ...FULL, error: `A IA recusou o pedido (${status}): ${msg || 'sem detalhe'}` };
+  // Um 400 pode ser só deste modelo (formato de resposta que não suporta): tenta-se o seguinte.
+  if (status === 400) return { error: `A IA recusou o pedido (${status}): ${msg || 'sem detalhe'}`, status: 502, retry: true };
   return { error: `A IA recusou o pedido (${status}): ${msg || 'sem detalhe'}`, status: 502 };
 }
 
@@ -300,34 +312,18 @@ function parsed(content: unknown, thought?: string): Gen {
   }
 }
 
-/**
- * Tenta o modelo principal e, se ele falhar de uma forma que o de reserva pode não ter, o de reserva, 1,5 s depois.
- * Dois pedidos de 60 s no máximo: cabe nos 150 s de uma função do Supabase.
- */
-async function withReserve(models: string[], once: (model: string) => Promise<Gen | Fail>): Promise<Gen> {
-  let last: Gen = { error: DOWN.error, status: DOWN.status };
-  for (const [i, model] of models.entries()) {
-    if (i) await new Promise((r) => setTimeout(r, 1500));
-    const r = await once(model);
-    if ('answer' in r) return r;
-    last = { error: r.error, status: r.status };
-    if (!('retry' in r && r.retry)) return last;
-  }
-  return last;
-}
-
 // --- Gemini (Interactions API, em streaming para se ver o pensamento) ---------------------------------------------
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-const GEMINI_MODELS = [MODEL || 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+const GEMINI_MODELS = modelsOf('gemini', ['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
 
 function geminiFail(status: number, msg: string): Fail | null {
   // A chave errada vem como 400 (INVALID_ARGUMENT), não 401.
   if (/API.key not valid|API_KEY_INVALID/i.test(msg)) return BAD_KEY;
-  if (status === 402) return { error: 'A conta da Gemini está sem saldo. Carrega saldo em aistudio.google.com → Billing e tenta outra vez.', status: 503 };
-  if (/location is not supported/i.test(msg)) return { error: 'A Gemini não está disponível na região do servidor.', status: 503 };
-  if (status === 403) return { error: 'A chave da IA não tem permissão para este pedido (vê o projeto da chave no AI Studio).', status: 503 };
-  if (status === 429) return /per.?day|daily/i.test(msg) ? { error: 'A IA chegou ao limite de hoje. Tenta amanhã.', status: 503, retry: true } : busy(false);
+  if (status === 402) return { ...FULL, error: 'A conta da Gemini está sem saldo. Carrega saldo em aistudio.google.com → Billing e tenta outra vez.' };
+  if (/location is not supported/i.test(msg)) return { ...FULL, error: 'A Gemini não está disponível na região do servidor.' };
+  if (status === 403) return { ...FULL, error: 'A chave da IA não tem permissão para este pedido (vê o projeto da chave no AI Studio).' };
+  if (status === 429) return /per.?day|daily/i.test(msg) ? FULL : busy(false);
   return null;
 }
 
@@ -387,13 +383,13 @@ function textOf(x: unknown): string {
  * saída. Médio nos dois modos: ao vivo também tem de pesar o pré-jogo contra o que o jogo mostrou. `store: false`:
  * a Google não guarda a conversa (não se volta a ela).
  */
-async function gemini(mode: Mode, content: string, step?: (s: Step) => void): Promise<Gen> {
-  return withReserve(GEMINI_MODELS, async (model) => {
+async function gemini(key: string, model: string, mode: Mode, content: string, step?: (s: Step) => void): Promise<Gen | Fail> {
+  {
     let res: Response;
     try {
       res = await fetch(GEMINI_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'x-goog-api-key': Deno.env.get(KEYS.gemini) ?? '' },
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'x-goog-api-key': key },
         body: JSON.stringify({
           model,
           system_instruction: `${systemFor(mode)}\n- Pensa em português de Portugal: o resumo do teu raciocínio aparece a quem espera pela análise.`,
@@ -461,76 +457,69 @@ async function gemini(mode: Mode, content: string, step?: (s: Step) => void): Pr
     }
     if (status === 'incomplete') return { error: 'A análise ficou a meio. Tenta outra vez.', status: 502 };
     return parsed(text, thought);
-  });
+  }
 }
 
-// --- Mistral (plano grátis "Experiment", API de chat no formato da OpenAI; não mostra pensamento) -----------------
+// --- Fornecedores no formato de chat da OpenAI (Groq, Cerebras, OpenRouter, Mistral) ------------------------------
+// Grátis em todos, com quota por conta e por modelo. O pedido tem de caber no limite de tokens/min do modelo:
+// a lista de mercados é cortada (os mais úteis primeiro).
 
-const MISTRAL_URL = 'https://api.mistral.ai/v1/chat/completions';
-const MISTRAL_MODELS = [MODEL || 'mistral-medium-latest', 'mistral-small-latest'];
-
-/** ~1 pedido/s: cheio dá 429. */
-const mistralFail = (status: number, msg: string): Fail | null =>
-  status === 429 ? (/month|monthly/i.test(msg) ? { error: 'A IA grátis chegou ao limite deste mês.', status: 503, retry: true } : busy(true)) : null;
-
-async function mistral(mode: Mode, content: string): Promise<Gen> {
-  return withReserve(MISTRAL_MODELS, async (model) => {
-    let res: Response;
-    try {
-      res = await fetch(MISTRAL_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${Deno.env.get(KEYS.mistral)}` },
-        body: JSON.stringify({
-          model,
-          max_tokens: 8000,
-          temperature: 0.3,
-          messages: [
-            { role: 'system', content: systemFor(mode) },
-            { role: 'user', content },
-          ],
-          response_format: { type: 'json_schema', json_schema: { name: 'analise', schema: schemaFor(mode), strict: true } },
-        }),
-        signal: AbortSignal.timeout(60_000),
-      });
-    } catch {
-      return SLOW;
-    }
-    const b = await res.json().catch(() => null);
-    if (!res.ok) {
-      const msg = errMessage(b);
-      console.error('ai-tips', mode, model, res.status, msg);
-      return httpFail(res.status, msg, mistralFail(res.status, msg));
-    }
-    const c = b?.choices?.[0];
-    console.log('ai-tips usage', model, JSON.stringify(b?.usage));
-    if (c?.finish_reason === 'length' || c?.finish_reason === 'model_length') return { error: 'A análise ficou a meio. Tenta outra vez.', status: 502 };
-    if (c?.finish_reason === 'content_filter') return { error: 'A IA recusou analisar este jogo.', status: 502 };
-    return parsed(c?.message?.content);
-  });
+interface Compat {
+  url: string;
+  /** Tokens por pedido que cabem no limite por minuto do plano grátis (sistema + retrato + lista + resposta). */
+  budget: number;
+  /** Modelo aceita `json_schema` estrito; senão vai `json_object` com o esquema no sistema. */
+  strict: (model: string) => boolean;
+  /** Campos extra por modelo (raciocínio dos gpt-oss, etc.). */
+  extra?: (model: string, mode: Mode) => Record<string, unknown>;
+  headers?: Record<string, string>;
 }
 
-// --- Groq (plano grátis, API de chat no formato da OpenAI; não treina com os pedidos; não mostra pensamento) --------
-// Grátis: por modelo, 30 pedidos/min, 8 mil tokens/min e 200 mil tokens/dia. Cada modelo tem a sua quota, por isso o
-// de reserva (20b) dobra o que há por dia. O pedido tem de caber nos tokens/min: a lista de mercados é cortada.
+const OSS = (m: string) => /gpt-oss/.test(m);
+const COMPAT: Record<'groq' | 'cerebras' | 'openrouter' | 'mistral', Compat & { models: string[] }> = {
+  // Grátis: por modelo, ~30 pedidos/min, 6–12 mil tokens/min e 100–500 mil tokens/dia. Cada modelo tem a sua quota.
+  groq: {
+    url: 'https://api.groq.com/openai/v1/chat/completions',
+    budget: Number(Deno.env.get('AI_TPM') ?? 8000),
+    models: modelsOf('groq', ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'moonshotai/kimi-k2-instruct', 'llama-3.3-70b-versatile', 'qwen/qwen3-32b', 'meta-llama/llama-4-scout-17b-16e-instruct']),
+    strict: (m) => OSS(m) || /kimi|llama-4/.test(m),
+    extra: (m, mode) => (OSS(m) ? { reasoning_effort: mode === 'pre' ? 'medium' : 'low', include_reasoning: false } : /qwen3/.test(m) ? { reasoning_effort: 'none' } : {}),
+  },
+  // Grátis: ~1 milhão de tokens/dia por modelo, 30 pedidos/min, contexto curto no plano grátis.
+  cerebras: {
+    url: 'https://api.cerebras.ai/v1/chat/completions',
+    budget: 7500,
+    models: modelsOf('cerebras', ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b', 'llama3.1-8b']),
+    strict: () => true,
+    extra: (m, mode) => (OSS(m) ? { reasoning_effort: mode === 'pre' ? 'medium' : 'low' } : {}),
+  },
+  // Modelos `:free`: 50 pedidos/dia por conta (1000/dia depois de carregar 10 $ uma vez), 20/min.
+  openrouter: {
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    budget: 14000,
+    models: modelsOf('openrouter', ['openai/gpt-oss-120b:free', 'deepseek/deepseek-chat-v3.1:free', 'meta-llama/llama-3.3-70b-instruct:free', 'qwen/qwen3-235b-a22b:free']),
+    strict: () => false,
+    headers: { 'X-Title': 'EPC Analytics' },
+  },
+  // Plano grátis "Experiment": ~1 pedido/s, quota mensal grande.
+  mistral: {
+    url: 'https://api.mistral.ai/v1/chat/completions',
+    budget: 14000,
+    models: modelsOf('mistral', ['mistral-medium-latest', 'mistral-small-latest']),
+    strict: () => true,
+  },
+};
 
-const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const GROQ_MODELS = [MODEL || 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
-/** Tokens por minuto do plano (8 mil no grátis); `AI_TPM` sobe-o num plano pago, sem novo deploy. */
-const GROQ_TPM = Number(Deno.env.get('AI_TPM') ?? 8000);
-const GROQ_OUT = 3000;
-
-/** 429 por minuto ou por dia (os dois passam ao modelo de reserva, que tem quota própria); 413 = pedido maior que o limite. */
-const groqFail = (status: number, msg: string): Fail | null =>
-  status === 429
-    ? /per day|TPD|RPD/i.test(msg)
-      ? { error: 'A IA grátis chegou ao limite de hoje. Tenta amanhã.', status: 503, retry: true }
-      : busy(true)
-    : status === 413
-      ? { error: 'O retrato do jogo é grande demais para a IA grátis.', status: 502 }
-      : null;
+/** 429 do dia/mês (fica de lado umas horas) ou do minuto (fica de lado um minuto); 413 = pedido maior que o limite. */
+function compatFail(status: number, msg: string): Fail | null {
+  if (status === 429) return /per day|TPD|RPD|daily|per.?month|monthly|free-models-per-day|quota/i.test(msg) ? FULL : busy(true);
+  if (status === 413) return { error: 'O retrato do jogo é grande demais para a IA grátis.', status: 502, retry: true, minute: true };
+  return null;
+}
 
 /** Tokens estimados (português e JSON dão ~3 caracteres por token; por excesso, para não passar o limite). */
 const toks = (s: string) => Math.ceil(s.length / 3);
+const OUT = 3000;
 
 /**
  * Os mercados mais úteis primeiro, um de cada grupo à vez (para não ficar só com golos): dentro do grupo, os com odd,
@@ -546,10 +535,9 @@ function ranked(options: Opt[]): Opt[] {
   return out;
 }
 
-async function groq(mode: Mode, snapshot: string, options: Opt[]): Promise<Gen> {
-  const system = systemFor(mode);
-  // O que sobra para a lista depois do sistema, do retrato, da resposta e de uma margem.
-  let room = (GROQ_TPM - GROQ_OUT - 300 - toks(system) - toks(contentFor(mode, snapshot, ''))) * 3;
+/** As linhas da lista que cabem em `budget` tokens, ou null se nem o mínimo couber. */
+function fit(mode: Mode, system: string, snapshot: string, options: Opt[], budget: number): string[] | null {
+  let room = (budget - OUT - 300 - toks(system) - toks(contentFor(mode, snapshot, ''))) * 3;
   const rows: string[] = [];
   for (const o of ranked(options)) {
     const r = row(o);
@@ -559,43 +547,121 @@ async function groq(mode: Mode, snapshot: string, options: Opt[]): Promise<Gen> 
   }
   // Um mercado forçado tem poucas linhas (1X2 tem 3, ambas marcam tem 2): aí basta caber uma. Nos outros modos
   // pedem-se pelo menos 5, ou todas se houver menos.
-  if (rows.length < Math.min(mode === 'force' ? 1 : 5, options.length) || !rows.length)
-    return { error: 'O retrato do jogo é grande demais para a IA grátis.', status: 502 };
+  return rows.length < Math.min(mode === 'force' ? 1 : 5, options.length) || !rows.length ? null : rows;
+}
+
+async function compat(name: keyof typeof COMPAT, key: string, model: string, mode: Mode, snapshot: string, options: Opt[]): Promise<Gen | Fail> {
+  const cfg = COMPAT[name];
+  const strict = cfg.strict(model);
+  const system = strict
+    ? systemFor(mode)
+    : `${systemFor(mode)}\n\nResponde só com um objeto JSON válido (sem texto à volta) que siga este esquema JSON:\n${JSON.stringify(schemaFor(mode))}`;
+  const rows = fit(mode, system, snapshot, options, cfg.budget);
+  if (!rows) return { error: 'O retrato do jogo é grande demais para a IA grátis.', status: 502, retry: true };
   const content = contentFor(mode, snapshot, rows.join('\n'));
-  return withReserve(GROQ_MODELS, async (model) => {
-    let res: Response;
-    try {
-      res = await fetch(GROQ_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${Deno.env.get(KEYS.groq)}` },
-        body: JSON.stringify({
-          model,
-          max_completion_tokens: GROQ_OUT,
-          reasoning_effort: mode === 'pre' ? 'medium' : 'low',
-          include_reasoning: false,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content },
-          ],
-          response_format: { type: 'json_schema', json_schema: { name: 'analise', schema: schemaFor(mode), strict: true } },
-        }),
-        signal: AbortSignal.timeout(60_000),
-      });
-    } catch {
-      return SLOW;
+  let res: Response;
+  try {
+    res = await fetch(cfg.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${key}`, ...cfg.headers },
+      body: JSON.stringify({
+        model,
+        max_tokens: OUT,
+        temperature: 0.3,
+        ...cfg.extra?.(model, mode),
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content },
+        ],
+        response_format: strict ? { type: 'json_schema', json_schema: { name: 'analise', schema: schemaFor(mode), strict: true } } : { type: 'json_object' },
+      }),
+      signal: AbortSignal.timeout(45_000),
+    });
+  } catch {
+    return SLOW;
+  }
+  const b = await res.json().catch(() => null);
+  if (!res.ok) {
+    const msg = errMessage(b);
+    console.error('ai-tips', name, mode, model, res.status, msg);
+    return httpFail(res.status, msg, compatFail(res.status, msg));
+  }
+  const c = b?.choices?.[0];
+  console.log('ai-tips usage', name, model, rows.length, '/', options.length, JSON.stringify(b?.usage));
+  if (c?.finish_reason === 'length' || c?.finish_reason === 'model_length') return { error: 'A análise ficou a meio. Tenta outra vez.', status: 502, retry: true };
+  if (c?.finish_reason === 'content_filter') return { error: 'A IA recusou analisar este jogo.', status: 502, retry: true };
+  const r = parsed(c?.message?.content);
+  return 'error' in r ? { ...r, retry: true } : r;
+}
+
+// --- A cadeia ----------------------------------------------------------------------------------------------------
+
+interface Slot {
+  id: string;
+  provider: Provider;
+  key: string;
+  model: string;
+}
+
+/** Todas as combinações fornecedor × conta × modelo, pela ordem de `AI_ORDER`. O id não leva a chave. */
+const SLOTS: Slot[] = ORDER.flatMap((p) => {
+  const keys = keysOf(p);
+  const models = p === 'gemini' ? GEMINI_MODELS : p === 'claude' ? ['claude'] : COMPAT[p].models;
+  // Modelo a modelo, conta a conta: o mesmo modelo em várias contas fica junto (mesma qualidade primeiro).
+  return models.flatMap((model) => keys.map((key, i) => ({ id: `${p}:${i + 1}:${model}`, provider: p, key, model })));
+});
+
+/** Slots de lado neste processo (minuto) — o do dia fica também em `api_cache`, para os outros processos. */
+const benched = new Map<string, number>();
+const DAY_BENCH_MS = 3 * 3600_000;
+
+async function benchedNow(): Promise<Set<string>> {
+  const now = Date.now();
+  const out = new Set([...benched].filter(([, until]) => until > now).map(([id]) => id));
+  const { data } = await admin
+    .from('api_cache')
+    .select('key, fetched_at')
+    .like('key', 'ai-dead:%')
+    .gt('fetched_at', new Date(now - DAY_BENCH_MS).toISOString());
+  for (const r of data ?? []) out.add(r.key.slice('ai-dead:'.length));
+  return out;
+}
+
+async function bench(slot: Slot, f: Fail) {
+  if (f.day) {
+    benched.set(slot.id, Date.now() + DAY_BENCH_MS);
+    await admin.from('api_cache').upsert({ key: `ai-dead:${slot.id}`, data: { error: f.error.slice(0, 200) }, fetched_at: new Date().toISOString() });
+  } else if (f.minute) benched.set(slot.id, Date.now() + 60_000);
+}
+
+/** Corre a cadeia até um slot responder; os pagos só enquanto o teto `AI_PAID_DAILY` deixar. */
+async function chain(mode: Mode, snapshot: string, options: Opt[], content: string, paidLeft: boolean, step?: (s: Step) => void): Promise<Gen & { paid?: boolean; by?: string }> {
+  const t0 = Date.now();
+  const skip = await benchedNow();
+  let last: Fail = { error: 'A IA está cheia neste momento. Tenta daqui a uns minutos.', status: 503 };
+  let tried = 0;
+  for (const slot of SLOTS) {
+    if (skip.has(slot.id) || (benched.get(slot.id) ?? 0) > Date.now()) continue;
+    const paid = PAID.includes(slot.provider);
+    if (paid && !paidLeft) continue;
+    if (Date.now() - t0 > BUDGET_MS - (paid ? 60_000 : 45_000)) break;
+    tried++;
+    const r =
+      slot.provider === 'claude'
+        ? await claude(mode, content, step)
+        : slot.provider === 'gemini'
+          ? await gemini(slot.key, slot.model, mode, content, step)
+          : await compat(slot.provider, slot.key, slot.model, mode, snapshot, options);
+    if ('answer' in r) {
+      if (tried > 1) console.log('ai-tips: respondeu', slot.id, 'à tentativa', tried);
+      return { ...r, paid, by: slot.id };
     }
-    const b = await res.json().catch(() => null);
-    if (!res.ok) {
-      const msg = errMessage(b);
-      console.error('ai-tips', mode, model, res.status, msg);
-      return httpFail(res.status, msg, groqFail(res.status, msg));
-    }
-    const c = b?.choices?.[0];
-    console.log('ai-tips usage', model, rows.length, '/', options.length, JSON.stringify(b?.usage));
-    if (c?.finish_reason === 'length') return { error: 'A análise ficou a meio. Tenta outra vez.', status: 502, retry: true };
-    if (c?.finish_reason === 'content_filter') return { error: 'A IA recusou analisar este jogo.', status: 502 };
-    return parsed(c?.message?.content);
-  });
+    console.warn('ai-tips', slot.id, 'falhou:', r.error);
+    await bench(slot, r as Fail);
+    last = r as Fail;
+    if (!(r as Fail).retry) break;
+  }
+  return { error: last.error, status: last.status };
 }
 
 const row = (o: Opt) => `${o.k} | ${o.g} | ${o.l} | q ${(o.q * 100).toFixed(1)}% | odd ${o.o ?? '—'} | conf ${o.c ?? '—'}`;
@@ -641,7 +707,7 @@ Deno.serve(async (req) => {
   const token = req.headers.get('Authorization')?.replace('Bearer ', '');
   const { data: user } = await admin.auth.getUser(token ?? '');
   if (!user?.user) return json({ error: 'Sessão inválida.' }, 401);
-  if (!Deno.env.get(KEYS[PROVIDER])) return json({ error: 'A IA ainda não está configurada no servidor.' }, 503);
+  if (!SLOTS.length) return json({ error: 'A IA ainda não está configurada no servidor.' }, 503);
 
   let body: Record<string, unknown>;
   try {
@@ -661,6 +727,7 @@ Deno.serve(async (req) => {
   const dailyLimit = prof?.is_admin ? Math.max(ADMIN_DAILY, USER_DAILY, paid) : Math.max(USER_DAILY, paid);
   const usedKey = `ai-usage:${day()}:${uid}`;
   const totalKey = `ai-usage:${day()}`;
+  const paidKey = `ai-usage:${day()}:paid`;
   /** A última análise feita a este jogo (por qualquer utilizador): é a que aparece a quem abre o jogo depois. */
   const lastKey = `ai:last:${mode}:${fixture}${mode === 'force' ? `:${market}` : ''}`;
 
@@ -699,14 +766,13 @@ Deno.serve(async (req) => {
   const keys = options.map((o) => o.k);
   const content = contentFor(mode, snapshot, options.map(row).join('\n'));
 
-  const generate = (step?: (s: Step) => void) =>
-    PROVIDER === 'groq'
-      ? groq(mode, snapshot, options)
-      : PROVIDER === 'gemini'
-        ? gemini(mode, content, step)
-        : PROVIDER === 'mistral'
-          ? mistral(mode, content)
-          : claude(mode, content, snapshot, options, step);
+  const paidUsed = await count(paidKey);
+  let gotPaid = false;
+  const generate = async (step?: (s: Step) => void): Promise<Gen> => {
+    const r = await chain(mode, snapshot, options, content, paidUsed < PAID_DAILY, step);
+    if ('answer' in r && r.paid) gotPaid = true;
+    return r;
+  };
 
   /** Valida a resposta, guarda-a na cache e conta a análise: o corpo para o cliente e o código HTTP. */
   const finish = async (gen: Gen): Promise<{ out: Record<string, unknown>; status: number }> => {
@@ -729,6 +795,7 @@ Deno.serve(async (req) => {
       admin.from('api_cache').upsert({ key: lastKey, data: { ...saved, by: uid, minute: mode === 'pre' ? null : minute }, fetched_at: at }),
       setCount(usedKey, used + 1),
       setCount(totalKey, total + 1),
+      ...(gotPaid ? [setCount(paidKey, paidUsed + 1)] : []),
     ]);
     return { out: { ...saved, cached: false, at, left: Math.max(0, dailyLimit - used - 1) }, status: 200 };
   };
