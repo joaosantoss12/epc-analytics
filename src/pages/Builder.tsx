@@ -14,7 +14,8 @@ import { leagueOddsOn, marketOdds, pool, useBookmaker } from '../lib/odds';
 import { buildModel } from '../lib/poisson';
 import { leagueMatchStats } from '../lib/referees';
 import { leagueTopScorers } from '../lib/scorers';
-import { slip } from '../lib/slip';
+import { singleBet, slip } from '../lib/slip';
+import { SingleBtn } from '../components/SingleBet';
 import { supabase } from '../lib/supabase';
 import { readToday, useFilter, writeToday } from '../lib/persist';
 
@@ -703,6 +704,13 @@ function FavCard({ fav, onReuse, onRemove }: { fav: Favorite; onReuse: () => voi
               {marketShort(l.key)}
             </span>
             <span className="nums w-11 shrink-0 text-right text-sm font-bold">{fmtOdd(l.odd)}</span>
+            {!done && (
+              <SingleBtn
+                icon
+                label={`${marketLabel(l.key)} de ${l.home} vs ${l.away}`}
+                onClick={() => singleBet.open({ match: `${l.home} vs ${l.away}`, market: marketLabel(l.key), odd: l.odd, competition: l.competition, date: l.date.slice(0, 10) })}
+              />
+            )}
           </li>
         ))}
       </ul>
@@ -800,8 +808,8 @@ function PickCard({ pick, filters, book, onOpen, delay, fav, onFav }: { pick: Pi
 
       <ul className="divide-y divide-line">
         {pick.legs.map((l) => (
-          <li key={`${l.f.fixture.id}-${l.key}`}>
-            <button onClick={() => onOpen(l.f)} className="group flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber sm:px-5">
+          <li key={`${l.f.fixture.id}-${l.key}`} className="flex items-center pr-3 sm:pr-4">
+            <button onClick={() => onOpen(l.f)} className="group flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber sm:px-5">
               <span className="hidden w-16 shrink-0 text-xs leading-tight text-dim sm:block">
                 <span className="block capitalize">{new Date(l.f.fixture.date).toLocaleDateString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit' })}</span>
                 <span className="nums font-semibold text-sub">{kickoff(l.f)}</span>
@@ -836,6 +844,13 @@ function PickCard({ pick, filters, book, onOpen, delay, fav, onFav }: { pick: Pi
                 </span>
               </span>
             </button>
+            <SingleBtn
+              icon
+              label={`${marketLabel(l.key)} de ${l.f.teams.home.name} vs ${l.f.teams.away.name}`}
+              onClick={() =>
+                singleBet.open({ match: `${l.f.teams.home.name} vs ${l.f.teams.away.name}`, market: marketLabel(l.key), odd: l.odd, competition: leagueMeta(l.f.league).label, date: l.f.fixture.date.slice(0, 10) })
+              }
+            />
           </li>
         ))}
       </ul>

@@ -99,8 +99,47 @@ export interface Bet {
   status: BetStatus;
   cashout_amount: number | null;
   note: string | null;
+  /** Jogos de uma múltipla (as apostas antigas só têm a descrição em `selection`). */
+  legs?: BetLeg[] | null;
   profit: number;
   created_at: string;
+}
+
+/** Um jogo de uma múltipla. */
+export interface BetLeg {
+  competition?: string | null;
+  home: string;
+  away: string;
+  home_logo?: string | null;
+  away_logo?: string | null;
+  market: string;
+  moment?: 'pre' | 'live';
+  odd: number;
+  date?: string | null;
+}
+
+/** Odd total de uma múltipla: as odds multiplicam-se (1.28 × 1.36 = 1.74), não se somam. */
+export const legsOdd = (legs: Pick<BetLeg, 'odd'>[]) => (legs.length && legs.every((l) => l.odd > 1) ? Math.round(legs.reduce((a, l) => a * l.odd, 1) * 100) / 100 : 0);
+
+/** Mercados de uma equipa (golos, cantos e cartões só dessa equipa), para as sugestões quando há equipas escolhidas. */
+export function teamMarkets(...teams: (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  for (const t of teams.map((x) => x?.trim()).filter(Boolean) as string[]) {
+    out.push(
+      `Vitória ${t}`,
+      `${t} marca`,
+      `Over 0.5 golos ${t}`,
+      `Over 1.5 golos ${t}`,
+      `Over 2.5 golos ${t}`,
+      `Under 0.5 golos ${t}`,
+      `Under 1.5 golos ${t}`,
+      `Under 2.5 golos ${t}`,
+      `Over 3.5 cantos ${t}`,
+      `Over 4.5 cantos ${t}`,
+      `Over 1.5 cartões ${t}`,
+    );
+  }
+  return out;
 }
 
 export type BetInput = Omit<Bet, 'id' | 'profit' | 'created_at'>;

@@ -143,3 +143,83 @@ export function BankrollManager({ onClose }: { onClose: () => void }) {
     </Modal>
   );
 }
+
+/** Depósito ou levantamento rápido (a partir da Banca). Muda o saldo, não o lucro, e fica no histórico. */
+export function MovementForm({ onClose, kind: start = 'withdraw' }: { onClose: () => void; kind?: 'deposit' | 'withdraw' }) {
+  const { bankrolls, activeBankroll, addMovement, profile } = useData();
+  const [bankroll, setBankroll] = useState(activeBankroll ?? bankrolls[0]?.id ?? '');
+  const [kind, setKind] = useState(start);
+  const [amount, setAmount] = useState('');
+  const [date, setDate] = useState(todayIso());
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const value = Number(amount.replace(',', '.'));
+  return (
+    <Modal title="Depósito ou levantamento" onClose={onClose}>
+      <form
+        className="space-y-4"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!(value > 0) || !bankroll) return;
+          setBusy(true);
+          await addMovement({ bankroll_id: bankroll, kind, amount: value, happened_on: date, note: note.trim() || null });
+          setBusy(false);
+          onClose();
+        }}
+      >
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-ink p-1 text-sm font-bold" role="radiogroup" aria-label="Tipo de movimento">
+          {(['withdraw', 'deposit'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={kind === k}
+              onClick={() => setKind(k)}
+              className={`min-h-[40px] rounded-lg transition-colors ${kind === k ? (k === 'deposit' ? 'bg-win-soft text-win' : 'bg-loss-soft text-loss') : 'text-dim hover:text-sub'}`}
+            >
+              {k === 'deposit' ? 'Depósito' : 'Levantamento'}
+            </button>
+          ))}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="label">Valor (€)</span>
+            <input className="input nums" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,00" autoFocus required />
+          </label>
+          <label className="block">
+            <span className="label">Data</span>
+            <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required />
+          </label>
+        </div>
+        {bankrolls.length > 1 && (
+          <label className="block">
+            <span className="label">Banca</span>
+            <select className="input" value={bankroll} onChange={(e) => setBankroll(e.target.value)}>
+              {bankrolls.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="block">
+          <span className="label">Nota (opcional)</span>
+          <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: levantamento para a conta" />
+        </label>
+        <p className="text-xs text-dim">
+          {kind === 'withdraw' ? 'O levantamento baixa o saldo da banca' : 'O depósito sobe o saldo da banca'} mas não mexe no lucro nem no ROI: o lucro é só o que ganhaste nas apostas. Fica no histórico da Banca.
+          {value > 0 && <b className="nums ml-1 text-sub">{kind === 'withdraw' ? '−' : '+'}{money(value, profile)}</b>}
+        </p>
+        <div className="flex justify-end gap-2 border-t border-line pt-4">
+          <button type="button" onClick={onClose} className="btn-ghost">
+            Cancelar
+          </button>
+          <button className="btn-primary" disabled={busy || !(value > 0) || !bankroll}>
+            {busy ? 'A guardar…' : 'Guardar'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

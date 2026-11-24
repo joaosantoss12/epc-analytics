@@ -267,6 +267,10 @@ export default function Multiples() {
             market: sys ? `Sistema ${system}/${valid.length}` : `Múltipla ${valid.length}`,
             selection: valid.map((i) => `${i.match} — ${i.market} @${i.odd.toFixed(2)}`).join(' | '),
             competition: [...new Set(valid.map((i) => i.competition).filter(Boolean))].join(', ') || '',
+            legs: valid.map((i) => {
+              const [home, away] = i.match.split(/\s+(?:vs\.?|-|–|x)\s+/i);
+              return { competition: i.competition ?? null, home: away ? home.trim() : i.match, away: away ? away.trim() : '', market: i.market, odd: i.odd, moment: 'pre' as const, date: i.date ?? null };
+            }),
           }}
         />
       )}

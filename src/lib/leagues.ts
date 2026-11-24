@@ -5,8 +5,8 @@ const DATA: Record<string, { id: number; teams: Record<string, number> }> = {
   'Liga Portugal': {
     id: 94,
     teams: {
-      AVS: 21595, Alverca: 4724, Arouca: 240, Benfica: 211, Braga: 217, 'Casa Pia': 4716, Estoril: 230,
-      'Estrela da Amadora': 15130, 'Famalicão': 242, 'Gil Vicente': 762, Moreirense: 215, Nacional: 225, Porto: 212,
+      Alverca: 4724, Arouca: 240, Benfica: 211, Braga: 217, 'Casa Pia': 4716, Estoril: 230,
+      'Estrela da Amadora': 15130, 'Famalicão': 242, 'Gil Vicente': 762, 'Marítimo': 214, Moreirense: 215, Nacional: 225, Porto: 212,
       'Rio Ave': 226, 'Santa Clara': 227, Sporting: 228, Tondela: 218, 'Vitória SC': 224,
     },
   },

@@ -1,11 +1,13 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useData } from '../context/DataContext';
 import { CATALOG, catalogSeason, competitionByLabel, competitionLabel, flagUrl } from '../lib/competitions';
 import { leagueTeams } from '../lib/football';
 import { useAsync } from '../lib/useAsync';
 import { ALL_TEAMS } from '../lib/leagues';
 import { money, todayIso } from '../lib/format';
-import { BET_TYPE_LABEL, MOMENT_LABEL, MOMENT_STYLE, SPORTS, splitMarket, visibleDefaultMarkets, STATUS_LABEL, textRef, type Bet, type BetInput, type BetStatus, type BetType } from '../lib/types';
+import { BET_TYPE_LABEL, legsOdd, MOMENT_LABEL, MOMENT_STYLE, SPORTS, splitMarket, teamMarkets, visibleDefaultMarkets, STATUS_LABEL, textRef, type Bet, type BetInput, type BetLeg, type BetStatus, type BetType } from '../lib/types';
+import { parseSlip } from '../lib/slipParse';
+import { BetLegs, emptyLeg, GameSearch } from './BetLegs';
 import { Flag } from './Flag';
 import { Icon, type IconName } from './Icon';
 import { LogoSelect, type LogoOption } from './LogoSelect';
@@ -75,6 +77,42 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
       })),
     [lists, profile],
   );
+  // Over/Under, cantos e cartões de uma só equipa, com as equipas da aposta.
+  const singleMarkets = useMemo(() => [...markets, ...teamMarkets(f.home, f.away).map((m) => ({ value: m, label: m }))], [markets, f.home, f.away]);
+  const legs = f.legs ?? [];
+  // Odd total = produto das odds dos jogos (num sistema a odd é outra: fica a que vier).
+  const setLegs = (next: BetLeg[]) => setF((p) => ({ ...p, legs: next, odd: /^Sistema/.test(p.market ?? '') ? p.odd : legsOdd(next) || p.odd }));
+  const pickType = (t: BetType) =>
+    setF((p) => ({ ...p, bet_type: t, legs: t === 'multiple' && !p.legs?.length && !p.selection ? [emptyLeg(), emptyLeg()] : p.legs }));
+  const [paste, setPaste] = useState<string | null>(null);
+  function readSlip() {
+    const r = parseSlip(paste ?? '');
+    if (!r.legs.length) return setErr('Não encontrei jogos no texto. Cola o boletim com as linhas “Casa - Fora” e as odds.');
+    setErr(null);
+    setF((p) => {
+      const common = { ...p, stake: r.stake ?? p.stake, bookmaker: r.bookmaker ?? p.bookmaker };
+      if (r.legs.length === 1) {
+        const l = r.legs[0];
+        return {
+          ...common,
+          bet_type: p.bet_type === 'multiple' ? 'single' : p.bet_type,
+          legs: null,
+          home: l.home,
+          away: l.away,
+          home_logo: l.home_logo,
+          away_logo: l.away_logo,
+          market: l.market,
+          odd: l.odd || p.odd,
+          moment: l.moment ?? p.moment,
+        };
+      }
+      return { ...common, bet_type: 'multiple', legs: r.legs, market: `Múltipla ${r.legs.length}`, odd: legsOdd(r.legs) || p.odd };
+    });
+    setPaste(null);
+  }
+  function pickGame(l: BetLeg) {
+    setF((p) => ({ ...p, competition: l.competition ?? p.competition, home: l.home, away: l.away, home_logo: l.home_logo ?? null, away_logo: l.away_logo ?? null, event_date: l.date ?? p.event_date }));
+  }
   // "PRE | Over 2.5" ou "LIVE - Over 2.5" escrito à mão: o prefixo passa para o botão PRE/LIVE.
   const typeMarket = (v: string) => {
     const { market, moment } = splitMarket(v, f.moment);
@@ -138,6 +176,19 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
     setBusy(true);
     const clean = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v === '' ? null : v])) as BetInput;
     if (clean.status !== 'cashout') clean.cashout_amount = null;
+    const filled =
+      clean.bet_type === 'multiple'
+        ? legs.filter((l) => l.home.trim() || l.away.trim() || l.market.trim()).map((l) => ({ ...l, home: l.home.trim(), away: l.away.trim(), market: l.market.trim() }))
+        : [];
+    clean.legs = filled.length ? filled : null;
+    if (filled.length) {
+      // A descrição e a competição continuam preenchidas: as outras páginas (calendário, rankings) usam-nas.
+      clean.selection = filled.map((l) => `${l.home || '?'} vs ${l.away || '?'}${l.market ? ` — ${l.market}` : ''}${l.odd ? ` @${l.odd.toFixed(2)}` : ''}`).join(' | ');
+      clean.competition = [...new Set(filled.map((l) => l.competition).filter(Boolean))].join(', ') || clean.competition;
+      clean.home = clean.away = clean.home_logo = clean.away_logo = null;
+      if (!clean.market || /^Múltipla \d+$/.test(clean.market)) clean.market = `Múltipla ${filled.length}`;
+      clean.moment = filled.every((l) => l.moment === 'live') ? 'live' : 'pre';
+    }
     const error = await saveBet(clean, bet?.id);
     setBusy(false);
     if (error) return setErr(error);
@@ -147,13 +198,38 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
   return (
     <Modal title={bet ? 'Editar aposta' : 'Nova aposta'} onClose={onClose} wide>
       <form onSubmit={submit} className="space-y-4">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {(Object.keys(BET_TYPE_LABEL) as BetType[]).map((t) => (
-            <button type="button" key={t} onClick={() => set('bet_type', t)} className={`chip ${f.bet_type === t ? 'chip-on' : ''}`}>
+            <button type="button" key={t} onClick={() => pickType(t)} className={`chip ${f.bet_type === t ? 'chip-on' : ''}`}>
               {BET_TYPE_LABEL[t]}
             </button>
           ))}
+          {!bet && (
+            <button type="button" onClick={() => setPaste((v) => (v == null ? '' : null))} aria-expanded={paste != null} className="btn-ghost btn-sm ml-auto min-h-[36px]">
+              <Icon name="ticket" className="h-4 w-4" /> Colar boletim
+            </button>
+          )}
         </div>
+        {paste != null && (
+          <div className="rounded-xl border border-amber/30 bg-amber-soft/40 p-3">
+            <label className="block">
+              <span className="label">Cola aqui o texto do boletim (copiado da casa de apostas)</span>
+              <textarea
+                className="input min-h-[120px] font-mono text-xs"
+                value={paste}
+                onChange={(e) => setPaste(e.target.value)}
+                placeholder={SLIP_EXAMPLE}
+                autoFocus
+              />
+            </label>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-dim">Lê os jogos, os mercados, as odds e a stake. Revê tudo antes de guardar.</p>
+              <button type="button" className="btn-primary btn-sm min-h-[36px]" disabled={!paste.trim()} onClick={readSlip}>
+                Preencher
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Data">
@@ -173,15 +249,22 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
           </Field>
         </div>
 
-        <Field label="Competição">
-          <Suggest value={f.competition ?? ''} onChange={(v) => set('competition', v)} options={compOptions} placeholder="Escreve a liga (ex.: Serie A)" />
-        </Field>
-
         {f.bet_type === 'multiple' ? (
-          <Field label="Descrição da múltipla">
-            <input className="input" value={f.selection ?? ''} onChange={(e) => set('selection', e.target.value)} placeholder="Benfica + Sporting + Porto vencem" />
-          </Field>
+          <div>
+            <span className="label">Jogos da múltipla</span>
+            <BetLegs legs={legs} onChange={setLegs} date={f.event_date} markets={markets} />
+            {!legs.some((l) => l.home || l.away) && !!f.selection && (
+              <Field label="Descrição (aposta antiga)">
+                <input className="input" value={f.selection ?? ''} onChange={(e) => set('selection', e.target.value)} />
+              </Field>
+            )}
+          </div>
         ) : (
+          <>
+          {f.sport === 'football' && !bet && <GameSearch date={f.event_date} onPick={pickGame} />}
+          <Field label="Competição">
+            <Suggest value={f.competition ?? ''} onChange={(v) => set('competition', v)} options={compOptions} placeholder="Escreve a liga (ex.: Serie A)" />
+          </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Casa">
               <Suggest value={f.home ?? ''} onChange={(v) => pickTeam('home', v)} options={teamOptions} loading={teamsLoading} placeholder="Equipa da casa" />
@@ -190,8 +273,10 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
               <Suggest value={f.away ?? ''} onChange={(v) => pickTeam('away', v)} options={teamOptions} loading={teamsLoading} placeholder="Equipa visitante" />
             </Field>
           </div>
+          </>
         )}
 
+        {f.bet_type !== 'multiple' && (
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
           {/* div e não label: dentro de um label, clicar no título carregava no botão PRE. */}
           <div>
@@ -215,7 +300,7 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
                 ))}
               </div>
               <div className="min-w-0 flex-1">
-                <Suggest value={f.market ?? ''} onChange={typeMarket} options={markets} placeholder="Over 2.5" labelId="bet-market" />
+                <Suggest value={f.market ?? ''} onChange={typeMarket} options={singleMarkets} placeholder="Over 2.5" labelId="bet-market" />
               </div>
             </div>
           </div>
@@ -229,9 +314,10 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
             </Field>
           )}
         </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Field label="Odd">
+          <Field label={f.bet_type === 'multiple' ? 'Odd total' : 'Odd'}>
             <NumberInput value={f.odd} onChange={(v) => set('odd', v)} step="0.01" />
           </Field>
           <Field label="Stake (€)">
@@ -283,6 +369,8 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
   );
 }
 
+const SLIP_EXAMPLE = 'Benfica - Porto\nOver 2.5\n1.85\nSporting - Braga\nAmbas marcam\n1.70\nMontante 10,00 €';
+
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
@@ -319,6 +407,11 @@ function Datalist({
 
 function NumberInput({ value, onChange, step }: { value: number; onChange: (v: number) => void; step: string }) {
   const [text, setText] = useState(value ? String(value) : '');
+  // Acompanha mudanças de fora (odd total calculada pelos jogos, boletim colado).
+  useEffect(() => {
+    if ((Number(text.replace(',', '.')) || 0) !== value) setText(value ? String(value) : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
   return (
     <input
       className="input nums"
