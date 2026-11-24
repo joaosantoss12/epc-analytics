@@ -557,7 +557,10 @@ async function groq(mode: Mode, snapshot: string, options: Opt[]): Promise<Gen> 
     rows.push(r);
     room -= r.length + 1;
   }
-  if (rows.length < 5) return { error: 'O retrato do jogo é grande demais para a IA grátis.', status: 502 };
+  // Um mercado forçado tem poucas linhas (1X2 tem 3, ambas marcam tem 2): aí basta caber uma. Nos outros modos
+  // pedem-se pelo menos 5, ou todas se houver menos.
+  if (rows.length < Math.min(mode === 'force' ? 1 : 5, options.length) || !rows.length)
+    return { error: 'O retrato do jogo é grande demais para a IA grátis.', status: 502 };
   const content = contentFor(mode, snapshot, rows.join('\n'));
   return withReserve(GROQ_MODELS, async (model) => {
     let res: Response;
