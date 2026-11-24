@@ -975,7 +975,7 @@ Deno.serve(async (req) => {
   if (action === 'poolTick') {
     const pool = await poolStatus();
     if (pool.stale) await poolStep();
-    return json({ ok: true, done: pool.done, total: pool.total, building: pool.building });
+    return json({ ok: true, done: pool.done, total: pool.total, building: pool.building, err: pool.err, retryAt: pool.retryAt });
   }
 
   const token = req.headers.get('Authorization')?.replace('Bearer ', '');

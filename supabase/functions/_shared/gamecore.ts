@@ -61,11 +61,20 @@ export const LEAGUES = [
   { id: 203, name: 'Superliga turca', europe: true },
   { id: 179, name: 'Liga escocesa', europe: true },
   { id: 197, name: 'Liga grega', europe: true },
-  { id: 218, name: 'Liga austríaca', europe: true },
   { id: 128, name: 'Liga argentina', europe: false },
   { id: 307, name: 'Liga saudita', europe: false },
+  { id: 262, name: 'Liga MX', europe: false },
+  { id: 253, name: 'MLS', europe: false },
+  { id: 169, name: 'Superliga chinesa', europe: false },
+  { id: 95, name: 'Liga Portugal 2', europe: false },
+  { id: 141, name: 'LaLiga 2', europe: false },
+  { id: 136, name: 'Serie B', europe: false },
+  { id: 79, name: '2. Bundesliga', europe: false },
+  { id: 62, name: 'Ligue 2', europe: false },
 ] as const;
-export const leagueName = (id: number) => LEAGUES.find((l) => l.id === id)?.name ?? 'Liga';
+/** Ligas que já saíram do jogo (as cartas e carreiras antigas continuam a mostrar o nome). */
+const OLD_LEAGUES: Record<number, string> = { 218: 'Liga austríaca' };
+export const leagueName = (id: number) => LEAGUES.find((l) => l.id === id)?.name ?? OLD_LEAGUES[id] ?? 'Liga';
 
 export const RARITIES = [
   { name: 'Comum', min: 0 },

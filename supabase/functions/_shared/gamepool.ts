@@ -1,14 +1,18 @@
-// Craques — o pool de jogadores de onde saem as cartas, montado com as estatísticas reais da época
-// (API-Football `players`, 20 jogadores por pedido). Uma liga de cada vez, aos bocados de 8 páginas, e só
-// enquanto o dia vai abaixo de metade do teto da API, com um teto próprio de POOL_DAILY pedidos por dia:
-// nunca tira quota ao resto do site. Cada liga é refeita de 7 em 7 dias (≈300 pedidos por semana para as
-// 8 ligas), por isso as cartas são "vivas": o OVR sobe e desce com a forma do jogador. Avança pelo `state` do jogo
-// e por um cron a cada minuto (ação `poolTick`, migração 0010). Com as ligas em dia, vai buscando também o plantel
-// inteiro de cada clube (`players/squads`, um pedido por clube de 7 em 7 dias, no mesmo teto): os suplentes que ainda
-// não jogaram não aparecem nas estatísticas, e a carreira de treinador precisa deles. Por cima disto, as notas do
-// EA SPORTS FC (`eafc.ts`, fora da quota da API): quem lá estiver fica com o OVR e os atributos da EA.
-import { admin, callApi, usageToday } from './apifootball.ts';
-import { applyEa, eaDue, eaFetchStep, eaKey, indexOf, type EaIndex, type EaRow, type EaState } from './eafc.ts';
+// Craques — o pool de jogadores de onde saem as cartas, montado com os planteis e as estatísticas reais da Sportmonks.
+// Uma liga de cada vez: primeiro os clubes da época (1 pedido), depois o plantel atual de cada clube com as
+// estatísticas de cada jogador (`squads/teams/{id}`, 1 pedido por clube, aos bocados de TEAMS_PER_STEP). No mesmo
+// pedido vêm a época atual da liga e a anterior de todas as ligas do jogo: a forma de longo prazo do OVR também conta
+// para quem chegou de outra liga. Cada liga é refeita de 7 em 7 dias (≈ 21 pedidos por liga), por isso as cartas são
+// "vivas": o OVR sobe e desce com a forma do jogador. Avança pelo `state` do jogo e por um cron a cada minuto (ação
+// `poolTick`, migração 0010). O plantel inteiro (também quem ainda não jogou) fica guardado para a carreira.
+// Por cima disto, as notas do EA SPORTS FC (`eafc.ts`): quem lá estiver fica com o OVR e os atributos da EA.
+//
+// IDs: o pool começou com a API-Football. Os jogadores e clubes que já existiam ficam com o ID antigo (encontrados
+// pelo nome, idade e clube), para não estragar coleções e carreiras; os novos ficam com ID_OFFSET + ID da Sportmonks.
+// O mapa fica guardado em `game:smids` e nunca muda.
+import { admin } from './apifootball.ts';
+import { footballData } from './data.ts';
+import { applyEa, eaDue, eaFetchStep, eaKey, indexOf, matchEa, type EaIndex, type EaRow, type EaState } from './eafc.ts';
 import {
   bestLineup,
   LEAGUES,
@@ -22,57 +26,62 @@ import {
   type SeasonStats,
   type Style,
 } from './gamecore.ts';
+import { seasonId } from './smdata.ts';
+import { currentRate, sm, type Raw as SmRaw } from './sportmonks.ts';
 
 const POOL_KEY = 'game:pool';
 const LOCK_KEY = 'game:pool:lock';
+const IDS_KEY = 'game:smids';
 const squadKey = (team: number) => `game:squad:${team}`;
-/** De quanto em quanto tempo se volta a buscar o plantel de cada clube. */
-const SQUAD_MS = 7 * 86400_000;
 const CLUBS_KEY = 'game:clubs';
-const rawKey = (league: number, hist = false) => `game:${hist ? 'hraw' : 'raw'}:${league}`;
-const PAGES_PER_STEP = 8;
-const PAUSE_MS = 400;
-const POOL_DAILY = 2000;
+const rawKey = (league: number) => `game:smraw:${league}`;
+/** Clubes pedidos em cada passo (um pedido cada). */
+const TEAMS_PER_STEP = 6;
+const PAUSE_MS = 300;
+/** Teto próprio de pedidos por dia (uma volta completa a todas as ligas são ~500). */
+const POOL_DAILY = 800;
 const REFRESH_MS = 7 * 86400_000;
 const LOCK_MS = 3 * 60_000;
-/** Depois de um erro da API, só se tenta outra vez daqui a 15 minutos. */
+/** Depois de um erro da Sportmonks, só se tenta outra vez daqui a 15 minutos. */
 const RETRY_MS = 15 * 60_000;
 /** Jogadores não atualizados há mais do que isto (mudaram para uma liga fora do jogo) deixam de sair nos packs e nos onzes da IA. */
 export const FRESH_DAYS = 45;
 /** Uma época com menos jogadores do que isto ainda vai no início: usa-se a anterior. */
 const MIN_PLAYERS = 100;
-/** Abaixo disto de pedidos ainda disponíveis no plano (segundo a própria API), o pool não gasta nenhum. */
-const MIN_REMAINING = 1500;
+/** Com menos do que isto de pedidos na hora (segundo a Sportmonks), o pool espera: o resto do site vem primeiro. */
+const MIN_REMAINING = 400;
+/** IDs novos (jogadores e clubes que não existiam no tempo da API-Football). */
+export const ID_OFFSET = 1_000_000_000;
 
 interface LeagueState {
+  /** Ano da época (2026 = 2026/2027 ou 2026). */
   season: number;
-  /** Próxima página a pedir; 0 quando não há nenhuma volta a decorrer. */
+  /** Próximo clube a pedir (1 = o primeiro); 0 quando não há nenhuma volta a decorrer. */
   next: number;
   total: number;
   builtAt: string | null;
   count: number;
-  /** Nesta volta já se passou para a época anterior. */
-  fallback?: boolean;
-  /** Volta à época anterior a decorrer (para a forma de longo prazo do OVR). */
-  hist?: { season: number; next: number; total: number };
-  /** Época anterior já guardada em `game:hist:{liga}:{época}`. */
-  histSeason?: number;
+  /** Volta a decorrer: época atual e anterior desta liga na Sportmonks, épocas anteriores das outras ligas e clubes. */
+  sid?: number;
+  prev?: number | null;
+  seasons?: number[];
+  teams?: { id: number; n: string; l: string | null }[];
+  /** Montada com a Sportmonks (as do tempo da API-Football ficam por refazer). */
+  sm?: boolean;
 }
 interface PoolState {
   leagues: Record<string, LeagueState>;
-  /** Pedidos feitos hoje pelo pool (dia UTC, como o `api_usage`). */
+  /** Pedidos feitos hoje pelo pool (dia UTC). */
   day?: string;
   calls?: number;
   retryAt?: string;
-  /** Quando foi buscado o plantel de cada clube (id → ISO). */
-  squads?: Record<string, string>;
-  /** Próxima vez em que algum plantel fica velho (sem o campo: ver já). */
-  sqDue?: string;
+  /** Último erro (para o `poolTick` mostrar). */
+  err?: string;
   /** Notas da EA: quando foi buscada cada liga. */
   ea?: EaState;
 }
 
-/** Jogador do plantel de um clube, como vem de `players/squads` (sem estatísticas). */
+/** Jogador do plantel de um clube (também quem ainda não tem minutos). */
 export interface SquadPlayer {
   id: number;
   n: string;
@@ -80,10 +89,6 @@ export interface SquadPlayer {
   pos: Pos;
   ph: string | null;
 }
-interface ApiSquad {
-  players?: { id?: number; name?: string; age?: number | null; position?: string | null; photo?: string | null }[];
-}
-const SQUAD_POS: Record<string, Pos> = { Goalkeeper: 'GR', Defender: 'DEF', Midfielder: 'MED', Attacker: 'AV' };
 
 /** O plantel inteiro de um clube, se o pool já o foi buscar. */
 export async function clubSquad(team: number): Promise<SquadPlayer[] | null> {
@@ -119,21 +124,29 @@ interface Raw {
   sv: number;
   gc: number;
   cap: 0 | 1;
+  /** Época anterior (desta liga ou de outra do jogo): minutos e nota ×100. */
+  h?: [number, number | null];
 }
 
-interface ApiPlayer {
-  player?: { id?: number; name?: string; age?: number | null; nationality?: string | null; photo?: string | null };
-  statistics?: {
-    team?: { id?: number; name?: string; logo?: string | null };
-    league?: { id?: number | null };
-    games?: { appearences?: number | null; minutes?: number | null; position?: string | null; rating?: string | null; captain?: boolean | null };
-    shots?: { on?: number | null };
-    goals?: { total?: number | null; conceded?: number | null; assists?: number | null; saves?: number | null };
-    passes?: { key?: number | null; accuracy?: number | string | null };
-    tackles?: { total?: number | null; blocks?: number | null; interceptions?: number | null };
-    duels?: { total?: number | null; won?: number | null };
-    dribbles?: { success?: number | null };
-  }[];
+/** Pessoa de um plantel da Sportmonks, com o que chega para a encontrar no pool antigo. */
+interface Person {
+  i: number;
+  /** Nome a mostrar, primeiro e último nome. */
+  n: string;
+  f: string;
+  l: string;
+  /** Data de nascimento. */
+  b: string | null;
+  age: number | null;
+  t: number;
+  pos: Pos;
+  ph: string | null;
+}
+interface RawCache {
+  rows: Raw[];
+  /** As mesmas pessoas na época anterior desta liga (para o início de época). */
+  prev: Raw[];
+  people: Person[];
 }
 
 /** Linha da tabela `game_players`. */
@@ -195,17 +208,21 @@ export interface PoolStatus {
   built: number[];
   /** Jogadores no pool, para a coleção mostrar "X de Y". */
   players: number;
+  /** Liga a ser montada: clube `page` de `pages`. */
   building: { league: number; page: number; pages: number } | null;
   stale: boolean;
+  /** Último erro e quando volta a tentar. */
+  err?: string;
+  retryAt?: string;
 }
 
 /**
- * Época a usar para cada liga. As europeias vão de agosto a maio e o Brasileirão do início do ano a dezembro; a
+ * Época a usar para cada liga. As europeias vão de agosto a maio e as de ano civil de fevereiro/março a dezembro; a
  * época nova só entra quando já leva umas 6 jornadas (outubro e junho), porque com 2 ou 3 jogos a nota média ainda
  * é quase só sorte. Se mesmo assim houver poucos jogadores com minutos, `poolStep` volta à anterior sozinho.
  */
-/** Ligas que jogam de janeiro a dezembro (Brasil, Argentina). */
-const CALENDAR_YEAR = new Set([71, 128]);
+/** Ligas que jogam de janeiro a dezembro (Brasil, Argentina, MLS, China). */
+const CALENDAR_YEAR = new Set([71, 128, 253, 169]);
 export function poolSeason(league: number, now = new Date()) {
   const y = now.getUTCFullYear();
   const m = now.getUTCMonth();
@@ -218,7 +235,10 @@ const today = () => new Date().toISOString().slice(0, 10);
 async function loadState(): Promise<PoolState> {
   const { data } = await admin.from('api_cache').select('data').eq('key', POOL_KEY).maybeSingle();
   const s = (data?.data ?? {}) as Partial<PoolState>;
-  return { leagues: s.leagues ?? {}, day: s.day, calls: s.calls ?? 0, retryAt: s.retryAt, squads: s.squads ?? {}, sqDue: s.sqDue, ea: s.ea };
+  // Estado do tempo da API-Football (com páginas e épocas anteriores à parte): as voltas a meio recomeçam.
+  const leagues: Record<string, LeagueState> = {};
+  for (const [id, l] of Object.entries(s.leagues ?? {})) leagues[id] = l.sid || l.sm ? l : { season: l.season, next: 0, total: 0, builtAt: l.builtAt, count: l.count };
+  return { leagues, day: s.day, calls: s.calls ?? 0, retryAt: s.retryAt, err: s.err, ea: s.ea };
 }
 const saveState = (s: PoolState) => admin.from('api_cache').upsert({ key: POOL_KEY, data: s, fetched_at: new Date().toISOString() });
 
@@ -234,6 +254,9 @@ async function lock(): Promise<boolean> {
 }
 const unlock = () => admin.from('api_cache').delete().eq('key', LOCK_KEY);
 
+/** Liga já montada com a Sportmonks (as do tempo da API-Football contam como por fazer). */
+const smBuilt = (st: LeagueState | undefined) => !!st?.builtAt && st.sm === true;
+
 export async function poolStatus(): Promise<PoolStatus> {
   const state = await loadState();
   const now = Date.now();
@@ -242,53 +265,204 @@ export async function poolStatus(): Promise<PoolStatus> {
   let building: PoolStatus['building'] = null;
   for (const l of LEAGUES) {
     const st = state.leagues[l.id];
-    if (st?.builtAt) done++;
-    if (!st?.builtAt || now - Date.parse(st.builtAt) > REFRESH_MS) stale = true;
+    if (smBuilt(st)) done++;
+    if (!smBuilt(st) || now - Date.parse(st.builtAt!) > REFRESH_MS) stale = true;
     if (st && st.next > 0) building = { league: l.id, page: st.next - 1, pages: st.total };
   }
-  if (!state.sqDue || Date.parse(state.sqDue) <= now) stale = true;
   // À espera depois de um erro, ou já gastou o teto de hoje: não vale a pena acordar o passo.
   if ((state.retryAt && Date.parse(state.retryAt) > now) || (state.day === today() && (state.calls ?? 0) >= POOL_DAILY)) stale = false;
-  // A EA não conta para a quota: uma liga devida acorda o passo na mesma.
+  // A EA não gasta pedidos da Sportmonks: uma liga devida acorda o passo na mesma.
   if (eaDue(state.ea, LEAGUES.map((l) => l.id), now) != null) stale = true;
   const built = LEAGUES.filter((l) => (state.leagues[l.id]?.count ?? 0) > 0).map((l) => l.id);
   const players = built.reduce((s, id) => s + state.leagues[id].count, 0);
-  return { ready: built.length > 0, done, total: LEAGUES.length, built, players, building, stale };
+  return { ready: built.length > 0, done, total: LEAGUES.length, built, players, building, stale, err: state.err, retryAt: state.retryAt };
 }
 
-/**
- * Trabalho a fazer: a volta que vai a meio; depois uma liga nunca feita (pela ordem de LEAGUES); depois a mais antiga
- * com mais de 7 dias. Em cada liga, a época anterior vem primeiro, uma vez por época (`hist`).
- */
-function target(state: PoolState): { id: number; hist: boolean } | null {
+/** Trabalho a fazer: a volta que vai a meio; depois uma liga nunca feita (pela ordem de LEAGUES); depois a mais antiga com mais de 7 dias. */
+function target(state: PoolState): number | null {
   const now = Date.now();
   const ids = LEAGUES.map((l) => l.id);
-  const job = (id: number) => ({ id, hist: (state.leagues[id]?.histSeason ?? 0) !== poolSeason(id) - 1 });
-  const histGoing = ids.find((id) => (state.leagues[id]?.hist?.next ?? 0) > 0);
-  if (histGoing != null) return { id: histGoing, hist: true };
   const going = ids.find((id) => (state.leagues[id]?.next ?? 0) > 0);
-  if (going != null) return { id: going, hist: false };
-  const never = ids.find((id) => !state.leagues[id]?.builtAt);
-  if (never != null) return job(never);
+  if (going != null) return going;
+  const never = ids.find((id) => !smBuilt(state.leagues[id]));
+  if (never != null) return never;
   const old = ids
     .filter((id) => now - Date.parse(state.leagues[id].builtAt!) > REFRESH_MS)
     .sort((a, b) => Date.parse(state.leagues[a].builtAt!) - Date.parse(state.leagues[b].builtAt!));
-  return old.length ? job(old[0]) : null;
+  return old.length ? old[0] : null;
 }
 
-type Call = (path: string, params: Record<string, string | number>) => ReturnType<typeof callApi>;
+// ───────────── Sportmonks → linhas ─────────────
+
+const SM_POS: Record<number, Pos> = { 24: 'GR', 25: 'DEF', 26: 'MED', 27: 'AV' };
+const n = (v: unknown) => Number(v) || 0;
+
+function ageFrom(b: string | null | undefined, now = new Date()): number | null {
+  if (!b) return null;
+  const [y, m, d] = b.split('-').map(Number);
+  if (!y) return null;
+  let a = now.getUTCFullYear() - y;
+  if (now.getUTCMonth() + 1 < m || (now.getUTCMonth() + 1 === m && now.getUTCDate() < d)) a--;
+  return a;
+}
+const photoOf = (p: string | null | undefined) => (p && !p.includes('placeholder') ? p : null);
+
+type Detail = { type_id: number; value?: Record<string, number> };
+/** Valor de um tipo de estatística da época (`total`, ou `average` na nota). */
+const stat = (d: Detail[], type: number, k = 'total') => n(d.find((x) => x.type_id === type)?.value?.[k]);
+
+/** Estatísticas de uma época (a entrada com mais minutos, se mudou de clube a meio) → linha para as contas. */
+function rowOf(person: Person, nat: string | null, team: { n: string; l: string | null }, list: SmRaw[]): Raw | null {
+  if (!list.length) return null;
+  const s = list.reduce((a, b) => (stat(b.details ?? [], 119) > stat(a.details ?? [], 119) ? b : a));
+  const d: Detail[] = s.details ?? [];
+  const min = stat(d, 119);
+  if (min < 90) return null;
+  const rating = stat(d, 118, 'average');
+  const acc = stat(d, 1584);
+  return {
+    id: person.i,
+    name: person.n,
+    photo: person.ph,
+    nat,
+    age: person.age,
+    team: person.t,
+    teamName: team.n,
+    logo: team.l,
+    pos: person.pos,
+    min,
+    apps: stat(d, 321),
+    rating: rating > 0 ? rating : null,
+    g: stat(d, 52),
+    a: stat(d, 79),
+    son: stat(d, 86),
+    kp: stat(d, 117),
+    acc: acc > 0 && acc <= 100 ? acc : null,
+    tk: stat(d, 78),
+    int: stat(d, 100),
+    blk: stat(d, 97),
+    dt: stat(d, 105),
+    dw: stat(d, 106),
+    dr: stat(d, 109),
+    sv: stat(d, 57),
+    gc: stat(d, 88),
+    cap: stat(d, 40) > 0 ? 1 : 0,
+  };
+}
+
+/** Um plantel da Sportmonks: as pessoas, a linha da época atual e a da anterior desta liga. */
+function readSquad(rows: SmRaw[], team: { id: number; n: string; l: string | null }, st: LeagueState, out: RawCache) {
+  const others = new Set((st.seasons ?? []).filter((x) => x !== st.sid && x !== st.prev));
+  for (const r of rows) {
+    const p = r.player;
+    const pos = SM_POS[p?.position_id ?? r.position_id];
+    if (!p?.id || !pos) continue;
+    const person: Person = {
+      i: p.id,
+      n: String(p.display_name || p.common_name || p.name || `Jogador ${p.id}`).trim(),
+      f: String(p.firstname ?? ''),
+      l: String(p.lastname ?? ''),
+      b: p.date_of_birth ?? null,
+      age: ageFrom(p.date_of_birth),
+      t: team.id,
+      pos,
+      ph: photoOf(p.image_path),
+    };
+    out.people.push(person);
+    const nat = p.nationality?.name ?? null;
+    const stats: SmRaw[] = (p.statistics ?? []).filter((s: SmRaw) => s.has_values !== false);
+    const cur = rowOf(person, nat, team, stats.filter((s) => s.season_id === st.sid));
+    const prev = rowOf(person, nat, team, stats.filter((s) => s.season_id === st.prev));
+    // Forma de longo prazo: a época anterior com mais minutos (desta liga ou de outra do jogo).
+    const past = [prev, rowOf(person, nat, team, stats.filter((s) => others.has(s.season_id)))]
+      .filter((x): x is Raw => !!x)
+      .sort((a, b) => b.min - a.min)[0];
+    if (cur) out.rows.push(past ? { ...cur, h: [past.min, past.rating == null ? null : Math.round(past.rating * 100)] } : cur);
+    if (prev) out.prev.push(prev);
+  }
+}
+
+// ───────────── IDs antigos (API-Football) ─────────────
+
+interface IdMap {
+  /** Jogador da Sportmonks → id no jogo. */
+  p: Record<string, number>;
+  /** Clube da Sportmonks → id no jogo. */
+  c: Record<string, number>;
+}
+async function loadIds(): Promise<IdMap> {
+  const { data } = await admin.from('api_cache').select('data').eq('key', IDS_KEY).maybeSingle();
+  const m = (data?.data ?? {}) as Partial<IdMap>;
+  return { p: m.p ?? {}, c: m.c ?? {} };
+}
+const saveIds = (m: IdMap) => admin.from('api_cache').upsert({ key: IDS_KEY, data: m, fetched_at: new Date().toISOString() });
+
+/** Linhas do pool ainda com IDs da API-Football. */
+async function oldRows() {
+  const out: { id: number; name: string; age: number | null; club_id: number }[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await admin.from('game_players').select('id, name, age, club_id').lt('id', ID_OFFSET).order('id').range(from, from + 999);
+    if (error || !data?.length) break;
+    out.push(...data);
+    if (data.length < 1000) break;
+  }
+  return out;
+}
 
 /**
- * Um passo do pool: até 8 páginas de uma liga. Primeiro a época anterior inteira (só minutos, nota e clube de cada
- * jogador, guardados de vez), depois a atual. Quando a atual acaba, junta as duas épocas e as classificações, calcula
- * OVR e atributos, grava os jogadores e refaz a lista de clubes da IA. Chamado em segundo plano pelo `state` do jogo,
- * sem nunca bloquear o utilizador.
+ * Dá um id no jogo a cada pessoa e clube desta liga que ainda não tenha. Quem já estava no pool antigo é encontrado
+ * pelo nome, idade e clube (o mesmo encontro das notas da EA) e fica com o id antigo; o clube fica com o id antigo
+ * mais votado pelos seus jogadores encontrados (pelo menos 3). Os outros ficam com ID_OFFSET + id da Sportmonks.
+ */
+async function mapIds(people: Person[], teams: number[], ids: IdMap): Promise<boolean> {
+  const todo = people.filter((x) => ids.p[x.i] == null);
+  const freeTeams = teams.filter((t) => ids.c[t] == null);
+  if (!todo.length && !freeTeams.length) return false;
+  const old = await oldRows();
+  const claimed = new Set(Object.values(ids.p));
+  const free = old.filter((r) => !claimed.has(r.id));
+  const fake = (x: Person): EaRow => ({ i: x.i, f: x.f, l: x.l, c: x.n, b: x.b, t: x.t, o: 0, a: [], g: [] });
+  const found = todo.length ? matchEa(free.map((r) => ({ id: r.id, name: r.name, age: r.age, club: r.club_id })), indexOf(todo.map(fake))) : new Map<number, EaRow>();
+  for (const [oid, r] of found) ids.p[r.i] = oid;
+  for (const x of todo) ids.p[x.i] ??= ID_OFFSET + x.i;
+
+  if (freeTeams.length) {
+    const clubOf = new Map(old.map((r) => [r.id, r.club_id]));
+    const votes: [team: number, club: number, n: number][] = [];
+    for (const t of freeTeams) {
+      const v = new Map<number, number>();
+      let total = 0;
+      for (const x of people) {
+        const club = x.t === t ? clubOf.get(ids.p[x.i]) : undefined;
+        if (club == null || club >= ID_OFFSET) continue;
+        v.set(club, (v.get(club) ?? 0) + 1);
+        total++;
+      }
+      for (const [club, k] of v) if (k >= 3 && k >= total * 0.4) votes.push([t, club, k]);
+    }
+    const taken = new Set(Object.values(ids.c));
+    for (const [t, club] of votes.sort((a, b) => b[2] - a[2])) {
+      if (ids.c[t] != null || taken.has(club)) continue;
+      ids.c[t] = club;
+      taken.add(club);
+    }
+    for (const t of freeTeams) ids.c[t] ??= ID_OFFSET + t;
+  }
+  return true;
+}
+
+// ───────────── O passo ─────────────
+
+/**
+ * Um passo do pool: até TEAMS_PER_STEP planteis de uma liga. Quando acabam, junta-se a classificação, calcula-se o
+ * OVR e os atributos, gravam-se os jogadores e os planteis e refaz-se a lista de clubes da IA. Chamado em segundo
+ * plano pelo `state` do jogo e pelo cron, sem nunca bloquear o utilizador.
  */
 export async function poolStep(): Promise<void> {
   if (!(await lock())) return;
   try {
     const state = await loadState();
-    // Notas da EA primeiro (uma liga por passo, de 7 em 7 dias): não gastam pedidos à API-Football.
+    // Notas da EA primeiro (uma liga por passo, de 7 em 7 dias): não gastam pedidos à Sportmonks.
     const ids = LEAGUES.map((l) => l.id);
     if (eaDue(state.ea, ids) != null) {
       const done = await eaFetchStep((state.ea ??= {}), ids);
@@ -302,148 +476,126 @@ export async function poolStep(): Promise<void> {
       state.day = today();
       state.calls = 0;
     }
-    const [u, { data: usage }] = await Promise.all([usageToday(), admin.from('api_usage').select('remaining').eq('day', today()).maybeSingle()]);
-    let budget = Math.min(PAGES_PER_STEP, Math.floor(u.limit / 2) - u.calls, POOL_DAILY - (state.calls ?? 0));
-    // Segunda rede: o que a própria API diz que ainda resta no plano hoje, mesmo que o teto do servidor esteja mal posto.
-    if (usage?.remaining != null && Number(usage.remaining) < MIN_REMAINING) budget = 0;
+    const rate = await currentRate();
+    if (rate && rate.remaining < MIN_REMAINING) {
+      state.err = `à espera: só ${rate.remaining} pedidos na hora`;
+      await saveState(state);
+      return;
+    }
+    let budget = Math.min(TEAMS_PER_STEP, POOL_DAILY - (state.calls ?? 0));
     if (budget <= 0) return;
-    const job = target(state);
+    const id = target(state);
+    if (id == null) return;
 
-    // Pedidos espaçados (nunca uma rajada contra o limite por minuto da API) e contados no teto do pool.
     let made = 0;
-    const call: Call = async (path, params) => {
+    const call = async <T>(path: string, params: Record<string, string | number> = {}) => {
       if (made++) await new Promise((ok) => setTimeout(ok, PAUSE_MS));
       budget--;
       state.calls = (state.calls ?? 0) + 1;
-      return await callApi(path, params);
+      return await sm<T>(path, params);
     };
-    const failed = async (save: PromiseLike<unknown> | null) => {
+    const failed = async (save: PromiseLike<unknown> | null, err: string) => {
+      state.err = `${id}: ${err}`.slice(0, 300);
       state.retryAt = new Date(Date.now() + RETRY_MS).toISOString();
       await Promise.all([saveState(state), save]);
     };
 
-    if (job == null) {
-      // Ligas em dia: planteis dos clubes, dos que nunca foram buscados ou já têm mais de 7 dias.
-      const clubs = await aiClubs();
-      const sq = state.squads ?? {};
-      state.squads = sq;
-      const old = (id: number) => !sq[id] || Date.now() - Date.parse(sq[id]) > SQUAD_MS;
-      for (const k of clubs.filter((k) => old(k.id))) {
-        if (budget <= 0) break;
-        const r = await call('players/squads', { team: k.id });
-        if (r.error || !r.data) return await failed(null);
-        const t = ((r.data.response as ApiSquad[]) ?? [])[0];
-        const players: SquadPlayer[] = (t?.players ?? []).flatMap((p) => {
-          const pos = SQUAD_POS[p.position ?? ''];
-          return p.id && p.name && pos ? [{ id: p.id, n: p.name, age: p.age ?? null, pos, ph: p.photo ?? null }] : [];
-        });
-        await admin.from('api_cache').upsert({ key: squadKey(k.id), data: { players }, fetched_at: new Date().toISOString() });
-        sq[k.id] = new Date().toISOString();
-      }
-      state.retryAt = undefined;
-      const left = clubs.filter((k) => old(k.id));
-      const times = clubs.map((k) => Date.parse(sq[k.id]));
-      state.sqDue = left.length ? undefined : new Date((clubs.length ? Math.min(...times) : Date.now()) + SQUAD_MS).toISOString();
-      await saveState(state);
-      return;
-    }
-    const id = job.id;
-
-    if (job.hist) {
-      const st: LeagueState = state.leagues[id] ?? { season: poolSeason(id), next: 0, total: 0, builtAt: null, count: 0 };
-      state.leagues[id] = st;
-      const h = st.hist && st.hist.next > 0 ? st.hist : { season: poolSeason(id) - 1, next: 1, total: 0 };
-      st.hist = h;
-      const rows: Raw[] = h.next > 1 ? await loadRaw(id, true) : [];
-      while (budget > 0 && (h.total === 0 || h.next <= h.total)) {
-        const r = await call('players', { league: id, season: h.season, page: h.next });
-        if (r.error || !r.data) return await failed(h.next > 1 ? saveRaw(id, rows, true) : null);
-        const list = (r.data.response as ApiPlayer[]) ?? [];
-        h.total = Math.max(1, Number((r.data.paging as { total?: number } | null)?.total) || h.next);
-        for (const p of list) {
-          const x = toRaw(p, id);
-          if (x) rows.push(x);
-        }
-        h.next++;
-        if (!list.length) break;
-      }
-      state.retryAt = undefined;
-      if (h.next <= h.total) {
-        await Promise.all([saveState(state), saveRaw(id, rows, true)]);
+    const prev = state.leagues[id];
+    let st: LeagueState;
+    let cache: RawCache;
+    if (prev && prev.next > 0 && prev.sid) {
+      st = prev;
+      cache = await loadRaw(id);
+    } else {
+      // Volta nova: épocas (da cache das ligas, quase sempre sem pedidos) e clubes da época.
+      const year = poolSeason(id);
+      const sid = await seasonId(id, year);
+      if (!sid) {
+        // Liga sem época na Sportmonks: fica como está e volta a tentar daqui a uma semana.
+        state.leagues[id] = { season: year, next: 0, total: 0, builtAt: new Date().toISOString(), count: prev?.count ?? 0, sm: true };
+        await saveState(state);
         return;
       }
-      // Época anterior completa: fica só o que o OVR precisa, de vez (já não muda).
-      const hist: Hist = {};
-      for (const r of rows) if (!hist[r.id] || hist[r.id][0] < r.min) hist[r.id] = [r.min, r.rating == null ? null : Math.round(r.rating * 100), r.team];
-      await admin.from('api_cache').upsert({ key: histKey(id, h.season), data: hist, fetched_at: new Date().toISOString() });
-      st.histSeason = h.season;
-      st.hist = undefined;
-      await Promise.all([saveState(state), deleteRaw(id, true)]);
-      return;
+      const seasons: number[] = [sid];
+      for (const l of LEAGUES) {
+        const s = await seasonId(l.id, poolSeason(l.id) - 1);
+        if (s) seasons.push(s);
+      }
+      const r = await call<SmRaw[]>(`football/teams/seasons/${sid}`, { per_page: 50 });
+      if (r.error || !r.data) return await failed(null, r.error ?? 'sem clubes');
+      const teams = r.data.map((t) => ({ id: Number(t.id), n: String(t.name ?? ''), l: t.image_path ?? null }));
+      st = {
+        season: year,
+        next: 1,
+        total: teams.length,
+        builtAt: prev?.builtAt ?? null,
+        count: prev?.count ?? 0,
+        sid,
+        prev: await seasonId(id, year - 1),
+        seasons: [...new Set(seasons)],
+        teams,
+      };
+      state.leagues[id] = st;
+      cache = { rows: [], prev: [], people: [] };
     }
 
-    const prev = state.leagues[id];
-    const st: LeagueState =
-      prev && prev.next > 0
-        ? prev
-        : { season: poolSeason(id), next: 1, total: 0, builtAt: prev?.builtAt ?? null, count: prev?.count ?? 0, histSeason: prev?.histSeason };
-    state.leagues[id] = st;
-    const raw: Raw[] = st.next > 1 ? await loadRaw(id) : [];
-    let empty = false;
-    // A última página só se pede com folga para as duas classificações que vêm logo a seguir.
-    while (budget > 0 && (st.total === 0 || st.next < st.total || (st.next === st.total && budget >= 3))) {
-      const r = await call('players', { league: id, season: st.season, page: st.next });
-      if (r.error || !r.data) return await failed(st.next > 1 ? saveRaw(id, raw) : null);
-      const list = (r.data.response as ApiPlayer[]) ?? [];
-      if (st.next === 1 && !list.length) {
-        // Época sem nada ainda: uma vez, tenta a anterior.
-        if (!st.fallback) {
-          st.season--;
-          st.fallback = true;
-          continue;
-        }
-        empty = true;
-        break;
-      }
-      st.total = Math.max(1, Number((r.data.paging as { total?: number } | null)?.total) || st.next);
-      for (const p of list) {
-        const x = toRaw(p, id);
-        if (x) raw.push(x);
-      }
+    const filters = `playerStatisticSeasons:${st.seasons!.join(',')}`;
+    while (budget > 0 && st.next <= st.total) {
+      const team = st.teams![st.next - 1];
+      const r = await call<SmRaw[]>(`football/squads/teams/${team.id}`, { include: 'player.statistics.details;player.nationality', filters });
+      if (r.error) return await failed(saveRaw(id, cache), r.error);
+      readSquad(r.data ?? [], team, st, cache);
       st.next++;
     }
     state.retryAt = undefined;
-    if (!empty && st.next <= st.total) {
-      await Promise.all([saveState(state), saveRaw(id, raw)]);
+    state.err = undefined;
+    if (st.next <= st.total) {
+      await Promise.all([saveState(state), saveRaw(id, cache)]);
       return;
     }
 
-    // Liga completa (ou sem dados nenhuns).
+    // Liga completa: ids no jogo, classificação, OVR.
+    const idMap = await loadIds();
+    if (await mapIds(cache.people, st.teams!.map((t) => t.id), idMap)) await saveIds(idMap);
+    const gid = (i: number) => idMap.p[i] ?? ID_OFFSET + i;
+    const cid = (t: number) => idMap.c[t] ?? ID_OFFSET + t;
+    const remap = (r: Raw): Raw => ({ ...r, id: gid(r.id), team: cid(r.team) });
+    const rowsNow = cache.rows.map(remap);
+    const rowsPrev = cache.prev.map(remap);
+
+    const started = new Date().toISOString();
+    let season = st.season;
     let rows: DbPlayer[] = [];
-    if (!empty) {
-      // Numa volta que caiu para a época anterior, essa já é a "época atual": não se conta duas vezes.
-      const [hist, table] = await Promise.all([st.fallback ? ({} as Hist) : allHist(state), standings(id, st.season, call)]);
-      rows = buildPlayers(id, st.season, raw, hist, table);
-      applyEa(rows, await eaIndex());
+    if (rowsNow.length) {
+      const table = await standings(id, season, cid);
+      rows = buildPlayers(id, season, rowsNow, table);
     }
-    if (rows.length < MIN_PLAYERS && !st.fallback && !empty) {
-      // Início de época, ainda com poucos minutos: a volta recomeça já com a época anterior, que está completa.
-      Object.assign(st, { season: st.season - 1, next: 1, total: 0, fallback: true });
-      await Promise.all([saveState(state), deleteRaw(id)]);
-      return;
+    if (rows.length < MIN_PLAYERS && rowsPrev.length) {
+      // Início de época, ainda com poucos minutos: conta a época anterior (do plantel de agora).
+      season--;
+      rows = buildPlayers(id, season, rowsPrev, await standings(id, season, cid));
     }
+    if (rows.length) applyEa(rows, await eaIndex());
     for (let i = 0; i < rows.length; i += 500) {
       const { error } = await admin.from('game_players').upsert(rows.slice(i, i + 500));
-      if (error) return await failed(saveRaw(id, raw));
+      if (error) return await failed(saveRaw(id, cache), error.message);
     }
-    state.leagues[id] = {
-      season: st.season,
-      next: 0,
-      total: 0,
-      builtAt: new Date().toISOString(),
-      count: rows.length || st.count,
-      histSeason: st.histSeason,
-    };
+    // Quem estava nesta liga e já não veio (saiu para fora do jogo, ou a linha antiga da API-Football que não se
+    // encontrou) deixa já de sair nos packs e nos onzes, para não haver o mesmo jogador duas vezes.
+    if (rows.length >= MIN_PLAYERS)
+      await admin.from('game_players').update({ updated_at: '2000-01-01T00:00:00Z' }).eq('league', id).lt('updated_at', started);
+    // Planteis inteiros (a carreira usa-os para os suplentes que ainda não jogaram).
+    const at = new Date().toISOString();
+    const byTeam = new Map<number, SquadPlayer[]>();
+    for (const x of cache.people) {
+      const list = byTeam.get(x.t) ?? [];
+      list.push({ id: gid(x.i), n: x.n, age: x.age, pos: x.pos, ph: x.ph });
+      byTeam.set(x.t, list);
+    }
+    const squads = [...byTeam].map(([t, players]) => ({ key: squadKey(cid(t)), data: { players }, fetched_at: at }));
+    if (squads.length) await admin.from('api_cache').upsert(squads);
+
+    state.leagues[id] = { season, next: 0, total: 0, builtAt: at, count: rows.length || st.count, sm: true };
     await Promise.all([saveState(state), deleteRaw(id)]);
     await rebuildClubs();
   } finally {
@@ -451,49 +603,22 @@ export async function poolStep(): Promise<void> {
   }
 }
 
-/** Época anterior de um jogador: minutos, nota (×100) e clube. */
-type Hist = Record<string, [number, number | null, number]>;
-const histKey = (league: number, season: number) => `game:hist:${league}:${season}`;
-
-/** A época anterior de todas as ligas já guardadas: quem chegou de outra liga do jogo também traz o seu passado. */
-async function allHist(state: PoolState): Promise<Hist> {
-  const keys = LEAGUES.flatMap((l) => {
-    const s = state.leagues[l.id]?.histSeason;
-    return s ? [histKey(l.id, s)] : [];
-  });
-  if (!keys.length) return {};
-  const { data } = await admin.from('api_cache').select('data').in('key', keys);
-  const out: Hist = {};
-  for (const row of data ?? [])
-    for (const [id, h] of Object.entries(row.data as Hist)) if (!out[id] || out[id][0] < h[0]) out[id] = h;
-  return out;
-}
-
 /**
  * Força de cada clube na liga, em pontos por jogo: os desta época, puxados para os da anterior enquanto ainda há
- * poucos jogos (a anterior vale 14 jornadas: manda até meio da época; um promovido parte do nível dos últimos). Dois
- * pedidos; a tabela anterior fica guardada de vez.
+ * poucos jogos (a anterior vale 14 jornadas: manda até meio da época; um promovido parte do nível dos últimos). As
+ * classificações vêm da cache partilhada da app (IDs da Sportmonks, passados aqui para os do jogo).
  */
-async function standings(league: number, season: number, call: Call): Promise<Map<number, number>> {
+async function standings(league: number, season: number, cid: (t: number) => number): Promise<Map<number, number>> {
   type Row = { team?: { id?: number }; points?: number; all?: { played?: number } };
-  const parse = (resp: unknown) => {
+  const get = async (year: number) => {
     const out = new Map<number, [number, number]>();
-    const groups = (resp as { league?: { standings?: Row[][] } }[] | null)?.[0]?.league?.standings ?? [];
-    // Ligas com fase final (Bélgica, Escócia, Áustria...) trazem vários grupos: conta a primeira vez de cada clube.
-    for (const g of groups) for (const r of g) if (r.team?.id && !out.has(r.team.id)) out.set(r.team.id, [n(r.points), n(r.all?.played)]);
+    const r = await footballData('standings', { league, season: year });
+    const groups = ((r.data as { response?: { league?: { standings?: Row[][] } }[] } | null)?.response ?? [])[0]?.league?.standings ?? [];
+    // Ligas com fase final (Bélgica, Escócia, Grécia...) trazem vários grupos: conta a primeira vez de cada clube.
+    for (const g of groups) for (const x of g) if (x.team?.id && !out.has(cid(x.team.id))) out.set(cid(x.team.id), [n(x.points), n(x.all?.played)]);
     return out;
   };
-  const prevKey = `game:stand:${league}:${season - 1}`;
-  const { data: cached } = await admin.from('api_cache').select('data').eq('key', prevKey).maybeSingle();
-  let prev: Map<number, [number, number]>;
-  if (cached) prev = new Map(cached.data as [number, [number, number]][]);
-  else {
-    const r = await call('standings', { league, season: season - 1 });
-    prev = r.data ? parse(r.data.response) : new Map();
-    if (prev.size) await admin.from('api_cache').upsert({ key: prevKey, data: [...prev], fetched_at: new Date().toISOString() });
-  }
-  const r = await call('standings', { league, season });
-  const cur = r.data ? parse(r.data.response) : new Map<number, [number, number]>();
+  const [cur, prev] = await Promise.all([get(season), get(season - 1)]);
   const ppg = (x: [number, number] | undefined) => (x && x[1] ? x[0] / x[1] : null);
   const prevVals = [...prev.values()].map(ppg).filter((x): x is number => x != null).sort((a, b) => a - b);
   const promoted = prevVals.length ? prevVals[Math.floor(prevVals.length * 0.15)] : 1.1;
@@ -507,66 +632,13 @@ async function standings(league: number, season: number, call: Call): Promise<Ma
   return out;
 }
 
-async function loadRaw(league: number, hist = false): Promise<Raw[]> {
-  const { data } = await admin.from('api_cache').select('data').eq('key', rawKey(league, hist)).maybeSingle();
-  return ((data?.data as { rows?: Raw[] } | null)?.rows ?? []) as Raw[];
+async function loadRaw(league: number): Promise<RawCache> {
+  const { data } = await admin.from('api_cache').select('data').eq('key', rawKey(league)).maybeSingle();
+  const c = (data?.data ?? {}) as Partial<RawCache>;
+  return { rows: c.rows ?? [], prev: c.prev ?? [], people: c.people ?? [] };
 }
-const saveRaw = (league: number, rows: Raw[], hist = false) =>
-  admin.from('api_cache').upsert({ key: rawKey(league, hist), data: { rows }, fetched_at: new Date().toISOString() });
-const deleteRaw = (league: number, hist = false) => admin.from('api_cache').delete().eq('key', rawKey(league, hist));
-
-// A API chama aos avançados "Attacker" numas épocas e "Forward" noutras: os dois contam.
-const POS: Record<string, Pos> = { Goalkeeper: 'GR', Defender: 'DEF', Midfielder: 'MED', Attacker: 'AV', Forward: 'AV' };
-const n = (v: unknown) => Number(v) || 0;
-/** A API manda alguns nomes com entidades HTML (N&apos;Golo). */
-const decode = (s: string) =>
-  s
-    .replace(/&apos;|&#0?39;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&')
-    .trim();
-
-function toRaw(p: ApiPlayer, league: number): Raw | null {
-  const id = p.player?.id;
-  if (!id || !p.statistics?.length) return null;
-  // A entrada da liga com mais minutos (quem mudou de clube dentro da liga tem duas).
-  const entries = p.statistics.filter((s) => !s.league?.id || s.league.id === league);
-  const s = (entries.length ? entries : p.statistics).reduce((a, b) => (n(b.games?.minutes) > n(a.games?.minutes) ? b : a));
-  const min = n(s.games?.minutes);
-  const pos = POS[s.games?.position ?? ''];
-  if (min < 90 || !pos || !s.team?.id) return null;
-  const rating = Number(s.games?.rating);
-  const acc = Number(s.passes?.accuracy);
-  return {
-    id,
-    name: decode(p.player?.name ?? '') || `Jogador ${id}`,
-    photo: p.player?.photo ?? `https://media.api-sports.io/football/players/${id}.png`,
-    nat: p.player?.nationality ?? null,
-    age: Number(p.player?.age) || null,
-    team: s.team.id,
-    teamName: decode(s.team.name ?? ''),
-    logo: s.team.logo ?? null,
-    pos,
-    min,
-    apps: n(s.games?.appearences),
-    rating: Number.isFinite(rating) && rating > 0 ? rating : null,
-    g: n(s.goals?.total),
-    a: n(s.goals?.assists),
-    son: n(s.shots?.on),
-    kp: n(s.passes?.key),
-    // Às vezes vem o número de passes certos em vez da percentagem: aí não serve.
-    acc: Number.isFinite(acc) && acc > 0 && acc <= 100 ? acc : null,
-    tk: n(s.tackles?.total),
-    int: n(s.tackles?.interceptions),
-    blk: n(s.tackles?.blocks),
-    dt: n(s.duels?.total),
-    dw: n(s.duels?.won),
-    dr: n(s.dribbles?.success),
-    sv: n(s.goals?.saves),
-    gc: n(s.goals?.conceded),
-    cap: s.games?.captain ? 1 : 0,
-  };
-}
+const saveRaw = (league: number, c: RawCache) => admin.from('api_cache').upsert({ key: rawKey(league), data: c, fetched_at: new Date().toISOString() });
+const deleteRaw = (league: number) => admin.from('api_cache').delete().eq('key', rawKey(league));
 
 // ───────────── OVR e atributos ─────────────
 
@@ -588,6 +660,14 @@ const TIERS: Record<number, [number, number, number]> = {
   218: [83, 64, 50],
   128: [86, 66, 51],
   307: [88, 66, 51],
+  262: [84, 65, 50],
+  253: [83, 64, 50],
+  169: [80, 62, 48],
+  95: [76, 60, 47],
+  141: [80, 63, 49],
+  136: [80, 63, 49],
+  79: [81, 63, 49],
+  62: [79, 62, 48],
 };
 /**
  * Desvio de cada atributo por posição, para as cartas fazerem sentido à vista (um avançado não defende como um
@@ -627,14 +707,14 @@ const avg = (...cols: number[][]) => cols[0].map((_, i) => mean(cols.map((c) => 
  * anterior, pesada pelos minutos: duas ou três jornadas não fazem nem desfazem ninguém), depois a força do clube na
  * tabela (um titular do primeiro joga contra melhores e ao lado de melhores) e quanto joga.
  */
-function buildPlayers(league: number, season: number, raw: Raw[], hist: Hist, table: Map<number, number>): DbPlayer[] {
+function buildPlayers(league: number, season: number, raw: Raw[], table: Map<number, number>): DbPlayer[] {
   const byId = new Map<number, Raw>();
   for (const r of raw) {
     const o = byId.get(r.id);
     if (!o || r.min > o.min) byId.set(r.id, r);
   }
   const all = [...byId.values()];
-  const past = (r: Raw) => hist[r.id];
+  const past = (r: Raw) => r.h;
   // Entra quem já jogou 180 minutos esta época ou quem tem uma época anterior a sério e já se estreou nesta.
   let list = all.filter((r) => r.min >= 180 || (past(r)?.[0] ?? 0) >= 900);
   if (list.length < 120) list = all;

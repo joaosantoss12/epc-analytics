@@ -2,7 +2,7 @@
 // Campeões, a Liga Europa e a Liga Conferência (no formato de fase de liga), tudo sorteado na hora com os clubes reais da IA. Só lógica pura (sem base de dados nem
 // rede), para o servidor e a app usarem igual e para se poder testar com dados falsos. O clube do jogador tem o id 0
 // e entra na liga no lugar do clube mais fraco.
-import { LEAGUES, type Formation, type Pos, type Style } from './gamecore.ts';
+import { LEAGUES, leagueName, type Formation, type Pos, type Style } from './gamecore.ts';
 
 export const ME = 0;
 /** "Clube" que não existe: o lugar vazio de uma volta com número ímpar de equipas. */
@@ -534,7 +534,7 @@ export function involved(s: SeasonData, e: Event): boolean {
 
 /** Nome do acontecimento para o calendário ("Jornada 12", "Taça de Portugal · Quartos de final"...). */
 export function eventName(s: SeasonData, e: Event, comp?: Comp): string {
-  if (e.c === 'lg') return `${LEAGUES.find((l) => l.id === s.league)?.name ?? 'Liga'} · Jornada ${e.r + 1}`;
+  if (e.c === 'lg') return `${leagueName(s.league)} · Jornada ${e.r + 1}`;
   if (e.c === 'cup') {
     const size = pow2Above(s.cup.teams.length);
     return `${cupName(s.league)} · ${koName(size / 2 ** e.r)}`;

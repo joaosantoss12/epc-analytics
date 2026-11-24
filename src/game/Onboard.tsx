@@ -28,7 +28,7 @@ export function Onboard() {
         <p className="mt-1 text-sm text-sub">Estamos a juntar os jogadores reais das ligas, com as fotos e a forma desta época. Só acontece uma vez.</p>
         <div className="mt-5 text-left">
           <p className="nums mb-1.5 flex justify-between text-xs text-sub">
-            <span>{pool.building ? `${leagueName(pool.building.league)} · página ${pool.building.page} de ${pool.building.pages}` : 'A preparar'}</span>
+            <span>{pool.building ? `${leagueName(pool.building.league)} · clube ${pool.building.page} de ${pool.building.pages}` : 'A preparar'}</span>
             <span>
               {pool.done} de {pool.total}
             </span>

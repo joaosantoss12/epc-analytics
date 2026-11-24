@@ -51,7 +51,7 @@ async function leagueInfo(afId: number): Promise<LeagueInfo | null> {
 }
 
 /** Época da Sportmonks para o ano da API-Football: 2025 → "2025/2026" (europeias) ou "2025" (ano civil). */
-async function seasonId(afId: number, year: number): Promise<number | null> {
+export async function seasonId(afId: number, year: number): Promise<number | null> {
   const info = await leagueInfo(afId);
   return info?.seasons.find((s) => s.name.startsWith(String(year)))?.id ?? null;
 }
