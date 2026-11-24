@@ -223,7 +223,7 @@ export function BetForm({ bet, initial, league, onClose }: { bet?: Bet; initial?
               />
             </label>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-dim">Lê os jogos, os mercados, as odds e a stake. Revê tudo antes de guardar.</p>
+              <p className="text-xs text-dim">Funciona com o texto de várias casas (Betano, Betclic, Placard, bet365, bwin…) e traduz os mercados (“Mais de 2,5” → Over 2.5). Revê tudo antes de guardar.</p>
               <button type="button" className="btn-primary btn-sm min-h-[36px]" disabled={!paste.trim()} onClick={readSlip}>
                 Preencher
               </button>
