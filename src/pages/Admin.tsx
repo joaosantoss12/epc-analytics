@@ -307,9 +307,10 @@ function SupportAdmin() {
         <SkeletonList rows={4} />
       ) : (
         list && (
+          <div className="space-y-3">
+          <TicketFilter list={list} value={filter} onChange={setFilter} />
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
             <div className="space-y-3">
-              <TicketFilter list={list} value={filter} onChange={setFilter} />
               {shown.length === 0 ? <p className="text-sm text-sub">Nenhum pedido neste filtro.</p> : <TicketList list={shown} selected={sel} onSelect={setSel} staff />}
             </div>
             {ticket ? (
@@ -317,6 +318,7 @@ function SupportAdmin() {
             ) : (
               <div className="card grid min-h-[200px] place-items-center p-6 text-center text-sm text-sub">Escolhe um pedido para responder.</div>
             )}
+          </div>
           </div>
         )
       )}
@@ -342,11 +344,6 @@ function Agents() {
     <div className="card space-y-3 p-4">
       <p className="font-semibold">Agentes de apoio</p>
       <p className="text-xs text-sub">Cada pedido novo fica com um agente ativo ao calhas, que se apresenta: "Olá, sou o … e estou aqui para te ajudar." Mudar o nome não muda os pedidos já abertos.</p>
-      <ul className="flex flex-wrap gap-2">
-        {agents?.map((a) => (
-          <AgentChip key={a.id} a={a} onSave={(n) => run(() => saveAgent(n))} onDelete={() => run(() => deleteAgent(a.id))} />
-        ))}
-      </ul>
       <form
         className="flex max-w-sm gap-2"
         onSubmit={(e) => {
@@ -360,6 +357,11 @@ function Agents() {
           <Icon name="plus" className="h-4 w-4" /> Adicionar
         </button>
       </form>
+      <ul className="flex flex-wrap gap-2">
+        {agents?.map((a) => (
+          <AgentChip key={a.id} a={a} onSave={(n) => run(() => saveAgent(n))} onDelete={() => run(() => deleteAgent(a.id))} />
+        ))}
+      </ul>
       {err && <p className="text-xs text-loss">{err}</p>}
     </div>
   );

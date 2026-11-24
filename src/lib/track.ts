@@ -1,5 +1,6 @@
 // Registo anónimo de visitas (página de Tráfego dos administradores). Sem cookies de terceiros:
 // um ID aleatório por browser (visitante) e outro por separador (sessão de 30 min).
+import { Preferences } from '@capacitor/preferences';
 import { isNative, isIOSApp } from './native';
 import { anonKey, supabase, supabaseUrl } from './supabase';
 
@@ -57,6 +58,20 @@ function referrerHost() {
   }
 }
 
+/**
+ * Robôs não contam: browsers automatizados/headless e crawlers, e o simulador iOS do build no GitHub Actions
+ * (abre a app com o argumento `-CapacitorStorage.epc_no_track 1`, que o Preferences lê).
+ */
+const BOT_UA = /Headless|bot\b|crawl|spider|slurp|Lighthouse|PageSpeed|Vercel|facebookexternalhit/i;
+let noTrack: boolean | null = null;
+const skip: Promise<boolean> = (async () => {
+  if (navigator.webdriver || BOT_UA.test(navigator.userAgent)) return true;
+  if (isIOSApp) return !!(await Preferences.get({ key: 'epc_no_track' })).value;
+  return false;
+})()
+  .catch(() => false)
+  .then((v) => (noTrack = v));
+
 let last = { path: '', at: 0 };
 let firstRef: string | null | undefined;
 
@@ -77,7 +92,7 @@ export function trackView(path: string) {
     ...device(),
   };
   // Sem await: a navegação nunca espera pelo registo, e uma falha não interessa ao utilizador.
-  void supabase.from('page_views').insert(row).then(() => undefined, () => undefined);
+  void skip.then((no) => (no ? undefined : supabase.from('page_views').insert(row).then(() => undefined, () => undefined)));
 }
 
 // ── Estadia em cada página: tempo visível e pedidos ao servidor (página de Tráfego) ──
@@ -103,7 +118,7 @@ function countRequests() {
 
 /** Fecha o troço atual e envia-o (keepalive: chega mesmo a fechar o separador). */
 function flushStay(ids: { visitor: string; session: string }) {
-  if (!stay || !realFetch) return;
+  if (!stay || !realFetch || noTrack !== false) return;
   const ms = stay.visibleMs + (stay.since != null ? Date.now() - stay.since : 0);
   const secs = Math.min(MAX_SECS, Math.round(ms / 1000));
   const row = { ...ids, path: stay.path, secs, requests: Math.min(5000, stay.requests) };

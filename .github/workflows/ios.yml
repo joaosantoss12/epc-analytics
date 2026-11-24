@@ -55,7 +55,8 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/App.app
-          xcrun simctl launch "$UDID" app.stakely
+          # O argumento marca o arranque como robô: não entra nas estatísticas de tráfego.
+          xcrun simctl launch "$UDID" app.stakely -CapacitorStorage.epc_no_track 1
           sleep 25
           mkdir -p shots
           xcrun simctl io "$UDID" screenshot shots/arranque.png
