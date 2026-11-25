@@ -6,6 +6,7 @@ import { useData } from '../context/DataContext';
 import { canPurchase } from '../lib/native';
 import { isPro } from '../lib/types';
 import { PlanBadge } from '../components/ui';
+import { TutorialVideo } from '../components/TutorialVideo';
 
 
 interface Feature {
@@ -95,6 +96,7 @@ export default function Dashboard() {
 
   return (
     <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-10 pb-10">
+      <TutorialVideo />
       {/* Boas-vindas */}
       <section className="card relative overflow-hidden p-6 sm:p-8">
         <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(600px_300px_at_90%_-20%,rgba(245,179,0,0.14),transparent)]" />
