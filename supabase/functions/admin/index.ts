@@ -1,13 +1,13 @@
 // Painel de admin (só para perfis com is_admin).
-// { action: 'users', q? }                          → utilizadores (pesquisa por email ou nickname; sem q, admins e planos ativos)
-// { action: 'set-user', id, is_admin?, plan?, until? } → dá/tira admin e planos à mão
+// { action: 'users', q? }                          → utilizadores (pesquisa por email ou nickname; sem q, admins, planos ativos e quem tem análises extra)
+// { action: 'set-user', id, is_admin?, plan?, until?, ai_bonus? } → dá/tira admin, planos e análises IA extra por dia
 // { action: 'prices' }                             → preços em vigor (sem cache)
 // { action: 'set-price', plan, period, eur, was? }    → novo preço no Stripe (eur null = tira de venda)
 import { admin, cors, json } from '../_shared/apifootball.ts';
 import { authUser } from '../_shared/auth.ts';
 import { PERIODS, PLANS, planPrices, PRICES_KEY, setPlanPrice, stripeReady, type Period, type Plan } from '../_shared/stripe.ts';
 
-const FIELDS = 'id, nickname, is_admin, pro_plan, pro_until, pro_cancel_at, stripe_customer_id';
+const FIELDS = 'id, nickname, is_admin, pro_plan, pro_until, pro_cancel_at, stripe_customer_id, ai_bonus';
 
 /** Emails de todas as contas (a base é pequena; até 5000). */
 async function emails() {
@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
       let rows;
       if (!q) {
         const now = new Date().toISOString();
-        ({ data: rows } = await admin.from('profiles').select(FIELDS).or(`is_admin.eq.true,pro_until.gt.${now}`).order('pro_until', { ascending: false, nullsFirst: false }).limit(200));
+        ({ data: rows } = await admin.from('profiles').select(FIELDS).or(`is_admin.eq.true,pro_until.gt.${now},ai_bonus.gt.0`).order('pro_until', { ascending: false, nullsFirst: false }).limit(200));
       } else {
         const ids = [...mails].filter(([, e]) => e.toLowerCase().includes(q)).map(([id]) => id).slice(0, 50);
         const { data: byNick } = await admin.from('profiles').select(FIELDS).ilike('nickname', `%${q.replace(/[%_]/g, '')}%`).limit(50);
@@ -62,6 +62,11 @@ Deno.serve(async (req) => {
           if (!until || isNaN(+until) || until <= new Date()) return json({ error: 'Data de fim inválida.' }, 400);
           Object.assign(patch, { pro_plan: body.plan, pro_until: until.toISOString(), pro_cancel_at: null });
         }
+      }
+      if ('ai_bonus' in body) {
+        const n = Number(body.ai_bonus);
+        if (!Number.isInteger(n) || n < 0 || n > 1000) return json({ error: 'Análises extra: um número de 0 a 1000.' }, 400);
+        patch.ai_bonus = n;
       }
       if (!Object.keys(patch).length) return json({ error: 'Nada para mudar.' }, 400);
       const { data, error } = await admin.from('profiles').update(patch).eq('id', id).select(FIELDS).single();

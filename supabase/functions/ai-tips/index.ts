@@ -736,9 +736,10 @@ Deno.serve(async (req) => {
   if (mode === 'force' && !market) return json({ error: 'Pedido inválido.' }, 400);
   const minute = body.minute;
   const uid = user.id;
-  const { data: prof } = await admin.from('profiles').select('is_admin, pro_until, pro_plan').eq('id', uid).maybeSingle();
+  const { data: prof } = await admin.from('profiles').select('is_admin, pro_until, pro_plan, ai_bonus').eq('id', uid).maybeSingle();
   const paid = prof?.pro_until && Date.parse(prof.pro_until) > Date.now() ? PLAN_DAILY[prof.pro_plan ?? 'elite'] ?? 0 : 0;
-  const dailyLimit = prof?.is_admin ? Math.max(ADMIN_DAILY, USER_DAILY, paid) : Math.max(USER_DAILY, paid);
+  // + as análises extra dadas à mão no painel de admin.
+  const dailyLimit = (prof?.is_admin ? Math.max(ADMIN_DAILY, USER_DAILY, paid) : Math.max(USER_DAILY, paid)) + (Number(prof?.ai_bonus) || 0);
   const usedKey = `ai-usage:${day()}:${uid}`;
   const totalKey = `ai-usage:${day()}`;
   const paidKey = `ai-usage:${day()}:paid`;

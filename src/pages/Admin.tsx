@@ -180,8 +180,11 @@ function UserRow({ u, onSaved }: { u: AdminUser; onSaved: (u: AdminUser) => void
   const me = profile?.id === u.id;
   const [plan, setPlan] = useState<PaidPlan | ''>(active(u) ? (u.pro_plan ?? 'elite') : '');
   const [until, setUntil] = useState(active(u) && u.pro_until ? u.pro_until.slice(0, 10) : inDays(30));
+  const [bonus, setBonus] = useState(String(u.ai_bonus ?? 0));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const bonusN = Number(bonus);
+  const bonusOk = bonus.trim() !== '' && Number.isInteger(bonusN) && bonusN >= 0 && bonusN <= 1000;
 
   async function save(patch: Parameters<typeof adminSetUser>[1], ok: string) {
     setBusy(true);
@@ -238,6 +241,29 @@ function UserRow({ u, onSaved }: { u: AdminUser; onSaved: (u: AdminUser) => void
         <button className="btn-ghost min-h-[40px]" disabled={busy || (me && u.is_admin)} onClick={() => save({ is_admin: !u.is_admin }, u.is_admin ? 'Admin retirado.' : 'Agora é admin.')}>
           <Icon name="shield" className="h-4 w-4" /> {u.is_admin ? 'Tirar admin' : 'Tornar admin'}
         </button>
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1 text-xs text-sub">
+          Análises IA extra por dia
+          <input
+            className="input nums w-36"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={1000}
+            step={1}
+            value={bonus}
+            onChange={(e) => setBonus(e.target.value)}
+          />
+        </label>
+        <button
+          className="btn-ghost min-h-[40px]"
+          disabled={busy || !bonusOk || bonusN === (u.ai_bonus ?? 0)}
+          onClick={() => save({ ai_bonus: bonusN }, bonusN ? `+${bonusN} análises por dia.` : 'Sem análises extra.')}
+        >
+          <Icon name="sparkles" className="h-4 w-4" /> Guardar análises
+        </button>
+        <span className="pb-2.5 text-xs text-dim">Somam ao limite do plano, todos os dias, até mudares.</span>
       </div>
       {u.stripe && (
         <p className="flex items-center gap-1.5 text-xs text-dim">
