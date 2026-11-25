@@ -193,14 +193,7 @@ export function Momentum({ f }: { f: Fixture }) {
   const plays = data?.plays.length ? data.plays : fmd ? fmPlays(fmd) : [];
   if (!plays.length && !curve)
     return (
-      <section className="card mb-4 p-4" aria-label="Momentum do jogo">
-        <p className="flex items-start gap-2 text-sm text-sub">
-          <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-dim" />
-          <span>
-            <b className="font-semibold text-fg">Momentum indisponível.</b>{' '}
-            {data || fmd ? 'Ainda não há lances registados neste jogo.' : 'A Sportmonks não tem lances deste jogo (só cobre as ligas do plano).'}
-          </span>
-        </p>
+      <section className="card mb-4 p-4 [&>dl]:mt-0" aria-label="Momentum do jogo">
         <QuickStats f={f} evs={null} />
       </section>
     );
