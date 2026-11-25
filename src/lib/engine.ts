@@ -193,6 +193,90 @@ function evidence(key: string, bt: Backtest | null | undefined, stat?: EngineCtx
   return bt && bt.games >= 80 ? clamp(0.35 + bt.skill * 4, 0.2, 0.6) : 0.3;
 }
 
+// ───────── Histórico real das tips sugeridas (registo global, tabela ledger_perf) ─────────
+// Taxa de acerto e ROI das tips do motor por mercado (tipo + lado), faixa de probabilidade e liga. Só vem do servidor
+// com ≥ 50 tips liquidadas (120 dias). Acerto claramente abaixo do previsto → menos confiança; ROI negativo de forma
+// consistente → a tip deixa de passar nos filtros (stake 0). Nunca entram as apostas dos utilizadores.
+
+/** Mercado para o histórico: tipo + lado ("corners:over", "1x2:home", "ah"). Igual a `ledger_group` (SQL). */
+export function marketGroup(key: string, fam: Family = marketFamily(key)) {
+  const side = /(^|_)over_/.test(key)
+    ? 'over'
+    : /(^|_)under_/.test(key)
+      ? 'under'
+      : key === 'btts_yes'
+        ? 'yes'
+        : key === 'btts_no'
+          ? 'no'
+          : fam === '1x2' || fam === 'dc'
+            ? key
+            : null;
+  return side ? `${fam}:${side}` : fam;
+}
+/** Faixa de probabilidade (igual a `ledger_band`). */
+export const probBand = (q: number) => (q < 0.4 ? '<40' : q < 0.55 ? '40-55' : q < 0.7 ? '55-70' : q < 0.85 ? '70-85' : '85+');
+
+export interface Perf {
+  n: number;
+  hit: number;
+  q: number;
+  nOdd: number;
+  roi: number | null;
+  se: number | null;
+}
+const PERF_KEY = 'stakely.ledgerPerf';
+let perf: Record<string, Perf> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(PERF_KEY) ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+})();
+const perfId = (scope: string, grp: string, band: string, league: number) => `${scope}|${grp}|${band}|${league}`;
+/** Guarda o histórico do motor (vindo do servidor) e passa a usá-lo. */
+export function setLedgerPerf(rows: { scope: string; grp: string; band: string; league: number; n: number; hit: number; avg_q: number; n_odd: number; roi: number | null; roi_se: number | null }[]) {
+  perf = Object.fromEntries(rows.map((r) => [perfId(r.scope, r.grp, r.band, r.league), { n: r.n, hit: r.hit, q: r.avg_q, nOdd: r.n_odd, roi: r.roi, se: r.roi_se }]));
+  try {
+    localStorage.setItem(PERF_KEY, JSON.stringify(perf));
+  } catch {
+    /* sem armazenamento: fica só nesta sessão */
+  }
+}
+
+export interface TrackRecord {
+  /** Pontos a tirar à confiança (0–20). */
+  pen: number;
+  /** ROI negativo de forma consistente: não passa nos filtros. */
+  block: boolean;
+  /** Resumo para mostrar ("41% em 120 (previa 52%) · ROI −12%"). */
+  note: string | null;
+}
+const pctS = (x: number) => `${Math.round(x * 100)}%`;
+
+/** Histórico das tips do motor neste mercado (faixa de probabilidade, liga e geral). */
+export function trackRecord(key: string, p: number, live = false, league?: number | null): TrackRecord {
+  const scope = live ? 'motor-live' : 'motor-pre';
+  const grp = marketGroup(key);
+  const cands = [perf[perfId(scope, grp, probBand(p), 0)], league ? perf[perfId(scope, grp, '', league)] : undefined, perf[perfId(scope, grp, '', 0)]];
+  let pen = 0;
+  let block = false;
+  let worst: Perf | null = null;
+  for (const c of cands) {
+    if (!c || c.n < 50) continue;
+    const se = Math.sqrt((c.q * (1 - c.q)) / c.n);
+    const gap = c.q - c.hit;
+    // "Claramente abaixo": ≥ 3 pp e 1,5 desvios-padrão (não reage a azar de curto prazo).
+    if (gap > 0.03 && gap > 1.5 * se) {
+      const pts = Math.min(20, Math.round(gap * 150));
+      if (pts > pen) (pen = pts), (worst = c);
+    }
+    // ROI ≤ −5% e ainda negativo com 1,5 desvios-padrão de folga.
+    if (c.nOdd >= 50 && c.roi != null && c.se != null && c.roi < -0.05 && c.roi + 1.5 * c.se < 0) (block = true), (worst = c);
+  }
+  const note = worst ? `${pctS(worst.hit)} de acerto em ${worst.n} (previa ${pctS(worst.q)})${worst.roi != null ? ` · ROI ${worst.roi >= 0 ? '+' : '−'}${Math.abs(Math.round(worst.roi * 100))}%` : ''}` : null;
+  return { pen, block, note };
+}
+
 export type Tier = 'alta' | 'média' | 'baixa';
 
 export interface Assessment {
@@ -210,6 +294,10 @@ export interface Assessment {
   /** 0–100. */
   conf: number;
   tier: Tier;
+  /** Histórico real das tips do motor neste mercado com ROI negativo consistente: não passa nos filtros. */
+  blocked?: boolean;
+  /** Resumo desse histórico quando pesa (menos confiança ou travado). */
+  track?: string | null;
 }
 
 export interface EngineCtx {
@@ -218,6 +306,10 @@ export interface EngineCtx {
   n: number;
   /** Teste às cegas das médias de cantos, cartões e remates da liga (`BuilderContext.statSkill`). */
   stat?: Partial<Record<'corners' | 'cards' | 'sot', StatSkill>>;
+  /** Liga do jogo (histórico por liga). */
+  league?: number | null;
+  /** Ao vivo (histórico das tips ao vivo, à parte das de pré-jogo). */
+  live?: boolean;
 }
 
 export const tierOf = (conf: number): Tier => (conf >= 72 ? 'alta' : conf >= 58 ? 'média' : 'baixa');
@@ -244,11 +336,13 @@ export function assess(key: string, model: number, odd: number | null | undefine
   }
   const price = odd && odd > 1 ? odd : null;
   const edge = price ? p * price - 1 : null;
-  const kelly = price && edge! > 0 ? Math.min(KELLY_MAX, edge! / (price - 1) / 4) : 0;
+  const tr = trackRecord(key, p, ctx.live, ctx.league);
+  const kelly = price && edge! > 0 && !tr.block ? Math.min(KELLY_MAX, edge! / (price - 1) / 4) : 0;
   const r = 0.35 * Math.min(1, ctx.n / 15) + 0.35 * agree + 0.3 * evidence(key, ctx.bt, ctx.stat);
-  // 30–95: "alta" (≥ 72) pede amostra, acordo e prova; "média" (≥ 58) pede pelo menos duas delas.
-  const conf = Math.round(100 * (0.3 + 0.65 * r));
-  return { p, model, market, odd: price, edge, kelly, conf, tier: tierOf(conf) };
+  // 30–95: "alta" (≥ 72) pede amostra, acordo e prova; "média" (≥ 58) pede pelo menos duas delas. O histórico real
+  // das tips do motor neste mercado tira até 20 pontos.
+  const conf = Math.max(20, Math.round(100 * (0.3 + 0.65 * r)) - tr.pen);
+  return { p, model, market, odd: price, edge, kelly, conf, tier: tierOf(conf), blocked: tr.block || undefined, track: tr.note };
 }
 
 /**

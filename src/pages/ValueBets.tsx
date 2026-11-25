@@ -84,11 +84,11 @@ export default function ValueBets() {
           const q = pred.p[k];
           if (q == null) continue;
           // Valor sobre a probabilidade final (modelo + mercado sem margem): o modelo sozinho vê "valor" em todo o lado.
-          const a = assess(k, q, price, fair, { bt: model.backtest, n: xg.n });
+          const a = assess(k, q, price, fair, { bt: model.backtest, n: xg.n, league: f.league.id });
           const value = a.edge ?? 0;
           const row = { f, key: k, q: a.p, best: price, value, a, xg: pred.xg };
-          if (value * 100 >= edge && price >= minOdd && price <= maxOdd) mine.push(row);
-          if (value >= LOG.edge && price >= LOG.minOdd && price <= LOG.maxOdd) keep.push(row);
+          if (!a.blocked && value * 100 >= edge && price >= minOdd && price <= maxOdd) mine.push(row);
+          if (!a.blocked && value >= LOG.edge && price >= LOG.minOdd && price <= LOG.maxOdd) keep.push(row);
           if (snapIt && a.market != null)
             snap.push({ fixture: f.fixture.id, source: 'snap', key: k, q: a.p, model: q, market: a.market, odd: price, kickoff: kick, league: f.league.id, settle: settleFromKey(k, null) });
         }
@@ -113,7 +113,7 @@ export default function ValueBets() {
     for (const x of computed.toLog) byFx.set(x.f.fixture.id, [...(byFx.get(x.f.fixture.id) ?? []), x]);
     for (const [id, xs] of byFx) {
       tipLog.meta(id, xs[0].f);
-      tipLog.record(id, 'value', xs.map((x) => ({ key: x.key, label: label(x.key), q: x.q, odd: x.best, model: x.a.model, market: x.a.market })), null);
+      tipLog.record(id, 'value', xs.map((x) => ({ key: x.key, label: label(x.key), q: x.q, odd: x.best, model: x.a.model, market: x.a.market })), null, xs[0].f);
     }
     ledger.push(computed.snap.filter((r) => r.settle));
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -126,8 +126,8 @@ Deno.serve(async (req) => {
     // Só jogos por começar ou a decorrer (nada de "previsões" escritas depois do resultado).
     const now = Date.now();
     const ok = rows.filter((r) => !r.kickoff || new Date(r.kickoff).getTime() > now - 2.5 * 3600e3);
+    const { error } = ok.length ? await admin.from('ledger').upsert(ok, { onConflict: 'fixture,source,key', ignoreDuplicates: true }) : { error: null };
     if (!ok.length) return json({ ok: true, n: 0 });
-    const { error } = await admin.from('ledger').upsert(ok, { onConflict: 'fixture,source,key', ignoreDuplicates: true });
     if (error) {
       console.error('ledger record', error);
       return json({ error: 'Não foi possível guardar.' }, 500);

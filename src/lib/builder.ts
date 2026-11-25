@@ -975,7 +975,7 @@ export function candidates(ctx: BuilderContext, fixtures: Fixture[], odds: Map<n
     const p = predict(adj.home, adj.away, xg.sample, rho, ctx.model.cal).p;
     const exp = expected(ctx, fx, [adj.home, adj.away]);
     const fair = devig(book);
-    const eng = { bt: ctx.model.backtest, n: xg.n, stat: ctx.statSkill };
+    const eng = { bt: ctx.model.backtest, n: xg.n, stat: ctx.statSkill, league: fx.league.id };
     // "Marcador" escolhe todos os jogadores com odd neste jogo.
     const keys = f.markets.flatMap((k) => (k === 'scorer' ? Object.keys(book).filter((x) => x.startsWith('scorer_')) : [k]));
     for (const key of keys) {
@@ -989,7 +989,7 @@ export function candidates(ctx: BuilderContext, fixtures: Fixture[], odds: Map<n
       if (model == null) continue;
       const a = assess(key, model, odd, fair, eng);
       const leg: Leg = { f: fx, key, q: a.p, model, conf: a.conf, odd, sample: xg.sample };
-      if (CRITERIA.every((c) => passes(c.key, leg, ctx) !== false)) out.push(leg);
+      if (!a.blocked && CRITERIA.every((c) => passes(c.key, leg, ctx) !== false)) out.push(leg);
     }
   }
   return out;

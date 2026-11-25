@@ -610,7 +610,7 @@ export function ExtraTips({
   }
   const aiAsk = (onStep: (s: AiStep) => void, fresh: boolean) => {
     const options: AiOption[] = [...aiPool.values()].map((o) => ({ k: o.key, g: o.group, l: o.full.replace(/ · ao vivo$/, ''), q: +o.q.toFixed(3), o: o.odd, c: o.conf ?? null }));
-    return aiTips('live', id, c!.minute, String(c!.minute), liveSnapshot(liveIn!, why, pre?.()), options, onStep, fresh);
+    return aiTips('live', id, c!.minute, String(c!.minute), liveSnapshot(liveIn!, why, pre?.()), options, onStep, fresh, undefined, f.league.id);
   };
   // No histórico, com o preço do motor no minuto da análise.
   const aiLog = (a: AiAnswer) =>
@@ -622,6 +622,7 @@ export function ExtraTips({
         return o ? [{ key: o.key, label: o.full.replace(/ · ao vivo$/, ''), sub: p.reason, logo: o.logo, q: o.q, odd: o.odd, settle: o.settle, strength: p.strength }] : [];
       }),
       a.minute,
+      f,
     );
   // IA só para o mercado forçado: as linhas desse mercado (sem as quase impossíveis nem as quase certas), com o
   // preço do motor; a análise fica por mercado e no histórico numa fonte à parte.
@@ -635,7 +636,7 @@ export function ExtraTips({
       .forEach((o) => forcePool.has(o.key) || forcePool.set(o.key, { ...o, group: forceLabel }));
   const forceAsk = (onStep: (s: AiStep) => void, fresh: boolean) => {
     const options: AiOption[] = [...forcePool.values()].map((o) => ({ k: o.key, g: o.group, l: o.full.replace(/ · ao vivo$/, ''), q: +o.q.toFixed(3), o: o.odd, c: o.conf ?? null }));
-    return aiTips('force', id, c!.minute, String(c!.minute), liveSnapshot(liveIn!, why, pre?.()), options, onStep, fresh, force!);
+    return aiTips('force', id, c!.minute, String(c!.minute), liveSnapshot(liveIn!, why, pre?.()), options, onStep, fresh, force!, f.league.id);
   };
   const forceLog = (a: AiAnswer) =>
     tipLog.record(
@@ -646,6 +647,7 @@ export function ExtraTips({
         return o ? [{ key: o.key, label: o.full.replace(/ · ao vivo$/, ''), sub: p.reason, logo: o.logo, q: o.q, odd: o.odd, settle: o.settle, strength: p.strength }] : [];
       }),
       a.minute,
+      f,
     );
   const asLive = (b: LiveBet): NewTip => ({ key: b.key, label: b.label, sub: b.sub, logo: b.logo, q: b.q, odd: b.odd });
   const liveTips: NewTip[] = liveBets.filter((b) => !b.risk).map(asLive);
@@ -659,14 +661,14 @@ export function ExtraTips({
   const ready = { scorer: !scorers.loading, yellow: !yellows.loading, ladder: !live || !fm.loading, live: !lodds.loading && !fm.loading && !espn.loading };
   useEffect(() => {
     if (logAt === undefined) return;
-    if (ready.scorer) tipLog.record(id, 'scorer', scorerTips, logAt);
-    if (ready.yellow) tipLog.record(id, 'yellow', yellowTips, logAt);
-    if (ready.ladder) tipLog.record(id, 'ladder', ladderTips, logAt);
-    if (lm && ready.live) tipLog.record(id, 'live', liveTips, logAt);
-    if (lm && ready.live) tipLog.record(id, 'live-risk', riskTips, logAt);
+    if (ready.scorer) tipLog.record(id, 'scorer', scorerTips, logAt, f);
+    if (ready.yellow) tipLog.record(id, 'yellow', yellowTips, logAt, f);
+    if (ready.ladder) tipLog.record(id, 'ladder', ladderTips, logAt, f);
+    if (lm && ready.live) tipLog.record(id, 'live', liveTips, logAt, f);
+    if (lm && ready.live) tipLog.record(id, 'live-risk', riskTips, logAt, f);
     // Só com o modo ligado (desligá-lo não deve marcar a tip como "já não válida").
-    if (c && prefs.hardcore && ready.live) tipLog.record(id, 'hardcore-live', hardTips, logAt);
-    if (prefs.hardcore && ready.scorer && ready.yellow) tipLog.record(id, 'hardcore-players', playerHardTips, logAt);
+    if (c && prefs.hardcore && ready.live) tipLog.record(id, 'hardcore-live', hardTips, logAt, f);
+    if (prefs.hardcore && ready.scorer && ready.yellow) tipLog.record(id, 'hardcore-players', playerHardTips, logAt, f);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, logAt, sigs, ready.scorer, ready.yellow, ready.ladder, ready.live, prefs.hardcore]);
   const playerSig = `${sig(scorerTips)}#${sig(yellowTips)}`;

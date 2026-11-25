@@ -2,7 +2,7 @@
 // todos os mercados com odds dos jogos por começar, ficam guardadas para todos e são liquidadas no servidor. É daqui
 // que saem os pesos modelo/mercado aprendidos (ledger_weights) e o ROI/CLV por fonte e por força da IA, sem o
 // enviesamento de cada um só ver os jogos que abre.
-import { FAMILIES, marketFamily, setLearnedWeights, type Family, type LearnedWeight } from './engine';
+import { FAMILIES, marketFamily, setLearnedWeights, setLedgerPerf, type Family, type LearnedWeight } from './engine';
 import { hasSupabase, supabase } from './supabase';
 import type { Settle } from './tipLog';
 
@@ -25,6 +25,7 @@ export interface LedgerRow {
 const SENT_KEY = 'stakely.ledgerSent';
 const MAX_SENT = 6000;
 const FLUSH_MS = 5000;
+const RETRY_MS = 30000;
 
 /** Linhas já enviadas (fixture:fonte:mercado), para não as repetir: a 1.ª escrita é a que conta no servidor. */
 const sent: Set<string> = (() => {
@@ -62,7 +63,11 @@ async function flush() {
       if (m) Object.assign(r, { kickoff: m.kickoff, league: r.league ?? m.league });
     }
   const ready = queue.filter((r) => r.kickoff != null).slice(0, 300);
-  if (!ready.length) return;
+  // As que ainda esperam pela hora do jogo voltam a ser vistas daqui a pouco (os dados do jogo chegam depois).
+  if (!ready.length) {
+    if (queue.length) timer = setTimeout(flush, RETRY_MS);
+    return;
+  }
   queue = queue.filter((r) => !ready.includes(r));
   const rows = ready;
   const { error } = await supabase.functions.invoke('ledger', { body: { action: 'record', rows } }).catch((e) => ({ error: e }));
@@ -73,7 +78,7 @@ async function flush() {
   }
   for (const r of rows) sent.add(idOf(r));
   saveSent();
-  if (queue.some((r) => r.kickoff != null)) timer = setTimeout(flush, FLUSH_MS);
+  if (queue.length) timer = setTimeout(flush, queue.some((r) => r.kickoff != null) ? FLUSH_MS : RETRY_MS);
 }
 
 export const ledger = {
@@ -105,6 +110,14 @@ export const ledger = {
 /** Pesos aprendidos no registo global: lidos ao abrir a app (a tabela é pública e pequena). */
 export async function loadLearnedWeights() {
   if (!hasSupabase) return;
+  // Histórico real das tips do motor (acerto e ROI por mercado, faixa e liga; só grupos com ≥ 50 tips).
+  supabase
+    .from('ledger_perf')
+    .select('scope, grp, band, league, n, hit, avg_q, n_odd, roi, roi_se')
+    .like('scope', 'motor%')
+    .then(({ data: rows, error: e }) => {
+      if (!e && rows) setLedgerPerf(rows);
+    });
   const { data, error } = await supabase.from('ledger_weights').select('family, w, n, ll_model, ll_market');
   if (error || !data) return;
   const out: Partial<Record<Family, LearnedWeight>> = {};

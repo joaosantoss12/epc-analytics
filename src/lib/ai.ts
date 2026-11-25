@@ -125,6 +125,8 @@ export async function aiTips(
   fresh = false,
   /** Modo `force`: o mercado escolhido. */
   market?: string,
+  /** Liga do jogo: o servidor junta o histórico real das nossas tips nesses mercados nesta liga. */
+  league?: number,
 ): Promise<AiResult> {
   const { data: auth } = await supabase.auth.getSession();
   let res: Response;
@@ -132,7 +134,7 @@ export async function aiTips(
     res = await fetch(`${functionsUrl}/ai-tips`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: anonKey, Authorization: `Bearer ${auth.session?.access_token ?? anonKey}` },
-      body: JSON.stringify({ mode, fixture, minute, snapshot, options, stream: true, ...(fresh ? { fresh: true } : {}), ...(market ? { market } : {}) }),
+      body: JSON.stringify({ mode, fixture, minute, snapshot, options, stream: true, ...(fresh ? { fresh: true } : {}), ...(market ? { market } : {}), ...(league ? { league } : {}) }),
     });
   } catch {
     return { error: 'Não foi possível contactar a IA. Vê a ligação à internet.' };

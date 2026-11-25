@@ -506,7 +506,7 @@ export function liveMarkets(x: LiveInput): { bets: LiveBet[]; all: LiveBet[]; an
   }
   // Quanto sabemos do jogo ao vivo (estatísticas, remates com xG, lances).
   const dataQ = clamp(0.4 + (x.fm?.stats.all.length ? 0.3 : 0) + (x.plays?.length || x.fm?.momentum.length ? 0.2 : 0) + (f.statistics?.length ? 0.1 : 0), 0, 1);
-  const ctx = { bt: x.bt, n: x.n };
+  const ctx = { bt: x.bt, n: x.n, league: f.league.id, live: true };
   const bets: { bet: LiveBet; family: string }[] = [];
   const risky: { bet: LiveBet; family: string }[] = [];
   // Todos os mercados avaliados, sem os filtros das tips ao vivo (a aposta hardcore tem os seus).
@@ -517,10 +517,10 @@ export function liveMarkets(x: LiveInput): { bets: LiveBet[]; all: LiveBet[]; an
     const conf = Math.round(a.conf - (1 - dataQ) * 8 - (r.early ? 4 : 0));
     const minOdd = 1.03 / a.p;
     const withOdd = a.odd != null && a.odd >= 1.15;
-    const ok = r.q > 0.3 && (withOdd ? a.edge! >= 0.03 && a.edge! <= LIVE_EDGE_MAX && conf >= 55 && a.p >= 0.35 : a.p >= 0.62 && a.p <= 0.82 && conf >= 60);
+    const ok = !a.blocked && r.q > 0.3 && (withOdd ? a.edge! >= 0.03 && a.edge! <= LIVE_EDGE_MAX && conf >= 55 && a.p >= 0.35 : a.p >= 0.62 && a.p <= 0.82 && conf >= 60);
     // "Arrisca": pressão forte no último terço → Mais cantos com probabilidade baixa (30–60%) mas preço longo.
     // Com odd ao vivo exige valor ≥ 5% (o mercado ainda não reagiu à pressão); sem odd, ≥ 40% e a odd mínima.
-    const riskOk = !ok && !!r.risk && !r.early && r.q >= 0.3 && a.p <= 0.6 && conf >= 45 && (withOdd ? a.edge! >= 0.05 && a.edge! <= LIVE_RISK_EDGE_MAX : a.p >= 0.4);
+    const riskOk = !ok && !a.blocked && !!r.risk && !r.early && r.q >= 0.3 && a.p <= 0.6 && conf >= 45 && (withOdd ? a.edge! >= 0.05 && a.edge! <= LIVE_RISK_EDGE_MAX : a.p >= 0.4);
     // Com odd ao vivo o valor é confirmado: passa à frente das que só têm a odd mínima.
     const score = (conf / 100) * a.p * (withOdd ? 1 + 3 * a.edge! : 0.6);
     // Sem odd ao vivo não há valor confirmado: é uma leitura do jogo, só para apostar se a casa pagar a odd mínima.

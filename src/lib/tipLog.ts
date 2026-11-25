@@ -181,9 +181,14 @@ export const tipLog = {
    * Junta as tips mostradas agora por uma fonte. As que já lá estavam e não vieram ficam marcadas como
    * "já não válidas" a partir deste minuto; as que voltam a aparecer ficam ativas outra vez.
    */
-  record(fixture: number, source: TipSource, tips: NewTip[], minute: number | null) {
+  record(fixture: number, source: TipSource, tips: NewTip[], minute: number | null, f?: Fixture) {
     const fx: FixtureLog = store[fixture] ? { ...store[fixture], tips: { ...store[fixture].tips } } : { at: Date.now(), tips: {} };
     let changed = !store[fixture];
+    // Equipas, liga e hora logo na 1.ª tip: sem a hora o registo global não sabe quando liquidar e não a envia.
+    if (f && !fx.meta && tips.length) {
+      fx.meta = { home: f.teams.home.name, away: f.teams.away.name, league: f.league.id, leagueName: f.league.name, ts: kickoffAt(f) };
+      changed = true;
+    }
     const seen = new Set<string>();
     for (const t of tips) {
       const id = `${source}:${t.key}`;

@@ -118,7 +118,7 @@ export default function Predictions() {
           if (!xg) return null;
           const raw = predict(xg.home, xg.away, xg.sample, m.rho, m.cal);
           // Probabilidade final = modelo misturado com o mercado sem margem (onde a casa cota).
-          const ctx = { bt: m.backtest, n: xg.n, stat: ctxs[i]?.statSkill };
+          const ctx = { bt: m.backtest, n: xg.n, stat: ctxs[i]?.statSkill, league: f.league.id };
           const book = bookOdds.get(f.fixture.id);
           const fair = devig(book);
           const conf = (k: string) => assess(k, raw.p[k] ?? 0, book?.[k], fair, ctx);

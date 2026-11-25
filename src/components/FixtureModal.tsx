@@ -187,7 +187,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
   );
   // Probabilidade final de cada mercado: modelo misturado com o mercado sem margem (onde a casa cota o mercado todo).
   const fair = useMemo(() => devig(bo), [bo]);
-  const eng = useMemo(() => ({ bt: m?.backtest, n: baseXg?.n ?? 0, stat: ctx?.statSkill }), [m, baseXg, ctx]);
+  const eng = useMemo(() => ({ bt: m?.backtest, n: baseXg?.n ?? 0, stat: ctx?.statSkill, league: f.league.id }), [m, baseXg, ctx, f.league.id]);
   const final = (key: string, q: number, odd?: number) => assess(key, q, odd, fair, eng);
   const exp = useMemo(() => (ctx && adj ? fixtureExpected(ctx, f, [adj.home, adj.away]) : adj ? { goals: [adj.home, adj.away] as [number, number] } : null), [ctx, adj?.home, adj?.away, f]);
   const insight = ctx && adj ? fixtureInsight(ctx, f, [adj.home, adj.away]) : null;
@@ -199,7 +199,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
         ...g,
         rows: g.rows.map((row) => {
           const a = assess(row.key, row.q, row.odd, fair, eng);
-          return { ...row, q: a.p, model: row.q, market: a.market, conf: a.conf, tier: a.tier, kelly: a.kelly };
+          return { ...row, q: a.p, model: row.q, market: a.market, conf: a.conf, tier: a.tier, kelly: a.kelly, blocked: a.blocked };
         }),
       })),
     [f, pred, exp, bo, ctx, timing, fair, eng],
@@ -249,7 +249,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
           stats: matchStats.data?.response ?? [],
         }
       : null;
-  const aiAsk = (onStep: (s: AiStep) => void, fresh: boolean) => aiTips('pre', f.fixture.id, null, aiStamp, preSnapshot(preIn()!), aiOptions, onStep, fresh);
+  const aiAsk = (onStep: (s: AiStep) => void, fresh: boolean) => aiTips('pre', f.fixture.id, null, aiStamp, preSnapshot(preIn()!), aiOptions, onStep, fresh, undefined, f.league.id);
   const livePre = () => {
     const i = preIn();
     return i ? preContext(i) : null;
@@ -264,6 +264,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
         return o ? [{ key: o.key, label: o.full, sub: p.reason, logo: o.logo, q: o.q, odd: o.odd, settle: o.settle, strength: p.strength }] : [];
       }),
       null,
+      f,
     );
 
   const prediction = (
@@ -337,7 +338,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
               started={started}
               oddsLoading={odds.loading}
               onAdd={(p, odd, single) => addBet({ match, market: /^(sc|yc)-/.test(p.key) ? p.full : marketLabel(p.key), odd, competition: meta.label }, single)}
-              logAs={started ? undefined : f.fixture.id}
+              logAs={started ? undefined : f}
             />
 
             {!started && (
@@ -821,9 +822,9 @@ function TopPicks({
   oddsLoading: boolean;
   onAdd: (p: TopPick, odd: number, single?: boolean) => void;
   /** Antes do apito: guarda a Previsão #1 (e a hardcore) no histórico do jogo. */
-  logAs?: number;
+  logAs?: Fixture;
 }) {
-  const markets = rows.map(withEv);
+  const markets = rows.filter((r) => !r.blocked).map(withEv);
   const hasOdds = markets.some((x) => x.odd);
   const top = picksFrom(markets, prefs, MAX_Q, prefs.value, bt, TOP_N);
   const best = top[0] as TopPick | undefined;
@@ -841,11 +842,11 @@ function TopPicks({
   const sig = (x?: TopPick) => (x ? `${x.key}:${x.q.toFixed(2)}:${x.odd ?? ''}` : '');
   useEffect(() => {
     if (logAs == null || oddsLoading) return;
-    tipLog.record(logAs, 'pre', best ? [{ key: best.key, label: best.full, logo: best.logo, q: best.q, odd: best.odd }] : [], null);
+    tipLog.record(logAs.fixture.id, 'pre', best ? [{ key: best.key, label: best.full, logo: best.logo, q: best.q, odd: best.odd }] : [], null, logAs);
     // Só com o modo ligado: desligá-lo não deve marcar a tip como "já não válida".
-    if (prefs.hardcore && players) tipLog.record(logAs, 'hardcore', hard ? [{ key: hard.key, label: hard.full, logo: hard.logo, q: hard.q, odd: hard.odd, settle: hard.settle }] : [], null);
+    if (prefs.hardcore && players) tipLog.record(logAs.fixture.id, 'hardcore', hard ? [{ key: hard.key, label: hard.full, logo: hard.logo, q: hard.q, odd: hard.odd, settle: hard.settle }] : [], null, logAs);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [logAs, sig(best), sig(hard), prefs.hardcore, !players, oddsLoading]);
+  }, [logAs?.fixture.id, sig(best), sig(hard), prefs.hardcore, !players, oddsLoading]);
 
   if (!rows.length) return null;
   // Quantos mercados (que passam os filtros) pagam acima do justo: é o que o modo valor põe à frente.
@@ -961,6 +962,8 @@ interface MarketRow {
   conf?: number;
   tier?: Tier;
   kelly?: number;
+  /** Histórico real do motor neste mercado com ROI negativo consistente: fica fora do Top e da hardcore. */
+  blocked?: boolean;
 }
 interface MarketGroup {
   title: string;

@@ -17,6 +17,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { admin, cors, json } from '../_shared/apifootball.ts';
 import { authUser } from '../_shared/auth.ts';
+import { perfLines } from '../_shared/perf.ts';
 
 type Provider = 'groq' | 'cerebras' | 'openrouter' | 'mistral' | 'gemini' | 'claude';
 const ENV: Record<Provider, string> = { groq: 'GROQ', cerebras: 'CEREBRAS', openrouter: 'OPENROUTER', mistral: 'MISTRAL', gemini: 'GEMINI', claude: 'ANTHROPIC' };
@@ -102,6 +103,7 @@ const RULES = `Regras:
 - Não inventes dados que não estejam no retrato (lesões, notícias, onzes): se não está lá, não existe para ti. Se faltar uma estatística, não a uses.
 - Uma probabilidade muito alta (acima de 90%) quase não paga: evita-a. Uma odd longa não é razão para escolher.
 - "forte" só quando vários sinais apontam no mesmo sentido; "especulativa" quando é uma leitura com pouco apoio mas com sentido.
+- "historico_das_nossas_tips" (quando vem no retrato) é o resultado real das tips que esta app já sugeriu nesses mercados (acerto e ROI liquidados, nesta liga ou no total). Evita os mercados marcados "a perder dinheiro de forma consistente" ou "acerta menos do que prevê", a não ser que os sinais deste jogo sejam fortes e o digas na razão; nesses casos nunca uses "forte". Um mercado "a dar lucro" é só um desempate, nunca razão sozinha.
 - Se nada te convencer, devolve a lista vazia e explica porquê na leitura. É melhor nada do que uma aposta forçada.
 - Português de Portugal: "equipa", "golo", "guarda-redes", "remate", "relvado" (nunca "time", "gol", "goleiro", "chute", "gramado").`;
 
@@ -755,12 +757,20 @@ Deno.serve(async (req) => {
   }
 
   const options = parseOptions(body.options);
-  const snapshot = body.snapshot && typeof body.snapshot === 'object' && !Array.isArray(body.snapshot) ? JSON.stringify(body.snapshot) : '';
+  let snapshot = body.snapshot && typeof body.snapshot === 'object' && !Array.isArray(body.snapshot) ? JSON.stringify(body.snapshot) : '';
   // Pré-jogo não tem minuto; ao vivo tem de ter.
   const okMinute = mode === 'pre' ? minute == null : isNum(minute) && minute >= 0 && minute <= 130;
   if (!Number.isInteger(fixture) || !okMinute || !options || !snapshot || snapshot.length > MAX_SNAPSHOT) return json({ error: 'Pedido inválido.' }, 400);
   /** `fresh`: reanalisar mesmo que já haja análise igual guardada (gasta a análise do dia). */
   const fresh = body.fresh === true;
+  // Histórico real das tips da app nestes mercados (motor e IA, nunca as apostas dos utilizadores), no retrato.
+  const league = Number.isInteger(body.league) && (body.league as number) > 0 ? (body.league as number) : null;
+  try {
+    const hist = await perfLines(mode !== 'pre', league, options.map((o) => o.k));
+    if (hist.length) snapshot = JSON.stringify({ ...(body.snapshot as Record<string, unknown>), historico_das_nossas_tips: hist });
+  } catch (e) {
+    console.error('ai-tips perf', e);
+  }
 
   // Cache por conteúdo: só o mesmo retrato e a mesma lista dão a mesma resposta (ninguém mexe na de outro).
   // No pré-jogo isto faz com que quem abre o mesmo jogo com as mesmas odds receba a análise já feita, sem gastar.
