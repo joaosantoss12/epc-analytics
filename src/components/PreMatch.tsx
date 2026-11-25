@@ -14,6 +14,8 @@ type Venue = 'all' | 'venue';
 const done = (xs: Fixture[] = []) => xs.filter(isFinished).sort((a, b) => b.fixture.timestamp - a.fixture.timestamp);
 /** Quantos jogos mostrar por equipa (com "Ver mais" para o resto). */
 const SHOW = 10;
+/** Confrontos diretos visíveis antes do "Ver mais". */
+const H2H_SHOW = 5;
 
 /** Nome da competição em português para os casos mais comuns da API. */
 const compName = (n: string) => ({ 'Friendlies Clubs': 'Amigáveis', Friendlies: 'Amigáveis (seleções)' } as Record<string, string>)[n] ?? n;
@@ -80,6 +82,7 @@ export function PreMatch({ f }: { f: Fixture }) {
   const lastA = useAsync(() => teamLast(away.id), [away.id]);
   const [venue, setVenue] = useState<Venue>('all');
   const [picked, setPicked] = useState<number[]>([]);
+  const [h2hMore, setH2hMore] = useState(false);
 
   // Competições presentes nos últimos jogos das duas equipas (as com mais jogos primeiro).
   const comps = useMemo(() => {
@@ -142,7 +145,7 @@ export function PreMatch({ f }: { f: Fixture }) {
               <Stat label="Ambas marcam" value={plainPct(sm.btts)} />
             </div>
             <ul className="divide-y divide-line">
-              {meet.map((x) => {
+              {(h2hMore ? meet : meet.slice(0, H2H_SHOW)).map((x) => {
                 const hw = (x.goals.home ?? 0) > (x.goals.away ?? 0);
                 const aw = (x.goals.away ?? 0) > (x.goals.home ?? 0);
                 return (
@@ -175,6 +178,11 @@ export function PreMatch({ f }: { f: Fixture }) {
                 );
               })}
             </ul>
+            {meet.length > H2H_SHOW && (
+              <button type="button" onClick={() => setH2hMore(!h2hMore)} className="w-full border-t border-line py-2.5 text-xs font-semibold text-sub hover:bg-white/[0.03] hover:text-fg">
+                {h2hMore ? 'Ver menos' : `Ver mais ${meet.length - H2H_SHOW}`}
+              </button>
+            )}
           </div>
         )}
       </section>

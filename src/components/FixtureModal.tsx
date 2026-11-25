@@ -1212,14 +1212,17 @@ function ModelWhy({ f, why }: { f: Fixture; why: Insight }) {
 
 function Markets({ groups, book, statsLoading }: { groups: MarketGroup[]; book: string; statsLoading: boolean }) {
   const hasOdds = groups.some((g) => g.rows.some((r) => r.odd));
-  const cols = hasOdds ? 'grid-cols-[minmax(0,1fr)_112px_56px_56px_60px]' : 'grid-cols-[minmax(0,1fr)_112px_56px]';
+  // Em mobile o nome do mercado ocupa uma linha inteira (por cima dos números) para nunca ficar cortado.
+  const cols = hasOdds
+    ? 'grid-cols-[minmax(0,1fr)_56px_56px_60px] sm:grid-cols-[minmax(0,1fr)_112px_56px_56px_60px]'
+    : 'grid-cols-[minmax(0,1fr)_56px] sm:grid-cols-[minmax(0,1fr)_112px_56px]';
   return (
     <div>
       <p className="eyebrow mb-2">Mercados</p>
       <div className="overflow-x-auto rounded-xl border border-line">
-        <div className="min-w-[364px]">
+        <div className="sm:min-w-[364px]">
           <div className={`grid ${cols} items-center gap-3 border-b border-line bg-white/[0.02] px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-dim`}>
-            <span>Mercado</span>
+            <span className="hidden sm:block">Mercado</span>
             <span>Probabilidade</span>
             <span className="text-right" title="A odd correta para a probabilidade final (1 ÷ probabilidade). Não é a odd da casa.">
               Justa
@@ -1234,7 +1237,7 @@ function Markets({ groups, book, statsLoading }: { groups: MarketGroup[]; book: 
           {groups.map((g) => (
             <div key={g.title} className="border-b border-line last:border-b-0">
               <p className="flex items-center justify-between gap-2 bg-white/[0.03] px-3 py-1.5 text-[11px] font-bold text-sub">
-                <span className="truncate">{g.title}</span>
+                <span className="min-w-0 break-words">{g.title}</span>
                 {g.mean != null && <span className="nums shrink-0 font-medium text-dim">{g.meanLabel ?? 'média esperada'} {g.mean.toFixed(1)}</span>}
               </p>
               {g.empty ? (
@@ -1247,10 +1250,10 @@ function Markets({ groups, book, statsLoading }: { groups: MarketGroup[]; book: 
                     return (
                       <li
                         key={r.key}
-                        className={`grid ${cols} items-center gap-3 px-3 py-2 text-xs`}
+                        className={`grid ${cols} items-center gap-x-3 gap-y-1.5 px-3 py-2 text-xs`}
                         title={r.model != null ? `Modelo ${plainPct(r.model * 100)}${r.market != null ? ` · Mercado ${plainPct(r.market * 100)}` : ''}${r.conf != null ? ` · Confiança ${r.conf}` : ''}` : undefined}
                       >
-                        <span className="truncate font-medium">{r.label}</span>
+                        <span className="col-span-full min-w-0 break-words font-medium leading-snug sm:col-span-1">{r.label}</span>
                         <span className="flex items-center gap-3">
                           <span className="nums w-9 shrink-0 font-semibold">{plainPct(v)}</span>
                           <span className="min-w-0 flex-1">
