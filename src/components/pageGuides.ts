@@ -165,10 +165,10 @@ export const PAGES: PageGuide[] = [
       'Volta às Definições e carrega em “Já liguei”: a secção passa a “Ligado”. Depois, em cada bot, ativa “Telegram” no passo Notificações.',
     ],
     shots: [
-      shot('alertas', 'Lista de bots de alertas'),
       shot('telegram-desligado', 'Definições → Telegram ainda por ligar: abre o bot', 177),
       shot('telegram-chat', 'No Telegram: Start, conta ligada e os alertas a chegar', 186),
       shot('telegram-ligado', 'Definições → Telegram já ligado', 177),
+      shot('alertas', 'Lista de bots de alertas'),
     ],
   },
   {
