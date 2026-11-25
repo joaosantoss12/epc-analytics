@@ -25,6 +25,7 @@ export interface Profile {
   hidden_markets?: string[] | null;
   /** Administrador (páginas internas: tráfego, tips do modelo). Só a base de dados o pode ligar. */
   is_admin?: boolean;
+  created_at?: string;
 }
 
 /** Ligas, equipas e jogos usam o ID da API-Football; mercados e desportos usam `textRef(nome)`. */

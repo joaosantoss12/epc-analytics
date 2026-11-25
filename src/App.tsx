@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout";
 import { NewPassword } from "./components/NewPassword";
 import { Onboarding } from "./components/Onboarding";
+import { PlanEnded } from "./components/PlanEnded";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { DataProvider } from "./context/DataContext";
 import { SingleBetHost } from "./components/SingleBet";
@@ -162,6 +163,7 @@ function Shell() {
         </Route>
       </Routes>
       {!EMBED && (recovery ? <NewPassword /> : <Onboarding />)}
+      {!EMBED && !recovery && <PlanEnded />}
       <SingleBetHost />
     </DataProvider>
   );

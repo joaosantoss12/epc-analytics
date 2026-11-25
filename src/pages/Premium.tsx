@@ -72,12 +72,12 @@ export default function Premium() {
           setSt(s);
           if (s.paid) {
             setShow(true);
-            setNote({ ok: true, text: 'Pagamento confirmado! A aposta de hoje está desbloqueada e também segue para o teu email.' });
+            setNote({ ok: true, text: `Pagamento confirmado! A aposta de hoje está desbloqueada${s.email ? ' e também segue para o teu email' : ''}.` });
             return;
           }
           await new Promise((r) => setTimeout(r, 2500));
         }
-        setNote({ ok: false, text: 'O pagamento ainda está a ser processado (ex.: Multibanco). A aposta aparece aqui e no teu email assim que ficar pago.' });
+        setNote({ ok: false, text: 'O pagamento ainda está a ser processado (ex.: Multibanco). A aposta aparece aqui assim que ficar pago.' });
       } catch (e) {
         if (alive) setErr((e as Error).message);
       }
@@ -156,7 +156,7 @@ export default function Premium() {
                   </button>
                 )}
                 <p className="mt-4 text-xs text-dim">
-                  {mineToday.emailed ? 'Também a enviámos para o teu email.' : 'O email com a aposta segue em breve.'} Fica aqui disponível sempre que quiseres.
+                  {mineToday.emailed ? 'Também a enviámos para o teu email. ' : ''}Fica aqui disponível sempre que quiseres.
                 </p>
               </div>
             ) : (
@@ -187,7 +187,7 @@ export default function Premium() {
                     <button type="button" className="btn-primary min-h-[48px] px-6" onClick={buy} disabled={busy}>
                       <Icon name="lock" className="h-4 w-4" /> {busy ? 'A abrir o pagamento…' : `Desbloquear por ${eur(st!.price)}`}
                     </button>
-                    <p className="text-xs text-dim">Pagamento único e seguro (Stripe). Recebes a aposta aqui e por email.</p>
+                    <p className="text-xs text-dim">Pagamento único e seguro (Stripe). A aposta fica logo aqui{st!.email ? ' e chega-te por email' : ''}.</p>
                   </div>
                 ) : (
                   <p className="text-sm text-sub">O jogo de hoje já começou: a venda desta aposta fechou. Volta amanhã.</p>

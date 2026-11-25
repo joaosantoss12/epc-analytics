@@ -134,6 +134,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(retry.current.timer);
   }, [userId, reload]);
 
+  // O plano acaba a meio da navegação: no segundo em que termina relê-se o perfil (renovação do Stripe já lá está;
+  // senão o acesso pago corta logo). O setTimeout aguenta até ~24 dias; acima disso relê-se ao abrir a app.
+  const proUntil = profile?.pro_until;
+  useEffect(() => {
+    if (!proUntil) return;
+    const ms = new Date(proUntil).getTime() - Date.now();
+    if (ms <= 0 || ms > 2 ** 31 - 1) return;
+    const t = setTimeout(() => void reload(), ms + 500);
+    return () => clearTimeout(t);
+  }, [proUntil, reload]);
+
   // Banca guardada que já não existe → volta a "todas".
   useEffect(() => {
     if (activeBankroll && bankrolls.length && !bankrolls.some((b) => b.id === activeBankroll)) setActiveBankroll(null);

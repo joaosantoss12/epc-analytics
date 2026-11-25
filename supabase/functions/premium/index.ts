@@ -4,6 +4,7 @@
 // { action: 'confirm', session_id }   → ao voltar do checkout: entrega já (sem esperar pelo webhook)
 import { admin, cors, json } from '../_shared/apifootball.ts';
 import { authUser } from '../_shared/auth.ts';
+import { emailReady } from '../_shared/email.ts';
 import { fulfill, premiumPrice, today, type PaidSession, type Tip } from '../_shared/premium.ts';
 import { stripe, stripeReady } from '../_shared/stripe.ts';
 
@@ -19,6 +20,7 @@ async function state(userId: string | null) {
   const has = Boolean(tip && mine.some((b) => b.tip.id === tip.id));
   return {
     price,
+    email: emailReady(),
     today: tip
       ? { day: tip.day, league: tip.league, kickoff: tip.kickoff, odd: tip.odd, onSale: !started(tip), bought: has }
       : null,

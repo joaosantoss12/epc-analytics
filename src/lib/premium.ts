@@ -17,6 +17,8 @@ export interface PremiumTip {
 
 export interface PremiumState {
   price: number;
+  /** O envio de emails está configurado (senão a aposta só fica na app). */
+  email?: boolean;
   /** A aposta de hoje: até ser comprada só se vê a liga, a hora e a odd. */
   today: { day: string; league: string | null; kickoff: string | null; odd: number | null; onSale: boolean; bought: boolean } | null;
   /** Apostas compradas por este utilizador (a mais recente primeiro). */
