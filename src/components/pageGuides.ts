@@ -161,8 +161,15 @@ export const PAGES: PageGuide[] = [
       'Edita, duplica ou apaga bots a qualquer momento; o mercado serve para medir a % de acerto de cada bot.',
       'Em “Últimos disparos” vês os jogos que acionaram cada bot.',
       'Na Comunidade há um ranking de bots: clona os melhores para a tua conta ou partilha os teus.',
+      'Para receberes os alertas no Telegram: em Definições → Telegram carrega em “Abrir @epc_analysis_bot” e, no Telegram, em “Start”. O bot confirma que a conta ficou ligada.',
+      'Volta às Definições e carrega em “Já liguei”: a secção passa a “Ligado”. Depois, em cada bot, ativa “Telegram” no passo Notificações.',
     ],
-    shots: [shot('alertas', 'Lista de bots de alertas')],
+    shots: [
+      shot('alertas', 'Lista de bots de alertas'),
+      shot('telegram-desligado', 'Definições → Telegram ainda por ligar: abre o bot', 177),
+      shot('telegram-chat', 'No Telegram: Start, conta ligada e os alertas a chegar', 186),
+      shot('telegram-ligado', 'Definições → Telegram já ligado', 177),
+    ],
   },
   {
     id: 'diagnostico',
