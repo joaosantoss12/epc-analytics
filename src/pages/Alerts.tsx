@@ -20,6 +20,7 @@ import { type Fixture, compName, football } from '../lib/football';
 import { isNative } from '../lib/native';
 import { type PushState, disablePush, enablePush, needsInstall, pushState } from '../lib/push';
 import { supabase } from '../lib/supabase';
+import { useData } from '../context/DataContext';
 import { useAsync } from '../lib/useAsync';
 
 interface Rule {
@@ -533,6 +534,7 @@ function Switch({ on, onChange, label, hint, icon, disabled }: { on: boolean; on
 
 function BotForm({ rule, liveGames, onClose, onSaved }: { rule: Draft; liveGames: Fixture[]; onClose: () => void; onSaved: () => void }) {
   const [r, setR] = useState(rule);
+  const linked = Boolean(useData().profile?.telegram_chat_id);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const c = r.config;
@@ -544,7 +546,7 @@ function BotForm({ rule, liveGames, onClose, onSaved }: { rule: Draft; liveGames
   async function save() {
     if (!r.name.trim()) return setErr('Dá um nome ao bot.');
     setSaving(true);
-    const row = { name: r.name.trim().slice(0, 60), active: r.active, leagues: r.leagues, market: r.market, config: r.config, conditions: [], push: r.push, telegram: false, shared: r.shared };
+    const row = { name: r.name.trim().slice(0, 60), active: r.active, leagues: r.leagues, market: r.market, config: r.config, conditions: [], push: r.push, telegram: r.telegram, shared: r.shared };
     const { error } = r.id ? await supabase.from('alert_rules').update(row).eq('id', r.id) : await supabase.from('alert_rules').insert(row);
     setSaving(false);
     if (error) return setErr(error.message);
@@ -669,7 +671,14 @@ function BotForm({ rule, liveGames, onClose, onSaved }: { rule: Draft; liveGames
               <Switch icon="bell" label="Push no telemóvel/browser" hint="Ativa no topo da página" on={r.push} onChange={(push) => setR({ ...r, push })} />
               <Switch icon="eye" label="Modo silencioso" hint="Notifica sem som" on={c.silent} onChange={(silent) => set({ silent })} disabled={!r.push} />
               <Switch icon="refresh" label="Reenviar no mesmo jogo" hint="Se voltar a bater depois do intervalo de espera" on={c.refire != null} onChange={(v) => set({ refire: v ? 10 : null })} />
-              <Switch icon="send" label="Telegram" hint="Em breve" on={false} onChange={() => {}} disabled />
+              <Switch
+                icon="send"
+                label="Telegram"
+                hint={linked ? 'Recebes os alertas no bot do Telegram' : 'Liga primeiro o Telegram nas Definições'}
+                on={linked && r.telegram}
+                onChange={(telegram) => setR({ ...r, telegram })}
+                disabled={!linked}
+              />
               {!r.cloned_from && (
                 <Switch
                   icon="users"
