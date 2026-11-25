@@ -38,8 +38,15 @@ function splitIds(ids: string) {
 
 const asOut = (r: Result): Out => (r.error && !r.cached ? { error: r.error } : { data: r.data as Out['data'] });
 
+/** A API-Football não tem classificação ao vivo ("The live field do not exist"): pede-se a normal. */
+const afParams = (path: string, p: Params) => {
+  if (path !== 'standings' || !('live' in p)) return p;
+  const { live: _, ...rest } = p;
+  return rest;
+};
+
 /** Pedido que vai à API-Football (IDs de equipa traduzidos à ida e à volta). */
-const toAf = async (path: string, p: Params) => shifted(await apiFootball(path, unshift(p)));
+const toAf = async (path: string, p: Params) => shifted(await apiFootball(path, unshift(afParams(path, p))));
 
 /** Este pedido é para a API-Football? */
 function goesToAf(path: string, p: Params, src: unknown) {
@@ -69,7 +76,7 @@ export async function dataCall(path: string, q: Params): Promise<Out> {
     return { data: { response: [...(a.data?.response ?? []), ...shift((b.data?.response as unknown[]) ?? [])], paging: null } };
   }
   if (goesToAf(path, p, src)) {
-    const r = await callApi(path, unshift(p));
+    const r = await callApi(path, unshift(afParams(path, p)));
     return r.error ? { error: r.error } : { data: shift(r.data) as Out['data'] };
   }
   return smData(path, p);
