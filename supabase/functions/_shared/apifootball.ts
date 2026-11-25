@@ -92,12 +92,23 @@ export async function apiFootball(path: string, params: Params): Promise<Result>
   return { data, cached: false, fetchedAt: new Date().toISOString() };
 }
 
+/** Pedidos que a API diz que sobram hoje (a última resposta), ou 0 se não se souber. */
+const LIVE_FLOOR = 100;
+async function apiLeft() {
+  const { data } = await admin.from('api_usage').select('remaining').eq('day', today()).maybeSingle();
+  return Number(data?.remaining) || 0;
+}
+
 /** Um pedido à API (conta para o teto diário), sem passar pela cache. */
 export async function callApi(path: string, params: Params): Promise<{ data?: { response: unknown; paging: unknown }; error?: string }> {
   if (!KEY) return { error: 'APIFOOTBALL_KEY não configurada no servidor.' };
 
   const { data: ok } = await admin.rpc('api_reserve', { p_limit: DAILY_LIMIT - RESERVE });
-  if (!ok) return { error: 'Limite diário da API atingido — a mostrar os últimos dados guardados.' };
+  // A lista dos jogos ao vivo (1 pedido por minuto, partilhado por todos) continua para lá do teto enquanto a própria
+  // API disser que sobram pedidos com folga: sem ela os jogos das provas da API-Football (Champions, Liga Europa…)
+  // desaparecem do ao vivo quando o resto gasta a quota do dia.
+  if (!ok && !(path === 'fixtures' && params.live && (await apiLeft()) > LIVE_FLOOR))
+    return { error: 'Limite diário da API atingido — a mostrar os últimos dados guardados.' };
 
   const url = `${BASE}/${path}?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))}`;
   let json: { response?: unknown; errors?: unknown; paging?: unknown };
