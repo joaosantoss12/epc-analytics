@@ -94,7 +94,54 @@ export async function footballData(path: string, q: Params): Promise<Result> {
     const [a, b] = await Promise.all([smCached(path, p), afFixtureList(p)]);
     return merge(a, b);
   }
+  // Últimos / próximos jogos de uma equipa: a Sportmonks não tem as provas europeias, que vêm da API-Football.
+  if (path === 'fixtures' && p.team && (p.last || p.next) && !p.league) return withEurope(await smCached(path, p), p);
   return smCached(path, p);
+}
+
+/** Champions, Liga Europa e Conference (API-Football). */
+const EUROPE = [2, 3, 848];
+const GENERIC = new Set(['fc', 'cf', 'afc', 'sc', 'ac', 'cd', 'sl', 'fk', 'sk', 'bk', 'if', 'ss', 'as', 'us', 'club', 'de', 'the']);
+/** Nome comparável entre fontes ("FC Porto" = "Porto", "Atlético" = "Atletico"). */
+const norm = (name: unknown) =>
+  String(name ?? '')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w && !GENERIC.has(w))
+    .join(' ');
+
+/**
+ * Junta aos jogos da Sportmonks os da equipa nas provas europeias desta época. As equipas das duas fontes têm IDs
+ * diferentes, por isso liga-se pelo nome, e a equipa pedida fica com o ID e o emblema da Sportmonks (a app sabe
+ * de que lado está). Só usa as listas das épocas europeias, que estão em cache e são partilhadas (nada por equipa).
+ */
+async function withEurope(base: Result, p: Params): Promise<Result> {
+  const list = ((base.data as { response?: Raw[] })?.response ?? []) as Raw[];
+  const team = Number(p.team);
+  const me = list.map((f) => (f.teams?.home?.id === team ? f.teams.home : f.teams?.away?.id === team ? f.teams.away : null)).find(Boolean) as Raw | undefined;
+  if (!me?.name) return base;
+  const name = norm(me.name);
+  const now = new Date();
+  const season = now.getUTCFullYear() - (now.getUTCMonth() < 6 ? 1 : 0);
+  const lists = await Promise.all(EUROPE.map((league) => footballData('fixtures', { league, season, timezone: 'Europe/Lisbon' }).catch(() => null)));
+  const last = !!p.last;
+  const nowS = Date.now() / 1000;
+  const seen = new Set(list.map((f) => f.fixture?.id));
+  const extra: Raw[] = [];
+  for (const r of lists)
+    for (const f of ((r?.data as { response?: Raw[] })?.response ?? []) as Raw[]) {
+      const side = norm(f.teams?.home?.name) === name ? 'home' : norm(f.teams?.away?.name) === name ? 'away' : null;
+      if (!side || seen.has(f.fixture?.id)) continue;
+      const done = ['FT', 'AET', 'PEN'].includes(f.fixture?.status?.short);
+      if (last ? !done : f.fixture?.timestamp < nowS || done) continue;
+      extra.push({ ...f, teams: { ...f.teams, [side]: { ...f.teams[side], id: me.id, logo: me.logo ?? f.teams[side].logo } } });
+    }
+  if (!extra.length) return base;
+  const n = Number(p.last ?? p.next) || 10;
+  const all = [...list, ...extra].sort((a, b) => (last ? b.fixture.timestamp - a.fixture.timestamp : a.fixture.timestamp - b.fixture.timestamp)).slice(0, n);
+  return { ...base, data: { ...(base.data as object), response: all } };
 }
 
 /** Pedido à Sportmonks (ou odds) com cache partilhada. */
