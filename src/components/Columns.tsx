@@ -4,7 +4,7 @@ import { Segmented } from './ui';
 export type Cols = 1 | 2 | 3;
 
 /** Classes da grelha de cards: no telemóvel é sempre 1 coluna. */
-export const gridCols = (n: Cols) => `grid gap-3 ${n === 1 ? '' : n === 2 ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'}`;
+export const gridCols = (n: Cols) => `grid grid-cols-1 gap-3 ${n === 1 ? '' : n === 2 ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'}`;
 
 /** Nº de cards por linha, guardado neste browser por página. */
 export function useColumns(page: string, initial: Cols = 2) {
