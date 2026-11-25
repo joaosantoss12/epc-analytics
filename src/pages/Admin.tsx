@@ -12,12 +12,14 @@ import { TicketFilter, TicketList } from './Support';
 
 const TipStats = lazy(() => import('./TipStats'));
 const Traffic = lazy(() => import('./Traffic'));
+const AdminPremium = lazy(() => import('./AdminPremium'));
 
-type Tab = 'utilizadores' | 'apoio' | 'precos' | 'tips' | 'trafego';
-const TABS: { value: Tab; label: string; icon: 'users' | 'send' | 'coins' | 'chart' | 'eye' }[] = [
+type Tab = 'utilizadores' | 'apoio' | 'precos' | 'premium' | 'tips' | 'trafego';
+const TABS: { value: Tab; label: string; icon: 'users' | 'send' | 'coins' | 'ticket' | 'chart' | 'eye' }[] = [
   { value: 'utilizadores', label: 'Utilizadores', icon: 'users' },
   { value: 'apoio', label: 'Apoio', icon: 'send' },
   { value: 'precos', label: 'Preços', icon: 'coins' },
+  { value: 'premium', label: 'Premium', icon: 'ticket' },
   { value: 'tips', label: 'Tips do modelo', icon: 'chart' },
   { value: 'trafego', label: 'Tráfego', icon: 'eye' },
 ];
@@ -34,6 +36,7 @@ export default function Admin() {
         {tab === 'utilizadores' && <Users />}
         {tab === 'apoio' && <SupportAdmin />}
         {tab === 'precos' && <Prices />}
+        {tab === 'premium' && <AdminPremium />}
         {tab === 'tips' && <TipStats />}
         {tab === 'trafego' && <Traffic />}
       </Suspense>

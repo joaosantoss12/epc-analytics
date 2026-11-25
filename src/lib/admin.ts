@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import type { BillingPeriod, PlanPrice } from './billing';
 import type { PaidPlan } from './types';
+import type { PremiumTip } from './premium';
 
 export interface AdminUser {
   id: string;
@@ -43,3 +44,17 @@ export async function adminSetTrialDays(days: number) {
   const { error } = await supabase.from('app_settings').upsert({ key: 'trial_days', value: days, updated_at: new Date().toISOString() });
   if (error) throw new Error(error.message);
 }
+
+// ───────────── Apostas Premium ─────────────
+export interface AdminPremiumTip extends PremiumTip {
+  sales: { n: number; cents: number; unsent: number };
+}
+export interface AdminPremium {
+  price: number;
+  tips: AdminPremiumTip[];
+}
+export type PremiumDraft = Omit<PremiumTip, 'id' | 'odd'> & { id?: string; odd: number | string | null };
+export const adminPremium = () => call<AdminPremium>({ action: 'premium' });
+export const adminPremiumSave = (tip: PremiumDraft) => call<AdminPremium>({ action: 'premium-save', tip });
+export const adminPremiumDelete = (id: string) => call<AdminPremium>({ action: 'premium-delete', id });
+export const adminPremiumPrice = (eur: number) => call<AdminPremium>({ action: 'premium-price', eur });

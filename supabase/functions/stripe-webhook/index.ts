@@ -1,6 +1,7 @@
 // Mantém o PRO do perfil (pro_until, pro_plan, pro_cancel_at) em sincronia com as subscrições mensais do Stripe.
 // A conta Stripe é partilhada com outros sites: eventos que não são do Stakely respondem 200 e não mexem em nada.
 import { admin, json } from '../_shared/apifootball.ts';
+import { fulfill, isPremiumSession, type PaidSession } from '../_shared/premium.ts';
 import { isStakely, syncCustomer, verifySignature, type Sub } from '../_shared/stripe.ts';
 
 Deno.serve(async (req) => {
@@ -15,6 +16,13 @@ Deno.serve(async (req) => {
   try {
     switch (event.type) {
       case 'checkout.session.completed':
+      case 'checkout.session.async_payment_succeeded':
+        // Aposta Premium (pagamento único): regista e manda o email. Multibanco só fica pago no 2.º evento.
+        if (isPremiumSession(obj as unknown as PaidSession)) {
+          await fulfill(obj as unknown as PaidSession);
+          break;
+        }
+        if (event.type !== 'checkout.session.completed') break;
         if (obj.metadata?.app === 'stakely' && customer) await syncCustomer(admin, customer, obj.metadata.user_id);
         break;
       case 'customer.subscription.created':

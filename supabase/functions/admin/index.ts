@@ -3,8 +3,13 @@
 // { action: 'set-user', id, is_admin?, plan?, until?, ai_bonus? } → dá/tira admin, planos e análises IA extra por dia
 // { action: 'prices' }                             → preços em vigor (sem cache)
 // { action: 'set-price', plan, period, eur, was? }    → novo preço no Stripe (eur null = tira de venda)
+// { action: 'premium' }                           → apostas premium (últimas 60, com nº de compras) e o preço
+// { action: 'premium-save', tip }                 → cria/edita a aposta de um dia (1 por dia)
+// { action: 'premium-delete', id }                → apaga (só se ninguém a comprou)
+// { action: 'premium-price', eur }                → preço da aposta premium
 import { admin, cors, json } from '../_shared/apifootball.ts';
 import { authUser } from '../_shared/auth.ts';
+import { DEFAULT_PRICE, PRICE_KEY, premiumPrice } from '../_shared/premium.ts';
 import { PERIODS, PLANS, planPrices, PRICES_KEY, setPlanPrice, stripeReady, type Period, type Plan } from '../_shared/stripe.ts';
 
 const FIELDS = 'id, nickname, is_admin, pro_plan, pro_until, pro_cancel_at, stripe_customer_id, ai_bonus';
@@ -87,6 +92,53 @@ Deno.serve(async (req) => {
       const prices = await planPrices();
       await admin.from('api_cache').upsert({ key: PRICES_KEY, data: prices, fetched_at: new Date().toISOString() });
       return json({ prices });
+    }
+    if (body.action === 'premium-price') {
+      const eur = Number(body.eur);
+      if (!(eur >= 1 && eur <= 500)) return json({ error: 'Preço entre 1€ e 500€.' }, 400);
+      const { error } = await admin.from('app_settings').upsert({ key: PRICE_KEY, value: Math.round(eur * 100) / 100, updated_at: new Date().toISOString() });
+      if (error) throw error;
+    }
+    if (body.action === 'premium-save') {
+      const t = body.tip ?? {};
+      const txt = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+      const day = String(t.day ?? '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return json({ error: 'Data inválida.' }, 400);
+      const match = txt(t.match, 120), pick = txt(t.pick, 160);
+      if (!match || match.length < 3) return json({ error: 'Escreve o jogo (ex.: Benfica - Porto).' }, 400);
+      if (!pick || pick.length < 2) return json({ error: 'Escreve a aposta.' }, 400);
+      const odd = t.odd == null || t.odd === '' ? null : Number(t.odd);
+      if (odd != null && !(odd >= 1.01 && odd <= 1000)) return json({ error: 'Odd inválida.' }, 400);
+      const kickoff = t.kickoff ? new Date(t.kickoff) : null;
+      if (kickoff && isNaN(+kickoff)) return json({ error: 'Hora do jogo inválida.' }, 400);
+      const result = ['pending', 'won', 'lost', 'void'].includes(t.result) ? t.result : 'pending';
+      const row = { day, match, pick, odd, league: txt(t.league, 80), analysis: txt(t.analysis, 4000), kickoff: kickoff?.toISOString() ?? null, result, updated_at: new Date().toISOString() };
+      const q = t.id ? admin.from('premium_tips').update(row).eq('id', String(t.id)) : admin.from('premium_tips').insert(row);
+      const { error } = await q;
+      if (error) return json({ error: /duplicate|unique/i.test(error.message) ? 'Já há uma aposta premium nesse dia.' : error.message }, 400);
+    }
+    if (body.action === 'premium-delete') {
+      const id = String(body.id ?? '');
+      const { count } = await admin.from('premium_purchases').select('id', { count: 'exact', head: true }).eq('tip_id', id);
+      if (count) return json({ error: 'Já foi comprada: não se pode apagar (edita-a).' }, 400);
+      const { error } = await admin.from('premium_tips').delete().eq('id', id);
+      if (error) throw error;
+    }
+    if (['premium', 'premium-price', 'premium-save', 'premium-delete'].includes(body.action)) {
+      const [{ data: tips }, { data: buys }, price] = await Promise.all([
+        admin.from('premium_tips').select('*').order('day', { ascending: false }).limit(60),
+        admin.from('premium_purchases').select('tip_id, amount_cents, emailed_at').limit(5000),
+        premiumPrice(),
+      ]);
+      const stats = new Map<string, { n: number; cents: number; unsent: number }>();
+      for (const b of buys ?? []) {
+        const s = stats.get(b.tip_id) ?? { n: 0, cents: 0, unsent: 0 };
+        s.n++;
+        s.cents += b.amount_cents;
+        if (!b.emailed_at) s.unsent++;
+        stats.set(b.tip_id, s);
+      }
+      return json({ price: price ?? DEFAULT_PRICE, tips: (tips ?? []).map((t) => ({ ...t, sales: stats.get(t.id) ?? { n: 0, cents: 0, unsent: 0 } })) });
     }
     return json({ error: 'Ação inválida.' }, 400);
   } catch (e) {
