@@ -158,14 +158,20 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
   // A Previsão abre sempre ao lado do jogo: modelo da liga e confrontos diretos (1 pedido por jogo aberto, cache de 1 dia).
   const model = useAsync(() => modelFixtures(base.league.id), [base.league.id]);
   const h2h = useAsync(() => headToHead(base.teams.home.id, base.teams.away.id), [base.teams.home.id, base.teams.away.id]);
+  // Estatísticas por jogo (cantos/cartões/remates) da loja do servidor: sem pedidos extra à API quando já existem.
+  const matchStats = useAsync(() => leagueMatchStats(base.league.id), [base.league.id]);
   // O modelo da liga (com o teste às cegas) é pesado: só se recalcula quando chegam dados novos, não a cada render.
-  const m = useMemo(() => (model.data?.response.length ? buildModel(...modelInput(model.data)) : null), [model.data]);
+  // Espera pelas estatísticas (remates enquadrados entram nas forças se o teste mostrar que ajudam).
+  const m = useMemo(
+    () => (model.data?.response.length && !matchStats.loading ? buildModel(...modelInput(model.data), matchStats.data?.response) : null),
+    [model.data, matchStats.loading, matchStats.data],
+  );
   const homeId = f.teams.home.id;
   const awayId = f.teams.away.id;
   const baseXg = useMemo(() => (m ? expectedGoals(m, homeId, awayId) : null), [m, homeId, awayId]);
   const adj = useMemo(
-    () => (baseXg && !h2h.loading ? h2hAdjust(baseXg, h2h.data?.response ?? [], homeId) : null),
-    [baseXg, h2h.loading, h2h.data, homeId],
+    () => (baseXg && !h2h.loading ? h2hAdjust(baseXg, h2h.data?.response ?? [], homeId, !!m?.backtest?.h2h) : null),
+    [baseXg, h2h.loading, h2h.data, homeId, m],
   );
   const pred = useMemo(() => (baseXg && adj && m ? predict(adj.home, adj.away, baseXg.sample, m.rho, m.cal) : null), [baseXg, adj, m]);
   const book = useBookmaker();
@@ -174,8 +180,6 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
   const odds = useAsync(() => fixtureOdds(base.fixture.id, book.id), [base.fixture.id, book.id]);
   const bookLabel = started ? `${book.label} pré-jogo` : book.label;
   const bo = useMemo(() => marketOdds(odds.data?.response[0]), [odds.data]);
-  // Estatísticas por jogo (cantos/cartões) da loja do servidor: sem pedidos extra à API quando já existem.
-  const matchStats = useAsync(() => leagueMatchStats(base.league.id), [base.league.id]);
   const ctx = useMemo(
     () => (m && model.data ? buildContext(m, ...modelInput(model.data), matchStats.data?.response ?? []) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -183,7 +187,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
   );
   // Probabilidade final de cada mercado: modelo misturado com o mercado sem margem (onde a casa cota o mercado todo).
   const fair = useMemo(() => devig(bo), [bo]);
-  const eng = useMemo(() => ({ bt: m?.backtest, n: baseXg?.n ?? 0 }), [m, baseXg]);
+  const eng = useMemo(() => ({ bt: m?.backtest, n: baseXg?.n ?? 0, stat: ctx?.statSkill }), [m, baseXg, ctx]);
   const final = (key: string, q: number, odd?: number) => assess(key, q, odd, fair, eng);
   const exp = useMemo(() => (ctx && adj ? fixtureExpected(ctx, f, [adj.home, adj.away]) : adj ? { goals: [adj.home, adj.away] as [number, number] } : null), [ctx, adj?.home, adj?.away, f]);
   const insight = ctx && adj ? fixtureInsight(ctx, f, [adj.home, adj.away]) : null;
@@ -257,7 +261,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
       'ia-pre',
       a.picks.flatMap((p) => {
         const o = aiPool.get(p.key);
-        return o ? [{ key: o.key, label: o.full, sub: p.reason, logo: o.logo, q: o.q, odd: o.odd, settle: o.settle }] : [];
+        return o ? [{ key: o.key, label: o.full, sub: p.reason, logo: o.logo, q: o.q, odd: o.odd, settle: o.settle, strength: p.strength }] : [];
       }),
       null,
     );

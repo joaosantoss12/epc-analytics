@@ -109,7 +109,7 @@ const SYSTEM_PRE = `És um analista de futebol numa app de apostas, em Portugal.
 
 Recebes:
 1. A antevisão do jogo: o que o modelo estatístico espera (probabilidades 1X2, golos, cantos, cartões e remates esperados, resultados mais prováveis), o porquê dos cantos e cartões (árbitro, confronto, equilíbrio) e dos golos no tempo (que parte dos golos de cada lado o modelo põe na 1ª parte e depois do 75'), a forma recente das equipas, o registo da época (e em casa / fora), a classificação, os golos marcados e sofridos de cada equipa por blocos de 15 minutos, os confrontos diretos e quanto o modelo acertou nesta liga no teste às cegas.
-2. A lista de mercados disponíveis, cada um com a chave, o nome, a probabilidade do modelo (q), a odd da casa (o, pode faltar) e a confiança do modelo (c, 0–100). Marcadores e amarelos de jogadores não têm confiança.
+2. A lista de mercados disponíveis, cada um com a chave, o nome, a probabilidade do modelo (q), a odd da casa (o, pode faltar) e a confiança do modelo (c, 0–100). A confiança NÃO é a probabilidade: mede quão fiável é aquela estimativa (amostra das equipas, acordo entre modelo e mercado e calibração comprovada desse tipo de mercado). Uma probabilidade alta com confiança baixa é um número em que não se deve confiar muito; dá preferência a picks com confiança ≥ 58 e desconfia de valor (q × o − 1) acima de 15%, que costuma ser erro do modelo e não oportunidade. Marcadores e amarelos de jogadores não têm confiança.
 
 O modelo escolhe sobretudo pela probabilidade e pelo valor da odd. O teu papel é diferente: pensar no jogo como um analista que vê tudo ao mesmo tempo e encontrar as apostas que o retrato completo sustenta, mesmo que o modelo não as destaque.
 
@@ -128,7 +128,7 @@ const SYSTEM = `És um analista de futebol ao vivo numa app de apostas, em Portu
 Recebes:
 1. O retrato do jogo agora: minuto, marcador, estatísticas (posse, remates, xG, toques na área, cantos, faltas, cartões), pressão e perigo nos últimos 15 minutos, momentum por blocos de 15 minutos, eventos e o que o motor estatístico espera para o tempo que falta.
 2. "antes_do_jogo": o que se sabia das equipas antes do apito — probabilidades 1X2 do modelo e do mercado, golos esperados (jogo todo e 1ª parte), classificação, forma recente, registo da época em casa / fora, golos marcados e sofridos por blocos de 15 minutos e confrontos diretos.
-3. A lista de mercados disponíveis, cada um com a chave, o nome, a probabilidade do motor (q), a odd ao vivo (o, pode faltar) e a confiança do motor (c, 0–100).
+3. A lista de mercados disponíveis, cada um com a chave, o nome, a probabilidade do motor (q), a odd ao vivo (o, pode faltar) e a confiança do motor (c, 0–100). A confiança NÃO é a probabilidade: mede quão fiável é a estimativa (amostra, acordo com o mercado, calibração provada). Ao vivo os dados e as odds chegam com atraso: um valor (q × o − 1) acima de 15% é quase sempre atraso, não oportunidade.
 
 O motor escolhe sobretudo pela probabilidade e pelo valor da odd. O teu papel é diferente: pensar no jogo como um analista que vê tudo ao mesmo tempo (as equipas, a época, o que se passou até agora e o que falta) e encontrar as apostas que esse retrato completo sustenta, mesmo que o motor não as destaque. Nunca leias o jogo só pelos minutos jogados.
 
@@ -569,7 +569,7 @@ async function compat(name: keyof typeof COMPAT, key: string, model: string, mod
       body: JSON.stringify({
         model,
         max_tokens: OUT,
-        temperature: 0.3,
+        temperature: 0.2,
         ...cfg.extra?.(model, mode),
         messages: [
           { role: 'system', content: system },

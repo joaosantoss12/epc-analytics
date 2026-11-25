@@ -203,13 +203,19 @@ function momentumAvg(fm: FmMatch | undefined, from: number, to: number) {
 // ───────── Mercados ─────────
 
 const pc = (x: number) => `${Math.round(Math.abs(x) * 100)}%`;
+/**
+ * Valor máximo que se aceita ao vivo. Os dados ao vivo chegam com atraso (estatísticas e golos 1–2 minutos depois das
+ * odds): um valor grande quase sempre é o mercado já a saber algo que os dados ainda não mostram, não uma oportunidade.
+ */
+const LIVE_EDGE_MAX = 0.15;
+const LIVE_RISK_EDGE_MAX = 0.2;
 /** Porque uma aposta não passa o filtro das tips ao vivo (os mesmos limites de `liveMarkets`). */
 function missWhy(model: number, p: number, edge: number | null, conf: number) {
   if (model <= 0.3) return `o modelo só dá ${pc(model)}`;
   if (edge != null) {
     if (edge < 0) return `a odd ao vivo está ${pc(edge)} abaixo da justa`;
     if (edge < 0.03) return `valor de ${pc(edge)}, abaixo dos 3%`;
-    if (edge > 0.4) return 'valor alto demais para ser fiável';
+    if (edge > LIVE_EDGE_MAX) return `valor de ${pc(edge)}: alto demais ao vivo (provável atraso dos dados ou da odd)`;
     if (conf < 55) return `confiança ${conf}, abaixo de 55`;
     return `${pc(p)}, abaixo dos 35%`;
   }
@@ -511,13 +517,15 @@ export function liveMarkets(x: LiveInput): { bets: LiveBet[]; all: LiveBet[]; an
     const conf = Math.round(a.conf - (1 - dataQ) * 8 - (r.early ? 4 : 0));
     const minOdd = 1.03 / a.p;
     const withOdd = a.odd != null && a.odd >= 1.15;
-    const ok = r.q > 0.3 && (withOdd ? a.edge! >= 0.03 && a.edge! <= 0.4 && conf >= 55 && a.p >= 0.35 : a.p >= 0.62 && a.p <= 0.82 && conf >= 60);
+    const ok = r.q > 0.3 && (withOdd ? a.edge! >= 0.03 && a.edge! <= LIVE_EDGE_MAX && conf >= 55 && a.p >= 0.35 : a.p >= 0.62 && a.p <= 0.82 && conf >= 60);
     // "Arrisca": pressão forte no último terço → Mais cantos com probabilidade baixa (30–60%) mas preço longo.
     // Com odd ao vivo exige valor ≥ 5% (o mercado ainda não reagiu à pressão); sem odd, ≥ 40% e a odd mínima.
-    const riskOk = !ok && !!r.risk && !r.early && r.q >= 0.3 && a.p <= 0.6 && conf >= 45 && (withOdd ? a.edge! >= 0.05 && a.edge! <= 0.6 : a.p >= 0.4);
+    const riskOk = !ok && !!r.risk && !r.early && r.q >= 0.3 && a.p <= 0.6 && conf >= 45 && (withOdd ? a.edge! >= 0.05 && a.edge! <= LIVE_RISK_EDGE_MAX : a.p >= 0.4);
     // Com odd ao vivo o valor é confirmado: passa à frente das que só têm a odd mínima.
-    const score = (conf / 100) * a.p * (withOdd ? 1 + 3 * a.edge! : 0.75);
-    const bet: LiveBet = { key: r.key, label: r.label, sub: r.sub, q: a.p, model: r.q, market: a.market, odd: withOdd ? a.odd : null, edge: withOdd ? a.edge : null, kelly: a.kelly, conf, tier: tierOf(conf), minOdd, score, logo: r.logo, group: groupOf(r.family) };
+    const score = (conf / 100) * a.p * (withOdd ? 1 + 3 * a.edge! : 0.6);
+    // Sem odd ao vivo não há valor confirmado: é uma leitura do jogo, só para apostar se a casa pagar a odd mínima.
+    const sub = withOdd ? r.sub : `${r.sub} · leitura sem odd: só vale a partir de @${minOdd.toFixed(2)}`;
+    const bet: LiveBet = { key: r.key, label: r.label, sub, q: a.p, model: r.q, market: a.market, odd: withOdd ? a.odd : null, edge: withOdd ? a.edge : null, kelly: a.kelly, conf, tier: tierOf(conf), minOdd, score, logo: r.logo, group: groupOf(r.family) };
     all.push(ok || riskOk ? bet : { ...bet, miss: missWhy(r.q, a.p, withOdd ? a.edge! : null, conf) });
     if (ok) bets.push({ bet, family: r.family });
     else if (riskOk) risky.push({ bet: { ...bet, risk: r.risk, kelly: bet.kelly / 2 }, family: r.family });

@@ -9,7 +9,9 @@ import { halfCorners } from '../components/TipHistory';
 import { CardHeader, ClearFilters, EmptyState, PageHeader, Segmented } from '../components/ui';
 import { useFilter } from '../lib/persist';
 import { useData } from '../context/DataContext';
-import { devig } from '../lib/engine';
+import { baseWeight, defaultWeight, devig, FAMILIES, FAMILY_NAME, learnedWeights, type Family } from '../lib/engine';
+import { ledgerSummary, loadLearnedWeights } from '../lib/ledger';
+import { useAsync } from '../lib/useAsync';
 import { football, isFinished, type Fixture } from '../lib/football';
 import { fixtureOdds, marketOdds, useBookmaker } from '../lib/odds';
 import { odd as fmtOdd, money, pct, plainPct, signed, toneOf } from '../lib/format';
@@ -578,6 +580,8 @@ export default function TipStats() {
         <Table icon="trophy" title="Por competição" rows={d.leagues} profile={profile} />
       </div>
 
+      <GlobalLedger />
+
       <section className="card overflow-hidden">
         <CardHeader title="Tips liquidadas" icon="list" right={<span className="eyebrow">Mais recentes primeiro</span>} />
         {list.length === 0 && <p className="px-4 py-6 text-center text-sm text-sub">Ainda nenhuma tip deste filtro acabou.</p>}
@@ -655,6 +659,100 @@ function Table({ icon, title, rows, profile, calib }: { icon: IconName; title: s
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/** Chave de exemplo de cada família (para ler o peso por omissão e o atual). */
+const FAMILY_KEY: Record<Family, string> = {
+  '1x2': 'home',
+  dc: '1X',
+  ou: 'over_2_5',
+  btts: 'btts_yes',
+  team: 'home_over_1_5',
+  ah: 'ah_home_m1_5',
+  half: 'h1_over_0_5',
+  corners: 'corners_over_9_5',
+  cards: 'cards_over_4_5',
+  sot: 'sot_over_8_5',
+  other: 'other',
+};
+
+/**
+ * Registo global (de todos os utilizadores, liquidado no servidor): acerto, ROI e CLV por fonte e por força da IA, e o
+ * peso do modelo contra o mercado aprendido em cada tipo de mercado. Sem o enviesamento de cada um só abrir os jogos
+ * de que gosta.
+ */
+function GlobalLedger() {
+  const sum = useAsync(async () => {
+    await loadLearnedWeights().catch(() => null);
+    return ledgerSummary().catch(() => null);
+  }, []);
+  const rows = (sum.data ?? []).filter((r) => r.n > 0).sort((a, b) => a.source.localeCompare(b.source) || a.strength.localeCompare(b.strength));
+  const learned = learnedWeights();
+  const fams = FAMILIES.filter((f) => learned[f]);
+  return (
+    <section className="card overflow-hidden">
+      <CardHeader title="Registo global" icon="globe" right={<span className="eyebrow">Todos os utilizadores</span>} />
+      {sum.loading && <p className="px-4 py-6 text-center text-sm text-sub">A carregar…</p>}
+      {!sum.loading && sum.data == null && <p className="px-4 py-6 text-center text-sm text-sub">Registo global indisponível.</p>}
+      {!sum.loading && sum.data != null && rows.length === 0 && <p className="px-4 py-6 text-center text-sm text-sub">Ainda sem previsões liquidadas no registo global.</p>}
+      {rows.length > 0 && (
+        <ul className="divide-y divide-line text-sm">
+          {rows.map((r) => (
+            <li key={`${r.source}:${r.strength}`} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 px-4 py-2.5">
+              <span className="min-w-0">
+                <span className="block truncate">
+                  {SOURCE[r.source as TipSource] ?? r.source}
+                  {r.strength && <span className="text-dim"> · {r.strength}</span>}
+                </span>
+                <span className="nums block text-[11px] text-dim">
+                  {r.n} liquidadas{r.open ? ` · ${r.open} por liquidar` : ''} · prev. {r.avg_q != null ? plainPct(r.avg_q * 100) : '—'}
+                </span>
+              </span>
+              <span className="nums text-right text-xs">
+                <span className="block font-semibold">{r.hit != null ? plainPct(r.hit * 100) : '—'}</span>
+                <span className="block text-dim">acerto</span>
+              </span>
+              <span className="nums w-28 text-right text-xs">
+                <span className={`block font-semibold ${r.n_odd ? toneOf(r.roi ?? 0) : 'text-dim'}`}>{r.n_odd && r.roi != null ? `ROI ${pct(r.roi * 100)}` : 'sem odd'}</span>
+                <span className={`block ${r.n_clv ? toneOf(r.clv ?? 0) : 'text-dim'}`}>{r.n_clv && r.clv != null ? `CLV ${pct(r.clv * 100)} (${r.n_clv})` : 'sem fecho'}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {fams.length > 0 && (
+        <>
+          <p className="border-t border-line px-4 pb-1 pt-3 text-xs font-semibold text-sub">Peso do modelo contra o mercado (aprendido)</p>
+          <ul className="divide-y divide-line text-sm">
+            {fams.map((f) => {
+              const l = learned[f]!;
+              const k = FAMILY_KEY[f];
+              const better = l.llModel != null && l.llMarket != null ? (l.llModel < l.llMarket ? 'modelo' : 'mercado') : null;
+              return (
+                <li key={f} className="grid grid-cols-[1fr_auto] items-center gap-3 px-4 py-2">
+                  <span className="min-w-0">
+                    <span className="block truncate">{FAMILY_NAME[f]}</span>
+                    <span className="nums block text-[11px] text-dim">
+                      {l.n} jogos · ótimo {plainPct(l.w * 100)}
+                      {better ? ` · acerta mais o ${better}` : ''}
+                    </span>
+                  </span>
+                  <span className="nums text-right text-xs">
+                    <span className="block font-semibold">{plainPct(baseWeight(k) * 100)}</span>
+                    <span className="block text-dim">era {plainPct(defaultWeight(k) * 100)}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      <p className="border-t border-line px-4 py-2.5 text-[11px] leading-relaxed text-dim">
+        A 1.ª vez que cada tip apareceu a alguém, com a odd dessa altura, liquidada no servidor com o resultado oficial. O peso aprendido só pesa a sério com centenas de
+        jogos (até lá fica perto do valor de partida).
+      </p>
     </section>
   );
 }

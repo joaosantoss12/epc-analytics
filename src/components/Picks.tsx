@@ -164,7 +164,7 @@ export function PickBox({
           </span>
         )}
         {!!pick.kelly && (
-          <span title="¼ de Kelly, em % da banca (máx. 5%)">
+          <span title="¼ de Kelly, em % da banca (máx. 5% por aposta e 8% por jogo)">
             Stake <b className="text-fg">{(pick.kelly * 100).toFixed(1)}%</b>
           </span>
         )}

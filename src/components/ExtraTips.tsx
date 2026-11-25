@@ -619,7 +619,7 @@ export function ExtraTips({
       'ia',
       a.picks.flatMap((p) => {
         const o = aiPool.get(p.key);
-        return o ? [{ key: o.key, label: o.full.replace(/ · ao vivo$/, ''), sub: p.reason, logo: o.logo, q: o.q, odd: o.odd, settle: o.settle }] : [];
+        return o ? [{ key: o.key, label: o.full.replace(/ · ao vivo$/, ''), sub: p.reason, logo: o.logo, q: o.q, odd: o.odd, settle: o.settle, strength: p.strength }] : [];
       }),
       a.minute,
     );
@@ -643,7 +643,7 @@ export function ExtraTips({
       'ia-force',
       a.picks.flatMap((p) => {
         const o = forcePool.get(p.key);
-        return o ? [{ key: o.key, label: o.full.replace(/ · ao vivo$/, ''), sub: p.reason, logo: o.logo, q: o.q, odd: o.odd, settle: o.settle }] : [];
+        return o ? [{ key: o.key, label: o.full.replace(/ · ao vivo$/, ''), sub: p.reason, logo: o.logo, q: o.q, odd: o.odd, settle: o.settle, strength: p.strength }] : [];
       }),
       a.minute,
     );
@@ -1073,7 +1073,7 @@ function LiveMarkets({
                         Modelo {plainPct(top.model * 100)} · Mercado {plainPct(top.market * 100)}
                       </span>
                     )}
-                    {top.kelly > 0 && <span title="¼ de Kelly, em % da banca (máx. 5%)">Stake {(top.kelly * 100).toFixed(1)}%</span>}
+                    {top.kelly > 0 && <span title="¼ de Kelly, em % da banca (máx. 5% por aposta e 8% por jogo)">Stake {(top.kelly * 100).toFixed(1)}%</span>}
                   </p>
                 </div>
                 <span className="nums shrink-0 text-right">

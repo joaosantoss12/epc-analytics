@@ -2,9 +2,13 @@
 // probabilidade final, valor (edge), stake (¼ de Kelly) e confiança.
 // - Margem retirada pelo método "power" (as odds altas levam mais margem: corrige o viés favorito/azarão).
 // - Mistura em logit: o mercado é o melhor preditor isolado, o modelo acrescenta informação onde o mercado é fraco
-//   (mercados secundários, cantos, cartões). O peso do modelo sobe com o desempenho no teste às cegas e com a amostra.
-// - Kelly (1956) fracionado a ¼ e limitado a 5% da banca.
-import type { Backtest } from './poisson';
+//   O peso do modelo por tipo de mercado é aprendido contra o próprio mercado (registo global de previsões e
+//   resultados, `ledger`); até haver amostra ficam pesos prudentes. Cantos/cartões/remates só ganham peso se o teste às
+//   cegas das médias mostrar que acrescentam informação.
+// - Confiança = fiabilidade da estimativa (amostra, acordo com o mercado, calibração comprovada), não a probabilidade:
+//   um favorito a 80% pode ter confiança baixa e uma odd de 3.0 pode ter confiança alta.
+// - Kelly (1956) fracionado a ¼, limitado a 5% da banca por aposta e a 8% por jogo.
+import { proofFamily, type Backtest } from './poisson';
 
 // ───────── Margem do mercado ─────────
 
@@ -12,8 +16,9 @@ import type { Backtest } from './poisson';
 function power(odds: number[]): number[] | null {
   const inv = odds.map((o) => 1 / o);
   const over = inv.reduce((s, x) => s + x, 0);
-  // Grupo incoerente (sem margem ou com margem absurda): não se usa.
-  if (over < 1 || over > 1.25) return null;
+  // Grupo incoerente (sem margem) ou com margem alta (> 12%: casa pouco eficiente nesse mercado, preço pouco
+  // informativo): não se usa como referência.
+  if (over < 1 || over > 1.12) return null;
   let lo = 1;
   let hi = 4;
   for (let i = 0; i < 40; i++) {
@@ -64,23 +69,128 @@ const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 const safe = (p: number) => clamp(p, 0.005, 0.995);
 
-/** Peso base do modelo por tipo de mercado (o resto é do mercado). */
-function baseWeight(key: string) {
-  if (/^(corners|corners1h|corners2h|hcorners|acorners|cards|cards1h|cards2h|hcards|acards|sot|hsot|asot|chcap|khcap)_/.test(key)) return 0.6;
-  if (/^(home_|away_|h1_|h2_|h1home_|h1away_|h2home_|h2away_|h1ah|h2ah|ah_|dnb_|wb_)/.test(key)) return 0.5;
-  return 0.35;
+/** Tipo de mercado (para pesos aprendidos, confiança e registo global). */
+export type Family = '1x2' | 'dc' | 'ou' | 'btts' | 'team' | 'ah' | 'half' | 'corners' | 'cards' | 'sot' | 'other';
+export const FAMILIES: Family[] = ['1x2', 'dc', 'ou', 'btts', 'team', 'ah', 'half', 'corners', 'cards', 'sot', 'other'];
+export const FAMILY_NAME: Record<Family, string> = {
+  '1x2': 'Resultado',
+  dc: 'Dupla hipótese',
+  ou: 'Golos (total)',
+  btts: 'Ambas marcam',
+  team: 'Golos por equipa',
+  ah: 'Handicap / sem empate',
+  half: 'Partes',
+  corners: 'Cantos',
+  cards: 'Cartões',
+  sot: 'Remates',
+  other: 'Outros',
+};
+
+export function marketFamily(key: string): Family {
+  if (/^(corners|corners1h|corners2h|hcorners|acorners|chcap)_/.test(key)) return 'corners';
+  if (/^(cards|cards1h|cards2h|hcards|acards|khcap)_/.test(key)) return 'cards';
+  if (/^(sot|hsot|asot)_/.test(key)) return 'sot';
+  if (key === 'home' || key === 'draw' || key === 'away') return '1x2';
+  if (key === '1X' || key === 'X2' || key === '12') return 'dc';
+  if (/^(over|under)_\d+_5$/.test(key)) return 'ou';
+  if (key === 'btts_yes' || key === 'btts_no') return 'btts';
+  if (/^(home|away)_(over|under)_/.test(key)) return 'team';
+  if (/^(ah_|dnb_)/.test(key)) return 'ah';
+  if (/^(h1|h2)/.test(key) || key.startsWith('wb_')) return 'half';
+  return 'other';
 }
 
-/** Fiabilidade do modelo desta liga no teste às cegas (1 = normal; > 1 bateu bem as frequências). */
-export function reliability(bt: Backtest | null | undefined) {
-  if (!bt || bt.games < 80) return 1;
-  return clamp(1 + (bt.skill - 0.03) * 5, 0.6, 1.2);
+/**
+ * Peso por omissão do modelo em cada tipo (o resto é do mercado). Prudentes: nos mercados principais o mercado é muito
+ * melhor; nos secundários o modelo ajuda mais. Cantos/cartões/remates já não começam acima dos golos (não havia teste).
+ */
+const DEFAULT_WEIGHT: Record<Family, number> = { '1x2': 0.3, dc: 0.3, ou: 0.35, btts: 0.35, team: 0.45, ah: 0.4, half: 0.45, corners: 0.4, cards: 0.4, sot: 0.4, other: 0.35 };
+
+/** Teste às cegas de uma contagem (cantos/cartões/remates): jogos testados e skill na log-loss vs. a média da liga. */
+export interface StatSkill {
+  n: number;
+  skill: number;
 }
 
-/** Peso do modelo na mistura (0,15–0,65). `n` = jogos que sustentam as forças (equipa com menos). */
-export function modelWeight(key: string, bt: Backtest | null | undefined, n: number) {
+/** Peso aprendido no registo global (por tipo): w ótimo na log-loss e quantas previsões liquidadas o sustentam. */
+export interface LearnedWeight {
+  w: number;
+  n: number;
+  /** Log-loss média só do modelo e só do mercado nessas previsões (quem acerta mais). */
+  llModel?: number | null;
+  llMarket?: number | null;
+}
+const LEARNED_KEY = 'stakely.learnedWeights';
+let learned: Partial<Record<Family, LearnedWeight>> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(LEARNED_KEY) ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+})();
+/** Guarda os pesos aprendidos (vindos do servidor) e passa a usá-los. */
+export function setLearnedWeights(w: Partial<Record<Family, LearnedWeight>>) {
+  learned = w;
+  try {
+    localStorage.setItem(LEARNED_KEY, JSON.stringify(w));
+  } catch {
+    /* sem armazenamento: fica só nesta sessão */
+  }
+}
+export const learnedWeights = () => learned;
+
+/** Previsões liquidadas para o peso aprendido valer metade (o resto fica no valor por omissão). */
+const LEARN_K = 300;
+
+/** Peso por omissão de um tipo (com o teste às cegas das contagens), antes do que o registo global ensinou. */
+export function defaultWeight(key: string, stat?: EngineCtx['stat']) {
+  const fam = marketFamily(key);
+  let def = DEFAULT_WEIGHT[fam];
+  // Contagens: o teste às cegas das médias decide (skill ≤ 0 → as médias valem tanto como a média da liga).
+  if (fam === 'corners' || fam === 'cards' || fam === 'sot') {
+    const b = stat?.[fam];
+    def *= b && b.n >= 80 ? clamp(0.7 + b.skill * 10, 0.4, 1.15) : 0.85;
+  }
+  return def;
+}
+
+/** Peso base de um tipo: o aprendido contra o mercado, encolhido para o por omissão com pouca amostra. */
+export function baseWeight(key: string, stat?: EngineCtx['stat']) {
+  const def = defaultWeight(key, stat);
+  const l = learned[marketFamily(key)];
+  if (!l || !(l.n > 0)) return def;
+  const k = l.n / (l.n + LEARN_K);
+  return k * clamp(l.w, 0, 1) + (1 - k) * def;
+}
+
+/** Peso do modelo na mistura (0,08–0,6). `n` = jogos que sustentam as forças (equipa com menos). */
+export function modelWeight(key: string, n: number, stat?: EngineCtx['stat']) {
   const sample = 0.6 + 0.4 * Math.min(1, n / 20);
-  return clamp(baseWeight(key) * reliability(bt) * sample, 0.15, 0.65);
+  return clamp(baseWeight(key, stat) * sample, 0.08, 0.6);
+}
+
+/**
+ * Prova da calibração do modelo neste tipo de mercado (0–1): nos mercados de golos, o erro médio das faixas no teste
+ * às cegas (previa 70% e bateu 70% → 1); nas contagens, o teste das médias; sem teste, 0,3.
+ */
+function evidence(key: string, bt: Backtest | null | undefined, stat?: EngineCtx['stat']) {
+  const fam = marketFamily(key);
+  if (fam === 'corners' || fam === 'cards' || fam === 'sot') {
+    const b = stat?.[fam];
+    return b && b.n >= 80 ? clamp(0.45 + b.skill * 12, 0.1, 1) : 0.3;
+  }
+  const pf = proofFamily(key);
+  const bands = pf && bt && bt.games >= 80 ? bt.proof?.[pf] : null;
+  if (bands) {
+    const n = bands.reduce((s, b) => s + b.n, 0);
+    if (n >= 60) {
+      const err = bands.reduce((s, b) => s + Math.abs(b.q - b.hits), 0) / n;
+      // 0 pp de erro → 1; 6 pp → 0,4; ≥ 10 pp → 0.
+      return clamp(1 - err * 10, 0, 1);
+    }
+  }
+  // Derivados dos golos (equipa, handicap, partes): saem da mesma matriz calibrada, mas sem prova direta.
+  return bt && bt.games >= 80 ? clamp(0.35 + bt.skill * 4, 0.2, 0.6) : 0.3;
 }
 
 export type Tier = 'alta' | 'média' | 'baixa';
@@ -106,28 +216,54 @@ export interface EngineCtx {
   bt?: Backtest | null;
   /** Jogos que sustentam as forças (equipa com menos). */
   n: number;
+  /** Teste às cegas das médias de cantos, cartões e remates da liga (`BuilderContext.statSkill`). */
+  stat?: Partial<Record<'corners' | 'cards' | 'sot', StatSkill>>;
 }
 
 export const tierOf = (conf: number): Tier => (conf >= 72 ? 'alta' : conf >= 58 ? 'média' : 'baixa');
 
-/** Avalia um mercado: probabilidade final, valor, stake e confiança. */
+/** Máximo por aposta e por jogo (soma das stakes de todas as apostas do mesmo jogo). */
+export const KELLY_MAX = 0.05;
+export const KELLY_MATCH_MAX = 0.08;
+
+/**
+ * Avalia um mercado: probabilidade final, valor, stake e confiança.
+ * Confiança (0–100) = quão fiável é a estimativa: amostra das equipas, acordo entre modelo e mercado (sem mercado,
+ * neutro) e a calibração comprovada desse tipo de mercado. Não sobe por a aposta ser "favorita".
+ */
 export function assess(key: string, model: number, odd: number | null | undefined, fair: Record<string, number>, ctx: EngineCtx): Assessment {
   const market = fair[key] ?? null;
   let p = model;
-  let agree = 0.5;
+  let agree = 0.45;
   if (market != null && model > 0 && model < 1) {
-    const w = modelWeight(key, ctx.bt, ctx.n);
+    const w = modelWeight(key, ctx.n, ctx.stat);
     const d = logit(safe(model)) - logit(safe(market));
     p = sigmoid(w * logit(safe(model)) + (1 - w) * logit(safe(market)));
+    // Diferença em logit: 0 → 1; 0,6 (ex. 50% vs 64%) → 0,5; ≥ 1,2 → 0.
     agree = 1 - Math.min(1, Math.abs(d) / 1.2);
   }
   const price = odd && odd > 1 ? odd : null;
   const edge = price ? p * price - 1 : null;
-  const kelly = price && edge! > 0 ? Math.min(0.05, edge! / (price - 1) / 4) : 0;
-  const btF = ctx.bt ? clamp(0.5 + ctx.bt.skill * 6, 0, 1) : 0.4;
-  const r = 0.4 * Math.min(1, ctx.n / 15) + 0.3 * agree + 0.3 * btF;
-  const conf = Math.round(100 * (0.65 * p + 0.35 * r));
+  const kelly = price && edge! > 0 ? Math.min(KELLY_MAX, edge! / (price - 1) / 4) : 0;
+  const r = 0.35 * Math.min(1, ctx.n / 15) + 0.35 * agree + 0.3 * evidence(key, ctx.bt, ctx.stat);
+  // 30–95: "alta" (≥ 72) pede amostra, acordo e prova; "média" (≥ 58) pede pelo menos duas delas.
+  const conf = Math.round(100 * (0.3 + 0.65 * r));
   return { p, model, market, odd: price, edge, kelly, conf, tier: tierOf(conf) };
+}
+
+/**
+ * Limita a exposição por jogo: se as stakes de várias apostas do mesmo jogo somam mais do que `max`, são todas
+ * reduzidas na mesma proporção (apostas do mesmo jogo estão correlacionadas: não são riscos independentes).
+ */
+export function capExposure<T>(items: T[], game: (x: T) => number | string, kelly: (x: T) => number, max = KELLY_MATCH_MAX): Map<T, number> {
+  const sum = new Map<number | string, number>();
+  for (const x of items) sum.set(game(x), (sum.get(game(x)) ?? 0) + kelly(x));
+  return new Map(
+    items.map((x) => {
+      const s = sum.get(game(x))!;
+      return [x, s > max ? (kelly(x) * max) / s : kelly(x)];
+    }),
+  );
 }
 
 /** Probabilidade final de cada mercado do modelo (mistura com o mercado onde houver odds). */

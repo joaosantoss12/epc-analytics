@@ -7,9 +7,12 @@ import './index.css'
 import App from './App.tsx'
 import { initNativeAuth } from './lib/nativeAuth'
 import { registerSW } from './lib/push'
+import { loadLearnedWeights } from './lib/ledger'
 
 registerSW()
 initNativeAuth()
+// Pesos modelo/mercado aprendidos no registo global (ficam guardados; os cálculos seguintes já os usam).
+loadLearnedWeights().catch(() => {})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

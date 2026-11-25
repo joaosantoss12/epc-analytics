@@ -150,13 +150,14 @@ export default function LivePlan() {
 
   // Cantos só com um filtro de cantos ligado (estatísticas por jogo guardadas no servidor, sem pedidos extra à API).
   const cornersOn = f.corners > 0 || CORNER_SLIDERS.some((s) => (f[s.key] as number) > 0);
-  const stats = useAsync(() => (cornersOn ? Promise.all(f.leagues.map(leagueMatchStats)) : Promise.resolve(null)), [f.leagues.join(','), cornersOn]);
+  // Sempre: os remates enquadrados também alimentam o modelo de golos (loja do servidor, sem pedidos à API).
+  const stats = useAsync(() => Promise.all(f.leagues.map(leagueMatchStats)), [f.leagues.join(',')]);
 
   const rows = useMemo(() => {
     const out: { fx: Fixture; h: TeamForm; a: TeamForm; o: number; b: number; g1: number; xg: number; ref?: RefereeRow; corners?: number; extra: { short: string; v: number }[] }[] = [];
-    for (const [li, r] of (res.data ?? []).entries()) {
+    for (const [li, r] of (stats.loading ? [] : res.data ?? []).entries()) {
       if (!r.response.length) continue;
-      const model = buildModel(...modelInput(r));
+      const model = buildModel(...modelInput(r), stats.data?.[li]?.response);
       const st = stats.data?.[li];
       const ctx = cornersOn && st ? buildContext(model, ...modelInput(r), st.response) : null;
       if (cornersOn && !ctx) continue;
@@ -214,7 +215,7 @@ export default function LivePlan() {
     return sort === 'prob'
       ? sorted.sort((x, y) => y.score - x.score || x.fx.fixture.timestamp - y.fx.fixture.timestamp)
       : sorted.sort((x, y) => Number(isFav(y.fx)) - Number(isFav(x.fx)) || x.fx.fixture.timestamp - y.fx.fixture.timestamp);
-  }, [res.data, stats.data, cornersOn, f, favOnly, isFav, refOn, refByLeague, sort]);
+  }, [res.data, stats.loading, stats.data, cornersOn, f, favOnly, isFav, refOn, refByLeague, sort]);
 
   async function savePreset() {
     const name = naming?.trim();

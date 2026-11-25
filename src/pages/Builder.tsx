@@ -219,13 +219,14 @@ export default function Builder() {
       const byFixture = new Map(odds.response.map((o) => [o.fixture.id, marketOdds(o)]));
       games += fixtures.filter((x) => byFixture.has(x.fixture.id)).length;
       // Cantos/cartões/partes: estatísticas por jogo da loja partilhada do servidor (só se algum desses mercados estiver escolhido).
-      const stats = run.markets.some(needsMatchStats) ? await leagueMatchStats(league) : undefined;
+      // Também com mercados de golos: os remates enquadrados podem entrar nas forças (o mesmo modelo que na Previsão).
+      const stats = await leagueMatchStats(league);
       if (stats?.error) error ??= stats.error;
       // Marcadores: 1 pedido por liga (cache de 12h no servidor), só com esse mercado escolhido.
       const scorers = run.markets.some(needsScorers) ? await leagueTopScorers(league) : undefined;
       if (scorers?.error) error ??= scorers.error;
       const input = modelInput(season);
-      const ctx = buildContext(buildModel(...input), ...input, stats?.response, scorers?.response);
+      const ctx = buildContext(buildModel(...input, stats.response), ...input, run.markets.some(needsMatchStats) ? stats.response : undefined, scorers?.response);
       legs.push(...candidates(ctx, fixtures, byFixture, run));
     });
     setState({ status: 'done', picks: suggest(legs, run.legs, run.count), pool: legs.length, games, error, stale, ran: run });

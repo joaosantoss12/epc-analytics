@@ -74,7 +74,8 @@ export default function Predictions() {
     [leaguesKey, period, book.id, view],
   );
   // Cartões por jogo (árbitro e equipas): mesma loja do servidor que a vista de árbitros, sem pedidos extra à API.
-  const stats = useAsync(() => (view === 'games' ? Promise.all(leagues.map(leagueMatchStats)) : Promise.resolve(null)), [leaguesKey, view === 'games']);
+  // Estatísticas por jogo (loja do servidor, sem pedidos à API): cantos/cartões e os remates enquadrados que podem entrar no modelo.
+  const stats = useAsync(() => Promise.all(leagues.map(leagueMatchStats)), [leaguesKey]);
   const cards = useMemo(() => {
     const refs = new Map<string, { n: number; c: number }>();
     const teams = new Map<number, { n: number; c: number }>();
@@ -94,7 +95,10 @@ export default function Predictions() {
   }, [stats.data]);
   const bookOdds = useMemo(() => new Map((odds.data ?? []).flatMap((r) => r.response).map((o) => [o.fixture.id, marketOdds(o)])), [odds.data]);
 
-  const models = useMemo(() => (res.data ?? []).map((r) => (r.response.length ? buildModel(...modelInput(r)) : null)), [res.data]);
+  const models = useMemo(
+    () => (stats.loading ? [] : (res.data ?? []).map((r, i) => (r.response.length ? buildModel(...modelInput(r), stats.data?.[i]?.response) : null))),
+    [res.data, stats.loading, stats.data],
+  );
   // Modelo de cantos/cartões/remates de cada liga (o do Construtor), com o árbitro e o confronto direto.
   const ctxs = useMemo(
     () => (res.data ?? []).map((r, i) => (models[i] && stats.data?.[i] ? buildContext(models[i]!, ...modelInput(r), stats.data[i].response) : null)),
@@ -114,7 +118,7 @@ export default function Predictions() {
           if (!xg) return null;
           const raw = predict(xg.home, xg.away, xg.sample, m.rho, m.cal);
           // Probabilidade final = modelo misturado com o mercado sem margem (onde a casa cota).
-          const ctx = { bt: m.backtest, n: xg.n };
+          const ctx = { bt: m.backtest, n: xg.n, stat: ctxs[i]?.statSkill };
           const book = bookOdds.get(f.fixture.id);
           const fair = devig(book);
           const conf = (k: string) => assess(k, raw.p[k] ?? 0, book?.[k], fair, ctx);
@@ -128,7 +132,7 @@ export default function Predictions() {
           Number(isFav(b.f)) - Number(isFav(a.f)) ||
           (sort === 'best' ? a.f.fixture.timestamp - b.f.fixture.timestamp : prob(b.pred, sort) - prob(a.pred, sort)),
       );
-  }, [models, res.data, period, sort, favOnly, isFav, bookOdds]);
+  }, [models, ctxs, res.data, period, sort, favOnly, isFav, bookOdds]);
   const resError = res.data?.find((r) => r.error)?.error;
 
   const teams = useMemo(

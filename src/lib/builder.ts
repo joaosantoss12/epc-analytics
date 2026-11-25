@@ -1,8 +1,8 @@
 // Construtor de Múltiplas: escolhe pernas (um mercado por jogo) com probabilidade do modelo, odd real da casa
 // e todos os critérios estatísticos, sempre (os que não têm dados para o mercado não contam). Tudo calculado no browser a partir de dados já em cache.
 import { isFinished, type Fixture } from './football';
-import { betScore, EDGE_WEIGHT, expectedGoals, h2hAdjust, lineKey, predict, scoreMatrix, type LeagueModel } from './poisson';
-import { assess, devig, tierOf } from './engine';
+import { betScore, calibratedMatrix, EDGE_WEIGHT, expectedGoals, h2hAdjust, lineKey, predict, type Calibration, type LeagueModel } from './poisson';
+import { assess, devig, tierOf, type StatSkill } from './engine';
 import { refereeKey, type MatchStat } from './referees';
 import { firstHalfShares, goalTable, matchTiming, type GoalTable } from './goalTimes';
 import { findScorer, type TopScorer } from './scorers';
@@ -293,15 +293,18 @@ function hitOf(h: HitSpec, v: View): boolean | null {
   return (h.side === 'home' ? a - b : b - a) + h.hcap! > 0;
 }
 
-/** P(evento) com golos Poisson(λcasa), Poisson(λfora) e a correção de Dixon-Coles `rho` (só no jogo inteiro). */
-function matrix(l: Pair, ev: (i: number, j: number) => boolean, rho = 0) {
-  const m = scoreMatrix(l[0], l[1], rho);
+/**
+ * P(evento) com golos Poisson(λcasa), Poisson(λfora), a correção de Dixon-Coles `rho` e a calibração da liga (estas
+ * duas só no jogo inteiro): handicaps e "sem empate" saem da mesma matriz que o 1X2 e os totais.
+ */
+function matrix(l: Pair, ev: (i: number, j: number) => boolean, rho = 0, cal?: Calibration | null) {
+  const m = calibratedMatrix(l[0], l[1], rho, cal);
   let sum = 0;
   for (let i = 0; i < m.length; i++) for (let j = 0; j < m.length; j++) if (ev(i, j)) sum += m[i][j];
   return sum;
 }
 
-function hitProb(h: HitSpec, p: Record<string, number>, exp: Partial<Record<Metric, Pair>>, rho = 0): number | null {
+function hitProb(h: HitSpec, p: Record<string, number>, exp: Partial<Record<Metric, Pair>>, rho = 0, cal?: Calibration | null): number | null {
   if (h.kind === 'dnb') {
     const w = p.home + p.away;
     return w > 0 ? (h.side === 'home' ? p.home : p.away) / w : null;
@@ -312,7 +315,8 @@ function hitProb(h: HitSpec, p: Record<string, number>, exp: Partial<Record<Metr
     return matrix(exp.h1, win) * matrix(exp.h2, win);
   }
   const l = exp[h.period];
-  return l ? matrix(l, (i, j) => hitOf(h, { [h.period]: [i, j] } as View) === true, h.period === 'goals' ? rho : 0) : null;
+  const full = h.period === 'goals';
+  return l ? matrix(l, (i, j) => hitOf(h, { [h.period]: [i, j] } as View) === true, full ? rho : 0, full ? cal : null) : null;
 }
 
 // ───────── Marcadores ─────────
@@ -344,7 +348,7 @@ export interface Leg {
   q: number;
   /** Só o modelo. */
   model?: number;
-  /** Confiança 0–100 (probabilidade, amostra, acordo com o mercado e acerto da liga no teste às cegas). */
+  /** Confiança 0–100: fiabilidade da estimativa (amostra, acordo com o mercado e calibração provada no teste às cegas). */
   conf?: number;
   odd: number;
   sample: number;
@@ -418,6 +422,8 @@ export interface BuilderContext {
   goalAvg: Pair;
   /** Melhores marcadores da liga (só quando há mercados de marcador). */
   scorers: TopScorer[];
+  /** Teste às cegas das médias de cantos, cartões e remates (vs. a média da liga), para o peso do modelo no motor. */
+  statSkill: Partial<Record<'corners' | 'cards' | 'sot', StatSkill>>;
 }
 
 // ───────── Modelo de médias para cantos e cartões (forças casa/fora com encolhimento) ─────────
@@ -486,6 +492,41 @@ function dispersion(r: RateModel | undefined, done: Fixture[], metric: Metric, s
   return Math.min(hi, Math.max(lo, w * est + (1 - w) * def));
 }
 
+/** P(N = k) da binomial negativa (Poisson sem `r`). */
+const countPmf = (k: number, mu: number, r?: number) => Math.max(1e-9, (r ? nbCdf(k, mu, r) : poisCdf(k, mu)) - (k > 0 ? (r ? nbCdf(k - 1, mu, r) : poisCdf(k - 1, mu)) : 0));
+
+const WEEK_S = 7 * 86400;
+
+/**
+ * Teste às cegas das médias de uma contagem (cantos, cartões, remates): semana a semana, as forças casa/fora só com os
+ * jogos anteriores preveem o total de cada jogo, e compara-se a log-loss com a de prever sempre a média da liga.
+ * skill > 0 = as médias das equipas acrescentam informação; ≤ 0 = não valem mais do que a média.
+ */
+function statBacktest(done: Fixture[], metric: Metric, stats: Map<number, MatchStat>, r?: number): StatSkill | undefined {
+  const games = done.filter((f) => fixtureMetric(f, metric, stats)).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
+  if (games.length < 70) return undefined;
+  let n = 0;
+  let llm = 0;
+  let llb = 0;
+  for (let i = 30; i < games.length; ) {
+    const end = games[i].fixture.timestamp + WEEK_S;
+    let j = i;
+    while (j < games.length && games[j].fixture.timestamp < end) j++;
+    const rm = rateModel(games.slice(0, i), metric, stats);
+    if (rm)
+      for (const f of games.slice(i, j)) {
+        const e = rates(rm, f.teams.home.id, f.teams.away.id);
+        if (!e) continue;
+        const v = fixtureMetric(f, metric, stats)!;
+        llm -= Math.log(countPmf(v[0] + v[1], e[0] + e[1], r));
+        llb -= Math.log(countPmf(v[0] + v[1], rm.avgH + rm.avgA, r));
+        n++;
+      }
+    i = j;
+  }
+  return n >= 40 && llb > 0 ? { n, skill: 1 - llm / llb } : undefined;
+}
+
 function rates(r: RateModel | undefined, home: number, away: number): Pair | null {
   const th = r?.teams.get(home);
   const ta = r?.teams.get(away);
@@ -543,6 +584,13 @@ export function buildContext(model: LeagueModel, current: Fixture[], previous: F
     refs.set(k, r);
   }
 
+  const disp: Disp = { corners: dispersion(rm.corners, done, 'corners', stats), cards: dispersion(rm.cards, done, 'cards', stats), sot: dispersion(rm.sot, done, 'sot', stats) };
+  const statSkill: BuilderContext['statSkill'] = {};
+  for (const k of ['corners', 'cards', 'sot'] as const) {
+    const b = statBacktest(done, k, stats, disp[k]);
+    if (b) statSkill[k] = b;
+  }
+
   return {
     model,
     recs,
@@ -553,9 +601,10 @@ export function buildContext(model: LeagueModel, current: Fixture[], previous: F
     rates: rm,
     refs: new Map([...refs].filter(([, r]) => r.n >= 5).map(([k, r]) => [k, r.c / r.n])),
     refGames: new Map([...refs].map(([k, r]) => [k, r.n])),
-    disp: { corners: dispersion(rm.corners, done, 'corners', stats), cards: dispersion(rm.cards, done, 'cards', stats), sot: dispersion(rm.sot, done, 'sot', stats) },
+    disp,
     goalAvg: done.length >= 20 ? [gh / done.length, ga / done.length] : [1.45, 1.15],
     scorers,
+    statSkill,
   };
 }
 
@@ -921,12 +970,12 @@ export function candidates(ctx: BuilderContext, fixtures: Fixture[], odds: Map<n
     if (!book) continue;
     const xg = expectedGoals(ctx.model, fx.teams.home.id, fx.teams.away.id);
     if (!xg || xg.sample < 4) continue;
-    const adj = h2hAdjust(xg, meetings(ctx, fx), fx.teams.home.id);
+    const adj = h2hAdjust(xg, meetings(ctx, fx), fx.teams.home.id, !!ctx.model.backtest?.h2h);
     const rho = ctx.model.rho;
     const p = predict(adj.home, adj.away, xg.sample, rho, ctx.model.cal).p;
     const exp = expected(ctx, fx, [adj.home, adj.away]);
     const fair = devig(book);
-    const eng = { bt: ctx.model.backtest, n: xg.n };
+    const eng = { bt: ctx.model.backtest, n: xg.n, stat: ctx.statSkill };
     // "Marcador" escolhe todos os jogadores com odd neste jogo.
     const keys = f.markets.flatMap((k) => (k === 'scorer' ? Object.keys(book).filter((x) => x.startsWith('scorer_')) : [k]));
     for (const key of keys) {
@@ -936,7 +985,7 @@ export function candidates(ctx: BuilderContext, fixtures: Fixture[], odds: Map<n
       const hs = !s && parseHit(key);
       const sc = !s && !hs ? scorerRate(ctx, fx, key, [adj.home, adj.away]) : null;
       // Golos do jogo e de cada equipa: da matriz Dixon-Coles (os restantes por linha/acerto/marcador).
-      const model = p[key] ?? (s ? lineProb(s, exp, ctx.disp) : hs ? hitProb(hs, p, exp, rho) : sc ? 1 - Math.exp(-sc.rate) : null);
+      const model = p[key] ?? (s ? lineProb(s, exp, ctx.disp) : hs ? hitProb(hs, p, exp, rho, ctx.model.cal) : sc ? 1 - Math.exp(-sc.rate) : null);
       if (model == null) continue;
       const a = assess(key, model, odd, fair, eng);
       const leg: Leg = { f: fx, key, q: a.p, model, conf: a.conf, odd, sample: xg.sample };

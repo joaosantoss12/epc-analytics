@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { isFinished, kickoffAt, type Fixture } from './football';
 import { hasSupabase, supabase } from './supabase';
+import { ledger } from './ledger';
 
 type Side = 'home' | 'away';
 type Count =
@@ -48,6 +49,10 @@ export interface NewTip {
   odd?: number | null;
   /** Sem isto, tenta-se ler do `key` (mercados com linha, resultado, ambas marcam, próximo golo). */
   settle?: Settle | null;
+  /** Para o registo global: só o modelo, só o mercado (sem margem) e a força da IA. */
+  model?: number | null;
+  market?: number | null;
+  strength?: string | null;
 }
 
 export interface LoggedTip {
@@ -186,6 +191,8 @@ export const tipLog = {
       const old = fx.tips[id];
       const q = Math.round(t.q * 1000) / 1000;
       if (!old) {
+        const how = t.settle !== undefined ? t.settle : settleFromKey(t.key, minute);
+        ledger.push([{ fixture, source, key: t.key, q, odd: t.odd, model: t.model, market: t.market, strength: t.strength, minute, settle: how, kickoff: fx.meta?.ts, league: fx.meta?.league }]);
         fx.tips[id] = {
           id,
           source,
@@ -200,7 +207,7 @@ export const tipLog = {
           m: minute,
           out: null,
           t0: Date.now(),
-          settle: t.settle !== undefined ? t.settle : settleFromKey(t.key, minute),
+          settle: how,
         };
         changed = true;
       } else if (old.q !== q || old.m !== minute || old.out != null || (old.odd0 == null && t.odd)) {
@@ -266,6 +273,7 @@ export const tipLog = {
     );
     store[fixture] = { ...fx, tips, clv: book };
     commit(fixture);
+    ledger.closing(fixture, odds, fair);
   },
   /** Para a página de estatísticas: espera pela conta e desce o que mudou noutro dispositivo (no máximo 1×/min). */
   async ready() {
@@ -279,6 +287,11 @@ export const tipLog = {
     commit(fixture);
   },
 };
+
+ledger.setResolver((id) => {
+  const m = store[id]?.meta;
+  return m ? { kickoff: m.ts, league: m.league } : null;
+});
 
 /** Adiado, cancelado ou abandonado: as tips ficam sem efeito. */
 export const VOIDED = ['PST', 'CANC', 'ABD', 'AWD', 'WO'];
