@@ -785,7 +785,8 @@ Deno.serve(async (req) => {
    * responderem, vão as duas análises; se uma falhar (limite, erro), vai só a outra.
    */
   const SECOND: Provider = 'cerebras';
-  const dual = ORDER.includes(SECOND) && ORDER.some((p) => p !== SECOND);
+  // 2.ª opinião desligada (2026-11-25): as duas usavam quase sempre o mesmo modelo. Para voltar: secret AI_DUAL=1.
+  const dual = Deno.env.get('AI_DUAL') === '1' && ORDER.includes(SECOND) && ORDER.some((p) => p !== SECOND);
   const generate = async (step?: (s: Step) => void): Promise<Gen & { alt?: Answer }> => {
     const paidLeft = paidUsed < PAID_DAILY;
     const [a, b] = await Promise.all([
