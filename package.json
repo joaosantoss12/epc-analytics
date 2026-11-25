@@ -20,6 +20,7 @@
     "@capacitor/status-bar": "^8.0.4",
     "@supabase/supabase-js": "^2.112.4",
     "@vercel/analytics": "^2.0.1",
+    "@vercel/speed-insights": "^2.1.0",
     "date-fns": "^4.4.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
