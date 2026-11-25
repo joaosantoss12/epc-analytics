@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
 import { usePageFilters } from '../lib/persist';
 import { PLAN_NAME, type PaidPlan } from '../lib/types';
+import { TutorialButton } from './PageTutorial';
 
 const PLANS_FROM: Record<PaidPlan, string> = { pro: 'PRO, MASTER e ELITE', master: 'MASTER e ELITE', elite: 'ELITE' };
 
@@ -27,6 +28,7 @@ export function PageHeader({ icon, title, subtitle, actions, plan }: { icon: Ico
           <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight sm:text-[28px]">
             {title}
             {plan && <PlanBadge plan={plan} />}
+            <TutorialButton />
           </h1>
           {subtitle && <p className="mt-1 max-w-2xl text-sm leading-relaxed text-sub">{subtitle}</p>}
         </div>

@@ -1,3 +1,4 @@
+import { TutorialButton } from '../components/PageTutorial';
 import { useCallback, useMemo, useState } from 'react';
 import { ClearFilters } from '../components/ui';
 import { useFilter } from '../lib/persist';
@@ -82,7 +83,10 @@ export default function Bets() {
     <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold">Gestão de Banca</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-extrabold">
+            Gestão de Banca
+            <TutorialButton />
+          </h1>
           <p className="text-sm text-sub">
             {profile?.nickname ? `${profile.nickname} · ` : ''}
             {scoped.bets.length} apostas registadas

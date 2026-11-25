@@ -1,3 +1,4 @@
+import { TutorialButton } from '../components/PageTutorial';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DeleteAccount } from '../components/DeleteAccount';
@@ -37,7 +38,10 @@ export default function Settings() {
 
   return (
     <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
-      <h1 className="text-2xl font-extrabold">Definições</h1>
+      <h1 className="flex items-center gap-2 text-2xl font-extrabold">
+        Definições
+        <TutorialButton />
+      </h1>
 
       <section className="card space-y-4 p-5">
         <h2 className="font-bold">👤 Perfil</h2>
