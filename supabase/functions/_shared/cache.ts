@@ -6,7 +6,18 @@ export interface Cached {
   fetched_at: string;
 }
 export const read = async (key: string) => (await admin.from('api_cache').select('data, fetched_at').eq('key', key).maybeSingle()).data as Cached | null;
-export const write = (key: string, data: unknown, at = new Date()) => admin.from('api_cache').upsert({ key, data, fetched_at: at.toISOString() });
+/** Hash (SHA-1) do JSON: dados iguais aos guardados → só se atualiza a data (o JSON grande não é reescrito). */
+async function hashOf(data: unknown) {
+  const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(JSON.stringify(data) ?? 'null'));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+export async function write(key: string, data: unknown, at = new Date()) {
+  const fetched_at = at.toISOString();
+  const hash = await hashOf(data);
+  const same = await admin.from('api_cache').update({ fetched_at }).eq('key', key).eq('hash', hash).select('key');
+  if (!same.error && same.data?.length) return same;
+  return admin.from('api_cache').upsert({ key, data, fetched_at, hash });
+}
 export const age = (c: Cached) => (Date.now() - new Date(c.fetched_at).getTime()) / 1000;
 
 const STOP = new Set(['fc', 'cf', 'cd', 'sc', 'ac', 'afc', 'ca', 'cp', 'sd', 'ud', 'club', 'de', 'do', 'da', 'the', 'and', '1', 'calcio']);
