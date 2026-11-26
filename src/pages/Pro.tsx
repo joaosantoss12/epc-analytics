@@ -133,8 +133,17 @@ const FEATURES: Feature[] = [
     steps: [
       'Usa as apostas que registas na Banca; quantas mais, mais fiáveis são as conclusões.',
       'Os pontos fortes e os pontos “a corrigir” vêm com os números que os justificam (mercados, odds, stakes, dias).',
+      'No topo: ROI, taxa de acerto, melhor sequência e sequência atual.',
+      '“Sorte ou mérito?” mostra o intervalo onde o teu ROI real deve estar (95% de confiança), vitórias reais vs esperadas e a pior queda desde o pico.',
+      'Abaixo, o ROI partido por odd, mercado, pré-jogo/ao vivo, tipo, depois de perder, dia da semana, competição, tamanho da stake, volume no dia e estratégia.',
     ],
-    shots: [shot('diagnostico', 'Diagnóstico da banca com conclusões')],
+    shots: [
+      shot('diagnostico', 'Resumo (ROI, acerto, sequências) e conclusões'),
+      shot('diagnostico-sorte', 'Sorte ou mérito? Intervalo de confiança, vitórias esperadas e pior queda'),
+      shot('diagnostico-tabelas', 'Por intervalo de odd, por mercado, pré-jogo vs ao vivo e por tipo'),
+      shot('diagnostico-tabelas2', 'Depois de perder, por dia da semana, por competição e tamanho da stake'),
+      shot('diagnostico-tabelas3', 'Volume no dia e por estratégia'),
+    ],
   },
   {
     id: 'f-alertas',
