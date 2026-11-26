@@ -75,7 +75,7 @@ const FEATURES: Feature[] = [
   {
     icon: 'send',
     title: 'Notificações e Telegram',
-    steps: ['Os bots de Alertas avisam-te na app e no telemóvel.', 'Em Definições → Telegram ligas a tua conta para receberes os alertas também lá.'],
+    steps: ['Os teus Bots avisam-te na app e no telemóvel.', 'Em Definições → Telegram ligas a tua conta para receberes os alertas também lá.'],
     to: '/definicoes',
   },
   {

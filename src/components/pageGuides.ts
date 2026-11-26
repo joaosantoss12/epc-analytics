@@ -153,7 +153,7 @@ export const PAGES: PageGuide[] = [
     id: 'alertas',
     to: '/bots',
     icon: 'bell',
-    title: 'Alertas',
+    title: 'Bots',
     plan: 'master',
     intro: 'Bots que vigiam os jogos ao vivo pelo marcador e pelo minuto e te avisam na app e no telemóvel.',
     steps: [

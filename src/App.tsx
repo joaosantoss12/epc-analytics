@@ -138,7 +138,7 @@ function Shell() {
           <Route
             path="bots"
             element={pro(
-              "Alertas",
+              "Bots",
               "Bots que vigiam os jogos ao vivo e avisam no Telegram. Incluídos nos planos MASTER e ELITE.",
               <Alerts />,
               2,

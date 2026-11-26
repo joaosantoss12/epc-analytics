@@ -91,7 +91,7 @@ export function BotBoard() {
         {!allRes.loading && rows.length === 0 && !error && (
           <div className="p-4">
             <EmptyState icon="bell" title="Ainda sem bots no ranking">
-              Cria um bot em Alertas com um mercado: quando tiver 10 disparos liquidados aparece aqui.
+              Cria um bot na página Bots com um mercado: quando tiver 10 disparos liquidados aparece aqui.
             </EmptyState>
           </div>
         )}

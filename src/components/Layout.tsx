@@ -75,7 +75,7 @@ export const TOOLS_NAV: NavItem[] = [
   },
   {
     to: "/bots",
-    label: "Alertas",
+    label: "Bots",
     icon: "bell",
     plan: "master",
     hint: "Bots ao vivo com as tuas regras",

@@ -73,7 +73,7 @@ const PAGE_NAMES: Record<string, string> = {
   '/construtor': 'Construtor de Múltiplas',
   '/live': 'Planeamento',
   '/planeamento-live': 'Planeamento Live',
-  '/bots': 'Alertas',
+  '/bots': 'Bots',
   '/tips': 'Tips do modelo',
   '/diagnostico': 'Diagnóstico',
   '/admin/trafego': 'Admin · Tráfego',

@@ -25,7 +25,7 @@ const FEATURES: { icon: string; title: string; text: string; pro: boolean; plan?
   { icon: '📋', title: 'Planeamento', text: 'Os jogos que batem nos teus filtros, com base no que as equipas fazem esta época.', pro: true, plan: 'elite' as const },
   { icon: '⚡', title: 'Planeamento Live', text: 'Os melhores jogos para entrar ao vivo em golos, amarelos e cantos.', pro: true, plan: 'elite' as const },
   { icon: '🏗️', title: 'Construtor de Múltiplas', text: 'Múltiplas com critérios reais, odds da tua casa e probabilidades do modelo.', pro: true },
-  { icon: '🔔', title: 'Alertas ao vivo', text: 'Bots com as tuas regras, avisos no telemóvel e Telegram.', pro: true, plan: 'master' as const },
+  { icon: '🔔', title: 'Bots ao vivo', text: 'Bots com as tuas regras, avisos no telemóvel e Telegram.', pro: true, plan: 'master' as const },
   { icon: '🩺', title: 'Diagnóstico', text: 'O que as tuas apostas dizem sobre a forma como apostas.', pro: true },
   { icon: '🎟️', title: 'Apostas Premium EPC', text: 'As apostas premium do dia, escolhidas e explicadas pela equipa EPC.', pro: false, buy: true },
 ].filter((f) => !f.buy || canPurchase);

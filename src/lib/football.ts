@@ -100,7 +100,7 @@ export function kickoffAt(f: Fixture, now = Date.now() / 1000) {
   return periods?.first === real ? real : Math.round(real / 900) * 900;
 }
 
-/** Competições acompanhadas (Previsões, Value Bets, Planeamento, Alertas). */
+/** Competições acompanhadas (Previsões, Value Bets, Planeamento, Bots). */
 export const COMPETITIONS: { id: number; name: string; country: string; calendarYear?: boolean }[] = [
   { id: 94, name: 'Liga Portugal', country: 'Portugal' },
   { id: 95, name: 'Liga Portugal 2', country: 'Portugal' },
