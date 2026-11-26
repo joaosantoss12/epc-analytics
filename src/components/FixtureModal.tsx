@@ -5,6 +5,7 @@ import { odd as fmtOdd, plainPct } from '../lib/format';
 import { buildModel, expectedGoals, fairOdd, h2hAdjust, MARKET_LABEL, predict, prob, proven, type Backtest } from '../lib/poisson';
 import { asianFair, assess, devig, shareBetween, type Tier } from '../lib/engine';
 import { fixtureOdds, marketOdds, useBookmaker } from '../lib/odds';
+import { liveOddsMap, type LiveOdds } from '../lib/live';
 import { fmStatistics, fotmobMatch, withFotmob, type FmMatch } from '../lib/fotmob';
 import { addBet } from '../lib/slip';
 import { setScreenFixture } from '../lib/chat';
@@ -186,6 +187,16 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
   const odds = useAsync(() => fixtureOdds(base.fixture.id, book.id), [base.fixture.id, book.id]);
   const bookLabel = started ? `${book.label} pré-jogo` : book.label;
   const bo = useMemo(() => marketOdds(odds.data?.response[0]), [odds.data]);
+  // Odds ao vivo (jogo a decorrer): de 30 em 30 s, com o separador visível. Só se mostram ao lado; a previsão e o Top 5
+  // continuam com as de pré-jogo, comparáveis com o modelo.
+  const lodds = useAsync(() => (liveNow ? football<LiveOdds>('odds/live', { fixture: base.fixture.id }, { fresh: true }) : Promise.resolve(null)), [base.fixture.id, liveNow]);
+  useEffect(() => {
+    if (!liveNow) return;
+    const t = window.setInterval(() => document.visibilityState === 'visible' && lodds.refresh(), 30_000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveNow, base.fixture.id]);
+  const lo = useMemo(() => (liveNow ? liveOddsMap(lodds.data?.response[0]) : {}), [liveNow, lodds.data]);
   const ctx = useMemo(
     () => (m && model.data ? buildContext(m, ...modelInput(model.data), matchStats.data?.response ?? []) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -328,8 +339,8 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
                   model={p1x2![k].model}
                   market={p1x2![k].market}
                   top={p1x2![k].p === Math.max(p1x2!.home.p, p1x2!.draw.p, p1x2!.away.p)}
-                  book={bo[k] ? { name: bookLabel, odd: bo[k] } : undefined}
-                  onAdd={(single) => addBet({ match, market: MARKET_LABEL[k], odd: bo[k] ?? +fairOdd(p1x2![k].p).toFixed(2), competition: meta.label }, single)}
+                  book={lo[k] ? { name: 'Ao vivo', odd: lo[k] } : bo[k] ? { name: bookLabel, odd: bo[k] } : undefined}
+                  onAdd={(single) => addBet({ match, market: MARKET_LABEL[k], odd: lo[k] ?? bo[k] ?? +fairOdd(p1x2![k].p).toFixed(2), competition: meta.label }, single)}
                 />
               ))}
             </div>
@@ -397,7 +408,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
           <div className={ptab === 'Mercados' ? 'space-y-5' : 'hidden'} role="tabpanel" aria-label="Mercados">
             {opened.current.has('Mercados') && (
               <>
-                <Markets groups={groups} book={bookLabel} statsLoading={matchStats.loading} />
+                <Markets groups={groups} book={bookLabel} live={liveNow ? lo : null} statsLoading={matchStats.loading} />
 
                 {exp && <AsianLines pred={pred} exp={exp} disp={ctx?.disp} />}
               </>
@@ -1171,8 +1182,10 @@ function ModelWhy({ f, why }: { f: Fixture; why: Insight }) {
   );
 }
 
-function Markets({ groups, book, statsLoading }: { groups: MarketGroup[]; book: string; statsLoading: boolean }) {
-  const hasOdds = groups.some((g) => g.rows.some((r) => r.odd));
+function Markets({ groups, book, live, statsLoading }: { groups: MarketGroup[]; book: string; live: Record<string, number> | null; statsLoading: boolean }) {
+  // Jogo a decorrer: a coluna Valor (probabilidade de pré-jogo vs odd) dá lugar às odds ao vivo.
+  const inPlay = !!live && Object.keys(live).length > 0;
+  const hasOdds = inPlay || groups.some((g) => g.rows.some((r) => r.odd));
   // Em mobile o nome do mercado ocupa uma linha inteira (por cima dos números) para nunca ficar cortado.
   const cols = hasOdds
     ? 'grid-cols-[minmax(0,1fr)_56px_56px_60px] sm:grid-cols-[minmax(0,1fr)_112px_56px_56px_60px]'
@@ -1189,11 +1202,17 @@ function Markets({ groups, book, statsLoading }: { groups: MarketGroup[]; book: 
               Justa
             </span>
             {hasOdds && <span className="truncate text-right">{book}</span>}
-            {hasOdds && (
-              <span className="text-right" title="Quanto a odd da casa paga acima da justa">
-                Valor
-              </span>
-            )}
+            {hasOdds &&
+              (inPlay ? (
+                <span className="flex items-center justify-end gap-1 text-right text-loss" title="Odds ao vivo, atualizadas de 30 em 30 segundos">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-loss" aria-hidden />
+                  Ao vivo
+                </span>
+              ) : (
+                <span className="text-right" title="Quanto a odd da casa paga acima da justa">
+                  Valor
+                </span>
+              ))}
           </div>
           {groups.map((g) => (
             <div key={g.title} className="border-b border-line last:border-b-0">
@@ -1223,7 +1242,10 @@ function Markets({ groups, book, statsLoading }: { groups: MarketGroup[]; book: 
                         </span>
                         <span className="nums text-right text-sub">{fmtOdd(fairOdd(r.q))}</span>
                         {hasOdds && <span className="nums text-right font-semibold">{r.odd ? fmtOdd(r.odd) : <span className="text-dim">—</span>}</span>}
-                        {hasOdds && (
+                        {hasOdds && inPlay && (
+                          <span className="nums text-right font-semibold">{live![r.key] ? fmtOdd(live![r.key]) : <span className="text-dim">—</span>}</span>
+                        )}
+                        {hasOdds && !inPlay && (
                           <span className="text-right">
                             {value == null ? (
                               <span className="text-dim">—</span>
@@ -1244,7 +1266,7 @@ function Markets({ groups, book, statsLoading }: { groups: MarketGroup[]; book: 
         </div>
       </div>
       <p className="mt-2 text-[11px] text-dim">
-        <b className="font-semibold text-sub">Probabilidade</b>: o modelo Dixon-Coles misturado com o preço do mercado sem margem, quando a casa cota o mercado completo (passa o rato por cima para ver os dois). <b className="font-semibold text-sub">Justa</b>: 1 ÷ probabilidade, não a odd da casa.{hasOdds && <> <b className="font-semibold text-sub">Valor</b>: quanto a odd da {book} paga acima da justa (verde = vale a pena).</>}
+        <b className="font-semibold text-sub">Probabilidade</b>: o modelo Dixon-Coles misturado com o preço do mercado sem margem, quando a casa cota o mercado completo (passa o rato por cima para ver os dois). <b className="font-semibold text-sub">Justa</b>: 1 ÷ probabilidade, não a odd da casa.{hasOdds && !inPlay && <> <b className="font-semibold text-sub">Valor</b>: quanto a odd da {book} paga acima da justa (verde = vale a pena).</>}{inPlay && <> <b className="font-semibold text-sub">Ao vivo</b>: odds do jogo a decorrer, atualizadas de 30 em 30 segundos (a probabilidade e a justa são de pré-jogo).</>}
       </p>
     </div>
   );

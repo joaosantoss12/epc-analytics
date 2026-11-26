@@ -14,7 +14,7 @@ function life(path: string, p: Record<string, unknown>): number {
     if (p.date) return String(p.date) === today() ? 30 : 300;
     return 600;
   }
-  if (path === 'odds/live') return 15;
+  if (path === 'odds/live') return 10;
   if (path === 'fixtures/statistics') return 30;
   if (path === 'standings') return p.live ? 30 : 600;
   if (path === 'sm/extra') return 300;

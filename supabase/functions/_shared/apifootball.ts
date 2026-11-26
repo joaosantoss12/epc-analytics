@@ -5,6 +5,7 @@ const BASE = 'https://v3.football.api-sports.io';
 const KEY = Deno.env.get('APIFOOTBALL_KEY') ?? '';
 // Plano free = 100/dia. A reserva fica para o que é mais importante (jogos de hoje, ao vivo).
 const DAILY_LIMIT = Number(Deno.env.get('APIFOOTBALL_DAILY_LIMIT') ?? 100);
+const BIG_PLAN = DAILY_LIMIT >= 5000;
 const RESERVE = Number(Deno.env.get('APIFOOTBALL_RESERVE') ?? 10);
 
 export const admin: SupabaseClient = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
@@ -46,8 +47,9 @@ export function ttl(path: string, p: Params): number {
     return 43200; // época inteira / últimos jogos
   }
   if (path === 'fixtures/statistics') return 120; // jogo terminado: ver statsTtl
-  if (path === 'odds') return 3600;
-  if (path === 'odds/live') return 60; // 1 pedido por jogo por minuto, partilhado por todos
+  // Com plano pago (teto alto) as odds refrescam depressa; no plano grátis (100/dia) poupa-se a quota.
+  if (path === 'odds') return BIG_PLAN ? 900 : 3600;
+  if (path === 'odds/live') return BIG_PLAN ? 20 : 120; // 1 pedido por jogo de 20 em 20 s, partilhado por todos
   if (path === 'standings') return p.live ? 60 : 21600;
   if (path === 'players/topscorers' || path === 'players/topyellowcards') return 43200; // 1 pedido por liga de 12 em 12h
   if (path === 'teams') return 30 * 86400; // plantel de equipas da época quase não muda

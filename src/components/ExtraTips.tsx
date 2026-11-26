@@ -338,16 +338,16 @@ export function ExtraTips({
   // Lances da Sportmonks para o momentum (mesmo pedido do gráfico e das estatísticas).
   const espn = useAsync(() => (live ? espnMomentum(f) : Promise.resolve(null)), [f.fixture.id, live]);
   const fm = useAsync(() => (live ? fotmobMatch(f) : Promise.resolve(null)), [f.fixture.id, live]);
-  // Odds ao vivo: 1 pedido por minuto e por jogo (cache de 60 s no servidor, partilhada por todos).
+  // Odds ao vivo: de 30 em 30 s (cache curta no servidor e na CDN, partilhada por todos).
   const lodds = useAsync(() => (live ? football<LiveOdds>('odds/live', { fixture: f.fixture.id }, { fresh: true }) : Promise.resolve(null)), [f.fixture.id, live]);
   useEffect(() => {
     if (!live) return;
     const t = setInterval(() => {
       espn.refresh();
       fm.refresh();
-      lodds.refresh();
     }, 65_000);
-    return () => clearInterval(t);
+    const o = setInterval(() => document.visibilityState === 'visible' && lodds.refresh(), 30_000);
+    return () => (clearInterval(t), clearInterval(o));
   }, [live, espn.refresh, fm.refresh, lodds.refresh]);
 
   const sides = [
