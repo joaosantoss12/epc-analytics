@@ -33,7 +33,7 @@ import { ExtraTips, type PlayerTip } from './ExtraTips';
 import { TipSettings } from './TipSettings';
 import { hardcoreLimits, useTipPrefs, type TipPrefs } from '../lib/tipPrefs';
 import { TipHistory } from './TipHistory';
-import { Filtered, isValue, MAX_Q, MIN_EDGE, PickBox, pickFrom, PickRow, picksFrom, withEv, type PickCand } from './Picks';
+import { Filtered, MAX_Q, MIN_EDGE, PickBox, pickFrom, PickRow, picksFrom, withEv, type PickCand } from './Picks';
 import { tipLog, useTipLog } from '../lib/tipLog';
 import { aiTips, shortHash, type AiAnswer, type AiOption, type AiStep } from '../lib/ai';
 import { preContext, preSnapshot, type PreInput } from '../lib/aiPre';
@@ -431,7 +431,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
             <Icon name="sparkles" className="h-4 w-4 shrink-0 text-amber" />
             <h2 className="truncate font-bold">Previsão</h2>
             <span className="hidden truncate text-xs text-dim sm:inline">{match}</span>
-            <TipSettings priced={rows.filter((r) => r.odd).length} total={rows.length} />
+            <TipSettings />
           </>
         ),
         content: prediction,
@@ -806,7 +806,6 @@ function TopPicks({
   prefs,
   bt,
   book,
-  started,
   oddsLoading,
   onAdd,
   logAs,
@@ -824,8 +823,8 @@ function TopPicks({
   logAs?: Fixture;
 }) {
   const markets = rows.filter((r) => !r.blocked).map(withEv);
-  const hasOdds = markets.some((x) => x.odd);
-  const top = picksFrom(markets, prefs, MAX_Q, prefs.value, bt, TOP_N);
+  // Sem value bets no painel do jogo: o motor escolhe pela probabilidade comprovada (a página Value Bets é à parte).
+  const top = picksFrom(markets, prefs, MAX_Q, false, bt, TOP_N);
   const best = top[0] as TopPick | undefined;
   const hl = hardcoreLimits(prefs);
   const hard = prefs.hardcore
@@ -833,7 +832,7 @@ function TopPicks({
         [...markets, ...(players ?? []).map((t) => withEv({ key: t.key, label: t.label, full: t.full, q: t.q, odd: t.odd, logo: t.logo, settle: t.settle }))].filter((x) => !top.some((t) => t.key === x.key)),
         hl,
         1,
-        prefs.value,
+        false,
         bt,
       )
     : undefined;
@@ -848,28 +847,12 @@ function TopPicks({
   }, [logAs?.fixture.id, sig(best), sig(hard), prefs.hardcore, !players, oddsLoading]);
 
   if (!rows.length) return null;
-  // Quantos mercados (que passam os filtros) pagam acima do justo: é o que o modo valor põe à frente.
-  const valueCount = picksFrom(markets.filter(isValue), prefs, MAX_Q, true, bt, 99).length;
   const filters = `odd ≥ ${fmtOdd(prefs.minOdd)}, probabilidade ≥ ${plainPct(prefs.minProb * 100)}${prefs.minConf ? `, confiança ≥ ${prefs.minConf}` : ''}`;
   const note = !best
     ? ''
-    : !prefs.value
-      ? 'Valor desligado nas definições: escolhida só pela probabilidade comprovada nesta liga.'
-      : best.ev == null
-        ? started
-          ? oddsLoading
-            ? 'A carregar odds…'
-            : 'Jogo já começou e não há odds de pré-jogo: escolhida só pela probabilidade.'
-          : oddsLoading
-            ? 'A carregar odds…'
-            : !hasOdds
-              ? `Sem odds da ${book} ainda: escolhida só pela probabilidade. O valor entra quando forem publicadas.`
-              : 'A casa não tem odd para este mercado: escolhida só pela probabilidade.'
-        : best.ev >= MIN_EDGE
-          ? `Junta ${plainPct(best.q * 100)} de probabilidade com uma odd ${plainPct(best.ev * 100)} acima do justo.`
-          : best.ev >= 0
-            ? 'A mais equilibrada entre probabilidade e odd: paga perto do justo.'
-            : `A odd da ${book} paga um pouco abaixo do justo, mas nenhum mercado junta melhor probabilidade e valor.`;
+    : oddsLoading
+      ? 'A carregar odds…'
+      : 'Escolhida pela probabilidade comprovada nesta liga, dentro das tuas definições.';
   const player = !!hard && /^(sc|yc)-/.test(hard.key);
   const hardNote = !hard
     ? ''
@@ -885,14 +868,13 @@ function TopPicks({
     <div className="space-y-3">
       <div>
         <p className="eyebrow mb-2">Top {TOP_N} pré-jogo</p>
-        <ValueStatus on={prefs.value} count={valueCount} hasOdds={hasOdds} loading={oddsLoading} book={book} />
-        {best ? (
+                {best ? (
           <>
-            <PickBox kind={prefs.value && best.ev != null && best.ev >= MIN_EDGE ? 'value' : 'likely'} pick={best} book={book} onAdd={onAdd} note={note} proof={proven(bt, best.key, best.q)} />
+            <PickBox kind="likely" pick={best} book={book} onAdd={onAdd} note={note} proof={proven(bt, best.key, best.q)} />
             {top.length > 1 && (
               <ol className="mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-white/[0.02]" aria-label={`Apostas 2 a ${top.length}`}>
                 {top.slice(1).map((p, i) => (
-                  <PickRow key={p.key} rank={i + 2} pick={p} book={book} value={prefs.value} onAdd={onAdd} />
+                  <PickRow key={p.key} rank={i + 2} pick={p} book={book} onAdd={onAdd} />
                 ))}
               </ol>
             )}
@@ -920,26 +902,6 @@ function TopPicks({
         </div>
       )}
     </div>
-  );
-}
-
-/** Estado do modo valor por cima do Top 5: muda logo ao ligar/desligar nas definições e diz o que isso fez neste jogo. */
-function ValueStatus({ on, count, hasOdds, loading, book }: { on: boolean; count: number; hasOdds: boolean; loading: boolean; book: string }) {
-  const [tone, text] = !on
-    ? (['off', 'Value bets desligado: Top ordenado só pela probabilidade comprovada.'] as const)
-    : loading
-      ? (['warn', 'Value bets ligado · a carregar odds…'] as const)
-      : !hasOdds
-        ? (['warn', `Value bets ligado, mas a ${book} ainda não tem odds para este jogo: o Top fica pela probabilidade.`] as const)
-        : count
-          ? (['on', `Value bets ligado: ${count === 1 ? '1 mercado paga' : `${count} mercados pagam`} acima do justo e ${count === 1 ? 'vem' : 'vêm'} primeiro.`] as const)
-          : (['warn', `Value bets ligado, mas nenhum mercado (com estes filtros) paga ${plainPct(MIN_EDGE * 100)} acima do justo neste jogo.`] as const);
-  const cls = tone === 'on' ? 'border-win/30 bg-win-soft text-win' : tone === 'warn' ? 'border-amber/30 bg-amber-soft text-amber' : 'border-line bg-white/[0.02] text-dim';
-  return (
-    <p role="status" className={`mb-2 flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium leading-snug ${cls}`}>
-      <Icon name="gem" className="mt-px h-3.5 w-3.5 shrink-0" />
-      <span>{text}</span>
-    </p>
   );
 }
 

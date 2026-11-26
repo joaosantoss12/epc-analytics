@@ -499,12 +499,12 @@ export function ExtraTips({
       ]
     : [];
   // Ao vivo as probabilidades são do tempo que falta: o teste às cegas (pré-jogo) não se aplica.
-  const liveHard = prefs.hardcore && c ? pickFrom(liveCands, hl, 1, prefs.value, null) : undefined;
+  const liveHard = prefs.hardcore && c ? pickFrom(liveCands, hl, 1, false, null) : undefined;
   const playerCands: PickCand[] = [
     ...scorerTips.map((t) => withEv({ key: t.key, label: t.label, full: `Marcador: ${t.label}`, q: t.q, odd: t.odd, logo: t.logo, settle: t.settle })),
     ...yellowTips.map((t) => withEv({ key: t.key, label: t.label, full: `Amarelo: ${t.label}`, q: t.q, logo: t.logo, settle: t.settle })),
   ];
-  const playerHard = prefs.hardcore ? pickFrom(playerCands, hl, 1, prefs.value, null) : undefined;
+  const playerHard = prefs.hardcore ? pickFrom(playerCands, hl, 1, false, null) : undefined;
 
   // Histórico: tudo o que aparece fica registado (antes do apito e ao vivo), só com os dados já carregados.
   const id = f.fixture.id;

@@ -8,16 +8,11 @@ export interface TipPrefs {
   minProb: number;
   /** Confiança mínima do motor (0–100; 0 = qualquer). Jogadores não têm confiança e não contam. */
   minConf: number;
-  /**
-   * Conta o valor (odd da casa vs odd justa do modelo) ao escolher. Só pesa nos mercados que a casa cota:
-   * sem odds para todos, a comparação fica desigual, e desligado escolhe só pela probabilidade comprovada.
-   */
-  value: boolean;
   /** Procura odds altas (marcadores, cartões, linhas altas) com alguma confiança. */
   hardcore: boolean;
 }
 
-export const DEFAULT_PREFS: TipPrefs = { minOdd: 1.2, minProb: 0.5, minConf: 0, value: true, hardcore: false };
+export const DEFAULT_PREFS: TipPrefs = { minOdd: 1.2, minProb: 0.5, minConf: 0, hardcore: false };
 export const MIN_ODDS = [1.2, 1.4, 1.6, 1.8, 2];
 export const MIN_PROBS = [0.35, 0.5, 0.6, 0.7];
 /** 58 e 72 são onde a confiança passa a média e a alta. */
@@ -31,7 +26,10 @@ const subs = new Set<() => void>();
 
 function load(): TipPrefs {
   try {
-    return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    // `value` (value bets) saiu: a Previsão escolhe só pela probabilidade comprovada; descarta-se o valor antigo guardado.
+    const { value: _old, ...saved } = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    void _old;
+    return { ...DEFAULT_PREFS, ...saved };
   } catch {
     return DEFAULT_PREFS;
   }

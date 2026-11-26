@@ -5,8 +5,7 @@ import { odd as fmtOdd, plainPct } from '../lib/format';
 import { DEFAULT_PREFS, HARDCORE, isDefault, MIN_CONFS, MIN_ODDS, MIN_PROBS, setTipPrefs, useTipPrefs } from '../lib/tipPrefs';
 import { Icon } from './Icon';
 
-/** `priced` / `total`: quantos mercados deste jogo a casa cota (o valor só é comparável nesses). */
-export function TipSettings({ priced, total }: { priced: number; total: number }) {
+export function TipSettings() {
   const p = useTipPrefs();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -17,7 +16,6 @@ export function TipSettings({ priced, total }: { priced: number; total: number }
     return () => document.removeEventListener('pointerdown', close);
   }, [open]);
   const custom = !isDefault(p);
-  const coverage = total ? priced / total : 0;
 
   return (
     <div ref={box} className="relative ml-auto shrink-0">
@@ -78,28 +76,6 @@ export function TipSettings({ priced, total }: { priced: number; total: number }
             format={(x) => (x ? String(x) : 'Qualquer')}
             custom={{ min: 0, max: 95, decimals: 0 }}
             onPick={(minConf) => setTipPrefs({ minConf })}
-          />
-
-          <Toggle
-            icon="gem"
-            label="Value bets (contar o valor)"
-            on={p.value}
-            onChange={(value) => setTipPrefs({ value })}
-            hint={
-              <>
-                Põe primeiro os mercados em que a odd da casa paga acima da odd justa do modelo. Só funciona nos mercados que a casa cota:{' '}
-                <b className="nums text-fg">
-                  {priced} de {total}
-                </b>{' '}
-                neste jogo.
-                {total === 0 || priced === 0 ? (
-                  <span className="text-amber"> Sem odds da casa neste jogo: ligar ou desligar não muda as tips.</span>
-                ) : (
-                  coverage < 0.5 && <span className="text-amber"> Com poucas odds, a escolha fica sobretudo pela probabilidade.</span>
-                )}
-                {!p.value && ' Desligado: escolhe só pela probabilidade comprovada.'}
-              </>
-            }
           />
 
           <Toggle
