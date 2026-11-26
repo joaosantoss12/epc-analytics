@@ -101,7 +101,7 @@ const RULES = `Regras:
 - Não inventes dados que não estejam no retrato (lesões, notícias, onzes): se não está lá, não existe para ti. Se faltar uma estatística, não a uses.
 - Uma probabilidade muito alta (acima de 90%) quase não paga: evita-a. Uma odd longa não é razão para escolher.
 - "forte" só quando vários sinais apontam no mesmo sentido; "especulativa" quando é uma leitura com pouco apoio mas com sentido.
-- "historico_das_nossas_tips" (quando vem no retrato) é o resultado real das tips que esta app já sugeriu nesses mercados (acerto e ROI liquidados, nesta liga ou no total). Evita os mercados marcados "a perder dinheiro de forma consistente" ou "acerta menos do que prevê", a não ser que os sinais deste jogo sejam fortes e o digas na razão; nesses casos nunca uses "forte". Um mercado "a dar lucro" é só um desempate, nunca razão sozinha.
+- "historico_das_nossas_tips" (quando vem no retrato) é o resultado real das TUAS tips anteriores (só as da IA, não as do motor) nesses mercados (acerto e ROI liquidados, nesta liga ou no total). Evita os mercados marcados "a perder dinheiro de forma consistente" ou "acerta menos do que prevê", a não ser que os sinais deste jogo sejam fortes e o digas na razão; nesses casos nunca uses "forte". Um mercado "a dar lucro" é só um desempate, nunca razão sozinha.
 - Se nada te convencer, devolve a lista vazia e explica porquê na leitura. É melhor nada do que uma aposta forçada.
 - Português de Portugal: "equipa", "golo", "guarda-redes", "remate", "relvado" (nunca "time", "gol", "goleiro", "chute", "gramado").`;
 
@@ -764,7 +764,7 @@ Deno.serve(async (req) => {
   if (!Number.isInteger(fixture) || !okMinute || !options || !snapshot || snapshot.length > MAX_SNAPSHOT) return json({ error: 'Pedido inválido.' }, 400);
   /** `fresh`: reanalisar mesmo que já haja análise igual guardada (gasta a análise do dia). */
   const fresh = body.fresh === true;
-  // Histórico real das tips da app nestes mercados (motor e IA, nunca as apostas dos utilizadores), no retrato.
+  // Histórico real das tips da própria IA nestes mercados (nunca as do motor nem as apostas dos utilizadores), no retrato.
   const league = Number.isInteger(body.league) && (body.league as number) > 0 ? (body.league as number) : null;
   try {
     const hist = await perfLines(mode !== 'pre', league, options.map((o) => o.k));

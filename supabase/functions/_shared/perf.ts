@@ -1,5 +1,6 @@
 // Histórico real das tips sugeridas pela app (tabela `ledger_perf`, migração 0029): acerto e ROI por mercado, por liga e
-// no total, só das tips do motor e da IA (nunca as apostas dos utilizadores). A IA recebe isto no retrato do jogo.
+// no total. A IA recebe aqui SÓ o histórico das tips dela (nunca o do motor, nunca as apostas dos utilizadores):
+// o motor e a IA escolhem tips diferentes e cada um aprende com as suas (o motor lê os scopes motor-* no cliente).
 import { admin } from './apifootball.ts';
 
 /** Igual a `marketFamily` do motor (src/lib/engine.ts). */
@@ -80,13 +81,13 @@ const signed = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(Math.round(x * 
 
 /**
  * Linhas como "as nossas tips de cantos mais nesta liga: 41% de acerto em 120 (previsto 55%), ROI −12%" para os
- * mercados da lista. Usa o histórico da IA (pré ou ao vivo) e, sem amostra, o do motor no mesmo momento. A linha da
+ * mercados da lista. Usa só o histórico da IA (pré ou ao vivo); sem amostra da IA, não diz nada. A linha da
  * liga ganha à geral; só entra quem tem pelo menos 50 tips liquidadas (já filtrado na tabela).
  */
 export async function perfLines(live: boolean, league: number | null, keys: string[]): Promise<string[]> {
   const groups = [...new Set(keys.map(marketGroup))];
   if (!groups.length) return [];
-  const scopes = live ? ['ia-live', 'motor-live'] : ['ia-pre', 'motor-pre'];
+  const scopes = live ? ['ia-live'] : ['ia-pre'];
   const leagues = league ? [0, league] : [0];
   const { data, error } = await admin
     .from('ledger_perf')
@@ -103,7 +104,7 @@ export async function perfLines(live: boolean, league: number | null, keys: stri
       const mine = rows.filter((r) => r.scope === scope && r.grp === g);
       const r = mine.find((x) => league && x.league === league) ?? mine.find((x) => x.league === 0);
       if (!r) continue;
-      const who = scope.startsWith('ia') ? 'as nossas tips da IA' : 'as tips do nosso motor';
+      const who = 'as tuas tips';
       const where = r.league ? 'nesta liga' : 'em todas as ligas';
       const roi = r.roi != null && r.n_odd >= 50 ? `, ROI ${signed(r.roi)} em ${r.n_odd} com odd` : '';
       const gap = r.hit - r.avg_q;
