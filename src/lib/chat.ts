@@ -43,7 +43,15 @@ export interface ChatMsg {
   favorite_team: string | null;
   favorite_league: string | null;
   is_admin: boolean;
+  reactions?: ChatReaction[];
 }
+
+export interface ChatReaction {
+  e: string;
+  n: number;
+  mine: boolean;
+}
+export const REACTIONS = ['🔥', '💰', '👍', '👎', '😂'] as const;
 
 export async function chatFeed(room: ChatRoom, opts: { before?: number; after?: number; limit?: number } = {}) {
   const { data, error } = await supabase.rpc('chat_feed', {
@@ -62,24 +70,40 @@ const friendly = (m: string) =>
 export async function chatSend(room: ChatRoom, content: { body?: string; tip?: ChatTip }) {
   const { error } = await supabase.from('chat_messages').insert({ room, body: content.body ?? null, tip: content.tip ?? null });
   if (error) throw new Error(friendly(error.message));
-  ping(room);
+  ping(room, {});
 }
 
 export async function chatDelete(id: number, room: ChatRoom) {
-  const { error } = await supabase.from('chat_messages').delete().eq('id', id);
+  const { data, error } = await supabase.rpc('chat_delete', { p_id: id });
   if (error) throw new Error(error.message);
-  ping(room, id);
+  if (!data) throw new Error('Não foi possível apagar esta mensagem.');
+  ping(room, { deleted: id });
+}
+
+/** Liga/desliga uma reação e devolve as reações atualizadas da mensagem. */
+export async function chatReact(id: number, emoji: string, room: ChatRoom) {
+  const { data, error } = await supabase.rpc('chat_react', { p_id: id, p_emoji: emoji });
+  if (error) throw new Error(/apagada/i.test(error.message) ? 'Esta mensagem foi apagada.' : error.message);
+  ping(room, { react: id });
+  return (data ?? []) as ChatReaction[];
+}
+
+export async function chatReacts(ids: number[]) {
+  const { data, error } = await supabase.rpc('chat_reacts', { p_ids: ids });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as { id: number; reactions: ChatReaction[] }[];
 }
 
 // --- Canal de avisos (Broadcast) ---
-type Ping = { room: ChatRoom; deleted?: number };
+type Ping = { room: ChatRoom; deleted?: number; react?: number };
 const listeners = new Set<(p: Ping) => void>();
 let channel: ReturnType<typeof supabase.channel> | null = null;
 let users = 0;
 
-function ping(room: ChatRoom, deleted?: number) {
-  const p: Ping = deleted ? { room, deleted } : { room };
-  listeners.forEach((f) => f(p));
+function ping(room: ChatRoom, extra: { deleted?: number; react?: number }) {
+  const p: Ping = { room, ...extra };
+  // Quem reage já tem as reações novas: só os outros precisam de as pedir.
+  if (!extra.react) listeners.forEach((f) => f(p));
   channel?.send({ type: 'broadcast', event: 'ping', payload: p }).catch(() => null);
 }
 

@@ -7,15 +7,19 @@ import { useData } from '../context/DataContext';
 import {
   chatDelete,
   chatFeed,
+  chatReact,
+  chatReacts,
   chatSend,
   chatTime,
   chatUi,
   linkFixtures,
   lisbonDay,
   onChatPing,
+  REACTIONS,
   tipFromBet,
   useChatUi,
   type ChatMsg,
+  type ChatReaction,
   type ChatRoom,
   type ChatTip,
   type ChatTipLeg,
@@ -107,6 +111,7 @@ function useFeed(room: ChatRoom, active: boolean) {
   }, [room]);
 
   const drop = useCallback((id: number) => setMsgs((x) => x?.filter((m) => m.id !== id) ?? x), []);
+  const setReactions = useCallback((id: number, reactions: ChatReaction[]) => setMsgs((x) => x?.map((m) => (m.id === id ? { ...m, reactions } : m)) ?? x), []);
 
   useEffect(() => {
     if (!active) return;
@@ -123,13 +128,21 @@ function useFeed(room: ChatRoom, active: boolean) {
       onChatPing((p) => {
         if (p.room !== room) return;
         if (p.deleted) return drop(p.deleted);
+        if (p.react) {
+          const id = p.react;
+          if (ref.current?.some((m) => m.id === id))
+            void chatReacts([id])
+              .then((rows) => rows[0] && setReactions(id, rows[0].reactions))
+              .catch(() => null);
+          return;
+        }
         if (active) void newer();
         else stale.current = true;
       }),
-    [room, active, newer, drop],
+    [room, active, newer, drop, setReactions],
   );
 
-  return { msgs, more, err, older, drop };
+  return { msgs, more, err, older, drop, setReactions };
 }
 
 /** Jogos das tips com o estado mais recente: lista ao vivo (partilhada, 60s no servidor) e os jogos do dia. */
@@ -428,6 +441,22 @@ function Messages({
     }
   }
 
+  async function react(m: ChatMsg, emoji: string) {
+    // Mostra logo a mudança e depois acerta com o que a base de dados devolve.
+    const cur = m.reactions ?? [];
+    const had = cur.find((x) => x.e === emoji);
+    const guess = had
+      ? cur.map((x) => (x.e === emoji ? { ...x, n: x.n + (x.mine ? -1 : 1), mine: !x.mine } : x)).filter((x) => x.n > 0)
+      : [...cur, { e: emoji, n: 1, mine: true }];
+    feed.setReactions(m.id, guess);
+    try {
+      feed.setReactions(m.id, await chatReact(m.id, emoji, room));
+    } catch (e) {
+      feed.setReactions(m.id, cur);
+      alert((e as Error).message);
+    }
+  }
+
   return (
     <div
       ref={box}
@@ -463,7 +492,15 @@ function Messages({
         room === 'chat' ? (
           <TextMsg key={m.id} m={m} mine={m.user_id === uid} canDelete={m.user_id === uid || admin} onDelete={() => remove(m)} />
         ) : (
-          <TipMsg key={m.id} m={m} fresh={fresh} canDelete={m.user_id === uid || admin} onDelete={() => remove(m)} onGame={onGame} />
+          <TipMsg
+            key={m.id}
+            m={m}
+            fresh={fresh}
+            canDelete={m.user_id === uid || admin}
+            onDelete={() => remove(m)}
+            onGame={onGame}
+            onReact={(e) => react(m, e)}
+          />
         ),
       )}
     </div>
@@ -513,7 +550,21 @@ function TextMsg({ m, mine, canDelete, onDelete }: { m: ChatMsg; mine: boolean; 
   );
 }
 
-function TipMsg({ m, fresh, canDelete, onDelete, onGame }: { m: ChatMsg; fresh: Map<number, Fixture>; canDelete: boolean; onDelete: () => void; onGame: (f: Fixture) => void }) {
+function TipMsg({
+  m,
+  fresh,
+  canDelete,
+  onDelete,
+  onGame,
+  onReact,
+}: {
+  m: ChatMsg;
+  fresh: Map<number, Fixture>;
+  canDelete: boolean;
+  onDelete: () => void;
+  onGame: (f: Fixture) => void;
+  onReact: (emoji: string) => void;
+}) {
   const [info, setInfo] = useState(false);
   if (!m.tip) return null;
   return (
@@ -539,7 +590,56 @@ function TipMsg({ m, fresh, canDelete, onDelete, onGame }: { m: ChatMsg; fresh: 
       </header>
       {info && m.tip.note && <p className="mt-1.5 whitespace-pre-wrap break-words rounded-lg bg-amber-soft/50 px-2 py-1.5 text-xs text-fg">{m.tip.note}</p>}
       <TipBody tip={m.tip} fresh={fresh} onGame={onGame} />
+      <Reactions list={m.reactions ?? []} onReact={onReact} />
     </article>
+  );
+}
+
+function Reactions({ list, onReact }: { list: ChatReaction[]; onReact: (emoji: string) => void }) {
+  const [pick, setPick] = useState(false);
+  const chip = 'inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber';
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+      {list.map((r) => (
+        <button
+          key={r.e}
+          type="button"
+          onClick={() => onReact(r.e)}
+          aria-pressed={r.mine}
+          aria-label={`${r.e} ${r.n}${r.mine ? ' (a tua reação, toca para tirar)' : ''}`}
+          className={`${chip} ${r.mine ? 'bg-amber-soft text-amber ring-1 ring-inset ring-amber/40' : 'bg-white/[0.05] text-sub hover:bg-white/[0.09]'}`}
+        >
+          <span className="text-sm leading-none">{r.e}</span>
+          <span className="nums font-semibold">{r.n}</span>
+        </button>
+      ))}
+      {pick ? (
+        <span className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.05] px-1 ring-1 ring-inset ring-line">
+          {REACTIONS.map((e) => (
+            <button
+              key={e}
+              type="button"
+              aria-label={`Reagir com ${e}`}
+              onClick={() => {
+                setPick(false);
+                onReact(e);
+              }}
+              className="grid h-7 w-7 place-items-center rounded-full text-base leading-none transition-transform hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+            >
+              {e}
+            </button>
+          ))}
+          <button type="button" aria-label="Fechar reações" onClick={() => setPick(false)} className="grid h-7 w-6 place-items-center text-dim hover:text-fg">
+            <Icon name="x" className="h-3 w-3" />
+          </button>
+        </span>
+      ) : (
+        <button type="button" onClick={() => setPick(true)} aria-label="Adicionar reação" title="Reagir" className={`${chip} bg-white/[0.03] text-dim hover:bg-white/[0.08] hover:text-fg`}>
+          <Icon name="plus" className="h-3 w-3" />
+          <span className="text-sm leading-none">🔥</span>
+        </button>
+      )}
+    </div>
   );
 }
 

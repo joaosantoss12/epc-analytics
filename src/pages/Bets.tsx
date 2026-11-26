@@ -231,6 +231,9 @@ export default function Bets() {
                       onChange={(e) => setSelected(e.target.checked ? new Set(rows.slice(0, limit).map((b) => b.id)) : new Set())}
                     />
                   </th>
+                  <th className="w-10 px-1 py-3">
+                    <span className="sr-only">Ações</span>
+                  </th>
                   <th className="p-3">Data</th>
                   <th className="p-3">Jogo</th>
                   <th className="p-3">Mercado</th>
@@ -239,9 +242,6 @@ export default function Bets() {
                   <th className="p-3">Casa</th>
                   <th className="p-3">Resultado</th>
                   <th className="p-3 text-right">Lucro</th>
-                  <th className="w-12 p-3">
-                    <span className="sr-only">Ações</span>
-                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -249,6 +249,7 @@ export default function Bets() {
                   mov ? (
                     <tr key={`m-${mov.id}`} className="border-b border-line/60 bg-white/[0.015]">
                       <td className="p-3" />
+                      <td className="px-1 py-3" />
                       <td className="whitespace-nowrap p-3 text-sub">{fmtDate(mov.happened_on)}</td>
                       <td colSpan={6} className="p-3">
                         <span className={`mr-2 rounded-md px-2 py-0.5 text-xs font-semibold ${mov.kind === 'withdraw' ? 'bg-loss-soft text-loss' : 'bg-win-soft text-win'}`}>
@@ -260,7 +261,6 @@ export default function Bets() {
                         {mov.kind === 'withdraw' ? '−' : '+'}
                         {money(mov.amount, profile)}
                       </td>
-                      <td className="p-3" />
                     </tr>
                   ) : (
                   <tr
@@ -273,6 +273,21 @@ export default function Bets() {
                     className={`cursor-pointer border-b border-line/60 transition-colors ${MOMENT_STYLE[b.moment].row}`}>
                     <td className={`p-3 ${MOMENT_STYLE[b.moment].stripe}`} onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" className="accent-amber" checked={selected.has(b.id)} onChange={() => toggle(b.id)} />
+                    </td>
+                    <td className="px-1 py-1.5">
+                      <button
+                        type="button"
+                        aria-label="Opções da aposta"
+                        title="Opções (resultado, cashout, editar, partilhar…)"
+                        className="grid h-9 w-9 place-items-center rounded-lg text-dim transition-colors hover:bg-white/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const r = e.currentTarget.getBoundingClientRect();
+                          openMenu(b, r.left, r.bottom + 4);
+                        }}
+                      >
+                        <Icon name="menu" className="h-4 w-4" />
+                      </button>
                     </td>
                     <td className="whitespace-nowrap p-3 text-sub">{fmtDate(b.event_date)}</td>
                     <td className="max-w-[260px] p-3">
@@ -295,21 +310,6 @@ export default function Bets() {
                       <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[b.status]}`}>{STATUS_LABEL[b.status]}</span>
                     </td>
                     <td className={`nums p-3 text-right font-semibold ${toneOf(b.profit)}`}>{b.status === 'pending' ? '—' : signed(b.profit, profile)}</td>
-                    <td className="py-1.5 pl-1 pr-2 text-right">
-                      <button
-                        type="button"
-                        aria-label="Opções da aposta"
-                        title="Opções (resultado, cashout, editar, partilhar…)"
-                        className="grid h-9 w-9 place-items-center rounded-lg text-dim transition-colors hover:bg-white/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const r = e.currentTarget.getBoundingClientRect();
-                          openMenu(b, r.right - 224, r.bottom + 4);
-                        }}
-                      >
-                        <Icon name="menu" className="h-4 w-4" />
-                      </button>
-                    </td>
                   </tr>
                   ),
                 )}
@@ -397,22 +397,24 @@ function BetCard({ b, onOpen, onMenu }: { b: Bet; onOpen: () => void; onMenu: (x
       {...press.handlers}
       className={`card w-full cursor-pointer select-none p-4 text-left [-webkit-touch-callout:none] ${MOMENT_STYLE[b.moment].row} ${MOMENT_STYLE[b.moment].stripe}`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <BetMatch b={b} className="font-semibold" />
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          aria-label="Ações rápidas"
+          className="-ml-2 grid h-9 w-9 shrink-0 place-items-center rounded-lg text-dim hover:bg-white/[0.06] hover:text-fg"
+          onClick={(e) => {
+            e.stopPropagation();
+            const r = e.currentTarget.getBoundingClientRect();
+            onMenu(r.left, r.bottom + 4);
+          }}
+        >
+          <Icon name="menu" className="h-4 w-4" />
+        </button>
+        <span className="min-w-0 flex-1">
+          <BetMatch b={b} className="font-semibold" />
+        </span>
         <span className="flex shrink-0 items-center gap-1">
           <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[b.status]}`}>{STATUS_LABEL[b.status]}</span>
-          <button
-            type="button"
-            aria-label="Ações rápidas"
-            className="-mr-2 grid h-9 w-9 place-items-center rounded-lg text-dim hover:bg-white/[0.06] hover:text-fg"
-            onClick={(e) => {
-              e.stopPropagation();
-              const r = e.currentTarget.getBoundingClientRect();
-              onMenu(r.right - 224, r.bottom + 4);
-            }}
-          >
-            <Icon name="menu" className="h-4 w-4" />
-          </button>
         </span>
       </div>
       {!!b.legs?.length && <LegsList legs={b.legs} />}
