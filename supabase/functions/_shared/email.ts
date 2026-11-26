@@ -9,6 +9,68 @@ export interface Mail {
   text: string;
 }
 
+export interface Attachment {
+  filename: string;
+  /** Conteúdo em base64. */
+  content: string;
+}
+
+export interface BulkMail {
+  bcc: string[];
+  subject: string;
+  html: string;
+  text: string;
+  attachments?: Attachment[];
+}
+
+/** Por onde sai o email: SMTP (Gmail…), Resend com domínio próprio, ou Resend de teste (só chega ao dono da conta Resend). */
+export const emailVia = () =>
+  Deno.env.get('SMTP_USER') && Deno.env.get('SMTP_PASS') ? 'smtp' : Deno.env.get('RESEND_API_KEY') ? (Deno.env.get('EMAIL_FROM') ? 'resend' : 'resend-test') : null;
+
+/**
+ * Um email para muita gente, sempre em BCC (ninguém vê os endereços dos outros). Vai em lotes (a Resend aceita 50
+ * destinatários por email; o Gmail ~100). O "Para" é o próprio remetente. Devolve quantos lotes falharam e porquê.
+ */
+export async function sendBulk(m: BulkMail, batch = 45): Promise<{ sent: number; failed: string[] }> {
+  const user = Deno.env.get('SMTP_USER');
+  const pass = Deno.env.get('SMTP_PASS');
+  const name = Deno.env.get('EMAIL_NAME') || 'EPC Analytics';
+  const key = Deno.env.get('RESEND_API_KEY');
+  const failed: string[] = [];
+  let sent = 0;
+  const t = user && pass ? nodemailer.createTransport({ host: Deno.env.get('SMTP_HOST') || 'smtp.gmail.com', port: 465, secure: true, auth: { user, pass } }) : null;
+  const from = t ? Deno.env.get('EMAIL_FROM') || user! : Deno.env.get('EMAIL_FROM') || 'onboarding@resend.dev';
+  for (let i = 0; i < m.bcc.length; i += batch) {
+    const bcc = m.bcc.slice(i, i + batch);
+    try {
+      if (t) {
+        await t.sendMail({
+          from: `"${name}" <${from}>`,
+          to: from,
+          bcc,
+          subject: m.subject,
+          html: m.html,
+          text: m.text,
+          attachments: (m.attachments ?? []).map((a) => ({ filename: a.filename, content: a.content, encoding: 'base64' })),
+        });
+      } else if (key) {
+        const r = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ from: `${name} <${from}>`, to: [from], bcc, subject: m.subject, html: m.html, text: m.text, attachments: m.attachments?.length ? m.attachments : undefined }),
+        });
+        if (!r.ok) throw new Error(`Resend ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      } else throw new Error('Envio de email não configurado.');
+      sent += bcc.length;
+    } catch (e) {
+      failed.push(`lote ${i / batch + 1} (${bcc.length}): ${(e as Error).message}`);
+    }
+    // A Resend aceita ~2 pedidos por segundo.
+    if (i + batch < m.bcc.length) await new Promise((r) => setTimeout(r, 600));
+  }
+  return { sent, failed };
+}
+
 export const emailReady = () => Boolean((Deno.env.get('SMTP_USER') && Deno.env.get('SMTP_PASS')) || Deno.env.get('RESEND_API_KEY'));
 
 export async function sendEmail(m: Mail): Promise<boolean> {

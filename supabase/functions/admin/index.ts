@@ -5,6 +5,8 @@
 //   (saldo que não renova: ai_add soma já ao saldo, ai_bonus fixa-o; gastam-se depois das do plano do dia)
 // { action: 'extend', plan: 'pro'|'master'|'elite'|'all', hours } → soma tempo a todos os planos ativos desse plano
 //   (subscrições do Stripe: a próxima cobrança passa para depois, com trial_end; o resto: pro_until + horas)
+// { action: 'email', ids, subject, body, attachments? } → email para essas contas, sempre em BCC (texto simples com
+//                                                    quebras de linha; anexos em base64, até 8 MB no total)
 // { action: 'prices' }                             → preços em vigor (sem cache)
 // { action: 'set-price', plan, period, eur, was? }    → novo preço no Stripe (eur null = tira de venda)
 // { action: 'premium' }                           → apostas premium (últimas 60, com nº de compras) e o preço
@@ -13,6 +15,7 @@
 // { action: 'premium-price', eur }                → preço da aposta premium
 import { admin, cors, json } from '../_shared/apifootball.ts';
 import { authUser } from '../_shared/auth.ts';
+import { emailVia, sendBulk, type Attachment } from '../_shared/email.ts';
 import { DEFAULT_PRICE, PRICE_KEY, premiumPrice } from '../_shared/premium.ts';
 import { isStakely, PERIODS, PLANS, planPrices, PRICES_KEY, setPlanPrice, stripe, stripeReady, type Period, type Plan, type Sub } from '../_shared/stripe.ts';
 
@@ -90,6 +93,29 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.from('profiles').update(patch).eq('id', id).select(FIELDS).single();
       if (error) throw error;
       return json({ user: { ...data, stripe: Boolean(data.stripe_customer_id), stripe_customer_id: undefined } });
+    }
+
+    if (body.action === 'email') {
+      const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+      const subject = String(body.subject ?? '').trim().slice(0, 200);
+      const text = String(body.body ?? '').trim().slice(0, 20000);
+      const atts = (Array.isArray(body.attachments) ? body.attachments : []) as Attachment[];
+      if (!ids.length) return json({ error: 'Sem destinatários.' }, 400);
+      if (!subject || !text) return json({ error: 'Escreve o assunto e a mensagem.' }, 400);
+      if (atts.some((a) => typeof a?.filename !== 'string' || typeof a?.content !== 'string')) return json({ error: 'Anexo inválido.' }, 400);
+      if (atts.reduce((s, a) => s + a.content.length * 0.75, 0) > 8 * 1024 * 1024) return json({ error: 'Os anexos passam de 8 MB.' }, 400);
+      const via = emailVia();
+      if (!via) return json({ error: 'O envio de email não está configurado (SMTP ou Resend).' }, 400);
+      const accs = await accounts();
+      const want = new Set(ids);
+      const to = [...new Set([...accs].filter(([id, a]) => want.has(id) && /@/.test(a.email)).map(([, a]) => a.email.toLowerCase()))];
+      if (!to.length) return json({ error: 'Nenhuma destas contas tem email.' }, 400);
+      const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.6;color:#111">${esc(text)
+        .replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}">${u}</a>`)
+        .replace(/\n/g, '<br>')}</div>`;
+      const r = await sendBulk({ bcc: to, subject, html, text, attachments: atts.map((a) => ({ filename: a.filename.slice(0, 120), content: a.content })) });
+      return json({ ...r, total: to.length, via });
     }
 
     if (body.action === 'extend') {

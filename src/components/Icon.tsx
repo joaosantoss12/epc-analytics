@@ -173,6 +173,8 @@ const PATHS = {
   ),
   logout: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  mail: <path d="M3 6h18v12H3zM3 7l9 6 9-6" />,
+  copy: <path d="M9 9h11v11H9zM5 15H4V4h11v1" />,
   download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
   save: (
     <>

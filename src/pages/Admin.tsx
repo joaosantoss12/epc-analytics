@@ -7,7 +7,7 @@ import { useLongPress } from '../components/BetMenu';
 import { useFilter } from '../lib/persist';
 import { PageHeader, PlanBadge, Segmented, SkeletonList } from '../components/ui';
 import { useData } from '../context/DataContext';
-import { adminExtend, adminPrices, adminSetPrice, adminSetTrialDays, adminSetUser, adminTrialDays, adminUsers, type AdminUser } from '../lib/admin';
+import { adminEmail, adminExtend, adminPrices, adminSetPrice, adminSetTrialDays, adminSetUser, adminTrialDays, adminUsers, type AdminUser } from '../lib/admin';
 import { PERIOD_MONTHS, type BillingPeriod, type PlanPrice } from '../lib/billing';
 import { PLAN_NAME, type PaidPlan } from '../lib/types';
 import { SupportThread } from '../components/SupportThread';
@@ -190,7 +190,143 @@ function ExtendPlan({ onDone }: { onDone: () => void }) {
   );
 }
 
+const fileB64 = (f: File) =>
+  new Promise<string>((ok, bad) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(',')[1] ?? '');
+    r.onerror = () => bad(new Error(`Não deu para ler ${f.name}.`));
+    r.readAsDataURL(f);
+  });
+const MAX_ATT = 8 * 1024 * 1024;
+const fmtSize = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
+
+/** Email para as contas filtradas: sempre em BCC (ninguém vê os endereços dos outros), com assunto, texto e anexos. */
+function EmailUsers({ users, onClose }: { users: AdminUser[]; onClose: () => void }) {
+  const withMail = users.filter((u) => u.email);
+  const [subject, setSubject] = useState('');
+  const [body, setBody] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const size = files.reduce((s, f) => s + f.size, 0);
+  const n = withMail.length;
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(withMail.map((u) => u.email).join(', '));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setMsg({ ok: false, text: 'Não deu para copiar.' });
+    }
+  }
+
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || !subject.trim() || !body.trim() || !n || size > MAX_ATT) return;
+    if (!window.confirm(`Enviar "${subject.trim()}" a ${n} ${n === 1 ? 'pessoa' : 'pessoas'} (em BCC)?`)) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const atts = await Promise.all(files.map(async (f) => ({ filename: f.name, content: await fileB64(f) })));
+      const r = await adminEmail(
+        withMail.map((u) => u.id),
+        subject.trim(),
+        body,
+        atts,
+      );
+      const test = r.via === 'resend-test' ? ' Atenção: a Resend está em modo de teste (sem domínio verificado), só chega ao email da conta Resend.' : '';
+      setMsg({
+        ok: !r.failed.length && r.via !== 'resend-test',
+        text: `Enviado a ${r.sent} de ${r.total}.${r.failed.length ? ` Falhou: ${r.failed.slice(0, 2).join('; ')}` : ''}${test}`,
+      });
+    } catch (e2) {
+      setMsg({ ok: false, text: (e2 as Error).message });
+    }
+    setBusy(false);
+  }
+
+  return (
+    <Modal title="Enviar email" onClose={onClose}>
+      <form className="space-y-4" onSubmit={send}>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-3 text-sm">
+          <span>
+            <b>{n}</b> {n === 1 ? 'destinatário' : 'destinatários'} <span className="text-sub">(em BCC: ninguém vê os outros)</span>
+            {users.length > n && <span className="text-dim"> · {users.length - n} sem email</span>}
+          </span>
+          <button type="button" className="btn-ghost btn-sm min-h-[40px]" onClick={copy} disabled={!n}>
+            <Icon name="copy" className="h-4 w-4" /> {copied ? 'Copiado' : 'Copiar emails'}
+          </button>
+        </div>
+        <div>
+          <label htmlFor="mail-subject" className="label">
+            Assunto
+          </label>
+          <input id="mail-subject" className="input w-full" maxLength={200} value={subject} onChange={(e) => setSubject(e.target.value)} required />
+        </div>
+        <div>
+          <label htmlFor="mail-body" className="label">
+            Mensagem
+          </label>
+          <textarea id="mail-body" className="input min-h-[180px] w-full resize-y text-base sm:text-sm" maxLength={20000} value={body} onChange={(e) => setBody(e.target.value)} required />
+          <p className="mt-1 text-xs text-dim">Texto simples: as quebras de linha mantêm-se e os links ficam clicáveis.</p>
+        </div>
+        <div>
+          <label htmlFor="mail-files" className="label">
+            Anexos <span className="text-dim">(até 8 MB no total)</span>
+          </label>
+          <input
+            id="mail-files"
+            type="file"
+            multiple
+            className="block w-full text-sm text-sub file:mr-3 file:min-h-[40px] file:rounded-lg file:border-0 file:bg-amber/10 file:px-3 file:font-semibold file:text-amber"
+            onChange={(e) => {
+              const add = [...(e.target.files ?? [])];
+              setFiles((f) => [...f, ...add.filter((a) => !f.some((x) => x.name === a.name && x.size === a.size))]);
+              e.target.value = '';
+            }}
+          />
+          {files.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {files.map((f) => (
+                <li key={f.name + f.size} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-1.5 text-sm">
+                  <span className="truncate">
+                    {f.name} <span className="text-dim">· {fmtSize(f.size)}</span>
+                  </span>
+                  <button type="button" className="min-h-[36px] px-2 text-xs font-semibold text-loss" onClick={() => setFiles((x) => x.filter((y) => y !== f))} aria-label={`Tirar ${f.name}`}>
+                    Tirar
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {size > MAX_ATT && (
+            <p role="alert" className="mt-1 text-xs text-loss">
+              Os anexos têm {fmtSize(size)}: o máximo é 8 MB.
+            </p>
+          )}
+        </div>
+        {msg && (
+          <p role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-win' : 'text-loss'}`}>
+            {msg.text}
+          </p>
+        )}
+        <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+          <button type="button" className="btn-ghost min-h-[44px]" onClick={onClose}>
+            Fechar
+          </button>
+          <button type="submit" className="btn-primary min-h-[44px] px-5" disabled={busy || !n || !subject.trim() || !body.trim() || size > MAX_ATT}>
+            {busy ? 'A enviar…' : `Enviar a ${n}`}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 function Users() {
+  const [mailing, setMailing] = useState(false);
   const [tick, setTick] = useState(0);
   const [q, setQ] = useState('');
   const [all, setAll] = useState<AdminUser[] | null>(null);
@@ -333,7 +469,20 @@ function Users() {
           {err}
         </p>
       )}
-      {all && <p className="text-xs text-dim">{filtered.length === 1 ? '1 utilizador' : `${filtered.length} utilizadores`}{filtered.length > (list?.length ?? 0) ? ` · a mostrar ${list?.length}` : ''}</p>}
+      {all && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-dim">
+            {filtered.length === 1 ? '1 utilizador' : `${filtered.length} utilizadores`}
+            {filtered.length > (list?.length ?? 0) ? ` · a mostrar ${list?.length}` : ''}
+          </p>
+          {filtered.length > 0 && (
+            <button type="button" className="btn-ghost btn-sm min-h-[40px]" onClick={() => setMailing(true)}>
+              <Icon name="mail" className="h-4 w-4" /> Enviar email a estes {filtered.length}
+            </button>
+          )}
+        </div>
+      )}
+      {mailing && <EmailUsers users={filtered} onClose={() => setMailing(false)} />}
       {!list && !err ? (
         <SkeletonList rows={4} />
       ) : list?.length === 0 ? (

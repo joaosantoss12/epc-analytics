@@ -35,6 +35,10 @@ export const adminSetUser = (id: string, patch: { is_admin?: boolean; plan?: Pai
   call<{ user: AdminUser }>({ action: 'set-user', id, ...patch }).then((r) => r.user);
 /** Soma `hours` a todos os planos ativos de `plan` (ou de todos); quem paga no Stripe fica com a cobrança adiada. */
 export const adminExtend = (plan: PaidPlan | 'all', hours: number) => call<{ n: number; stripe: number; failed: string[] }>({ action: 'extend', plan, hours });
+export type MailAttachment = { filename: string; content: string };
+/** Email para estas contas (sempre em BCC). `via`: smtp, resend, ou resend-test (só chega ao dono da conta Resend). */
+export const adminEmail = (ids: string[], subject: string, body: string, attachments: MailAttachment[]) =>
+  call<{ sent: number; total: number; failed: string[]; via: string }>({ action: 'email', ids, subject, body, attachments });
 export const adminPrices = () => call<{ prices: PlanPrice[] }>({ action: 'prices' }).then((r) => r.prices);
 export const adminSetPrice = (plan: PaidPlan, period: BillingPeriod, eur: number | null, was: number | null) =>
   call<{ prices: PlanPrice[] }>({ action: 'set-price', plan, period, eur, was }).then((r) => r.prices);
