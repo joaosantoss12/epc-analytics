@@ -67,15 +67,15 @@ Deno.serve(async (req) => {
     .eq('active', true);
   let rules = (rulesRaw ?? []) as Rule[];
 
-  // Só MASTER, ELITE (ou PRO dado à mão, sem plano) e admins: filtra antes de gastar o pedido ao vivo.
+  // Só MASTER e ELITE (ou plano dado à mão, sem nome): filtra antes de gastar o pedido ao vivo.
   const userIds = [...new Set(rules.map((r) => r.user_id))];
   const { data: profiles } = userIds.length
-    ? await admin.from('profiles').select('id, telegram_chat_id, pro_until, pro_plan, is_admin').in('id', userIds)
+    ? await admin.from('profiles').select('id, telegram_chat_id, pro_until, pro_plan').in('id', userIds)
     : { data: [] };
   const byUser = new Map((profiles ?? []).map((p) => [p.id, p]));
   rules = rules.filter((r) => {
     const p = byUser.get(r.user_id);
-    return p?.is_admin || (p?.pro_until && new Date(p.pro_until) > new Date() && p.pro_plan !== 'pro');
+    return Boolean(p?.pro_until && new Date(p.pro_until) > new Date() && p.pro_plan !== 'pro');
   });
 
   let all: Live[] | null = null;

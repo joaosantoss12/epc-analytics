@@ -40,7 +40,7 @@ export function PlanEnded() {
     return () => clearTimeout(t);
   }, [end, showAt]);
 
-  if (!profile?.onboarded || !until || profile.is_admin) return null;
+  if (!profile?.onboarded || !until) return null;
   const now = Date.now();
   // Só planos que acabaram nos últimos 30 dias (quem já não tem plano há muito tempo não precisa do aviso).
   if (now < showAt || now - end > 30 * DAY) return null;

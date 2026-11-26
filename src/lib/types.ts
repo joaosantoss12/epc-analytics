@@ -53,9 +53,8 @@ export const PLAN_NAME: Record<PaidPlan, string> = { pro: 'PRO', master: 'MASTER
 const RANK: Record<PaidPlan, number> = { pro: 1, master: 2, elite: 3 };
 /** Plano ativo (null = gratuito). */
 export const planOf = (p: Pick<Profile, 'pro_until' | 'pro_plan'> | null | undefined): PaidPlan | null => (isPro(p) ? (p?.pro_plan ?? 'elite') : null);
-/** 0 gratuito, 1 PRO, 2 MASTER, 3 ELITE (admins = 3). Igual a `plan_rank()` na base de dados. */
-export const planRank = (p: Pick<Profile, 'pro_until' | 'pro_plan' | 'is_admin'> | null | undefined) => {
-  if (p?.is_admin) return 3;
+/** 0 gratuito, 1 PRO, 2 MASTER, 3 ELITE. Admins não têm plano automático. Igual a `plan_rank()` na base de dados. */
+export const planRank = (p: Pick<Profile, 'pro_until' | 'pro_plan'> | null | undefined) => {
   const k = planOf(p);
   return k ? RANK[k] : 0;
 };

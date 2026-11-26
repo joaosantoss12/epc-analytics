@@ -39,8 +39,6 @@ const modelsOf = (p: Provider, def: string[]) => {
 /** Principal e reserva (ocupado, recusa ou em baixo → o seguinte). `CLAUDE_MODEL` troca o principal sem novo deploy. */
 const CLAUDE_MODELS = [Deno.env.get('CLAUDE_MODEL') || 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 const USER_DAILY = Number(Deno.env.get('AI_USER_DAILY') ?? 20);
-/** Admins (profiles.is_admin) têm um teto próprio. */
-const ADMIN_DAILY = Number(Deno.env.get('AI_ADMIN_DAILY') ?? 10);
 /** Análises por dia de cada plano pago (PRO ativo sem plano = acesso dado à mão → ELITE). Nunca abaixo do gratuito. */
 const PLAN_DAILY: Record<string, number> = { pro: 1, master: 3, elite: 5 };
 const TOTAL_DAILY = Number(Deno.env.get('AI_DAILY_LIMIT') ?? 5000);
@@ -736,10 +734,10 @@ Deno.serve(async (req) => {
   if (mode === 'force' && !market) return json({ error: 'Pedido inválido.' }, 400);
   const minute = body.minute;
   const uid = user.id;
-  const { data: prof } = await admin.from('profiles').select('is_admin, pro_until, pro_plan, ai_bonus').eq('id', uid).maybeSingle();
+  const { data: prof } = await admin.from('profiles').select('pro_until, pro_plan, ai_bonus').eq('id', uid).maybeSingle();
   const paid = prof?.pro_until && Date.parse(prof.pro_until) > Date.now() ? PLAN_DAILY[prof.pro_plan ?? 'elite'] ?? 0 : 0;
   // + as análises extra dadas à mão no painel de admin.
-  const dailyLimit = (prof?.is_admin ? Math.max(ADMIN_DAILY, USER_DAILY, paid) : Math.max(USER_DAILY, paid)) + (Number(prof?.ai_bonus) || 0);
+  const dailyLimit = Math.max(USER_DAILY, paid) + (Number(prof?.ai_bonus) || 0);
   const usedKey = `ai-usage:${day()}:${uid}`;
   const totalKey = `ai-usage:${day()}`;
   const paidKey = `ai-usage:${day()}:paid`;
