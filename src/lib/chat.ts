@@ -39,6 +39,10 @@ export interface ChatTip {
   /** Quando o servidor a resolveu sozinho. */
   settled_at?: string | null;
   auto?: boolean;
+  /** Resultado posto à mão por um admin (o cron já não mexe). */
+  manual?: boolean;
+  /** Metida por um admin só no histórico (não aparece na lista do chat). */
+  history?: boolean;
 }
 
 export interface ChatMsg {
@@ -88,6 +92,20 @@ export async function chatSend(room: ChatRoom, content: { body?: string; tip?: C
   const { error } = await supabase.from('chat_messages').insert({ room, body: content.body ?? null, tip: content.tip ?? null });
   if (error) throw new Error(friendly(error.message));
   ping(room, {});
+}
+
+/** Admin: mete uma tip no histórico, com a data em que foi dada (não aparece na lista do chat). */
+export async function chatTipAdminAdd(tip: ChatTip, at: string | null) {
+  const { data, error } = await supabase.rpc('chat_tip_admin_add', { p_tip: tip, p_at: at });
+  if (error) throw new Error(error.message);
+  return data as number;
+}
+
+/** Admin: muda o resultado de uma tip (green/red/void/pending). Devolve a tip atualizada. */
+export async function chatTipAdminStatus(id: number, status: 'green' | 'red' | 'void' | 'pending') {
+  const { data, error } = await supabase.rpc('chat_tip_admin_status', { p_id: id, p_status: status });
+  if (error) throw new Error(error.message);
+  return data as ChatTip;
 }
 
 export async function chatDelete(id: number, room: ChatRoom) {

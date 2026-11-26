@@ -14,6 +14,8 @@ import {
   chatRecent,
   chatSend,
   chatTime,
+  chatTipAdminAdd,
+  chatTipAdminStatus,
   chatTipsHistory,
   chatUi,
   linkFixtures,
@@ -538,7 +540,7 @@ export function ChatWidget() {
 
       {ui.draft && <ShareModal draft={ui.draft} canWrite={canWrite} />}
       {pick && <PickBet onClose={() => setPick(false)} />}
-      {history && <TipsHistory onClose={() => setHistory(false)} onGame={setGame} />}
+      {history && <TipsHistory admin={!!profile?.is_admin} onClose={() => setHistory(false)} onGame={setGame} />}
       {game && (
         <Suspense fallback={null}>
           <FixtureModal base={game} onClose={() => setGame(null)} />
@@ -999,7 +1001,9 @@ const tipResult = (t: ChatTip): Exclude<Result, 'all'> =>
   t.status === 'green' || t.status === 'half_green' ? 'green' : t.status === 'red' || t.status === 'half_red' ? 'red' : t.status === 'void' ? 'void' : 'pending';
 const isoDay = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
 
-function TipsHistory({ onClose, onGame }: { onClose: () => void; onGame: (f: Fixture) => void }) {
+function TipsHistory({ admin, onClose, onGame }: { admin: boolean; onClose: () => void; onGame: (f: Fixture) => void }) {
+  const [adding, setAdding] = useState(false);
+  const [reloadN, setReloadN] = useState(0);
   const [range, setRange] = useState<Range>('7');
   const [day, setDay] = useState(() => isoDay(new Date()));
   const [result, setResult] = useState<Result>('all');
@@ -1023,7 +1027,25 @@ function TipsHistory({ onClose, onGame }: { onClose: () => void; onGame: (f: Fix
     return () => {
       alive = false;
     };
-  }, [range, day]);
+  }, [range, day, reloadN]);
+
+  async function setStatus(id: number, st: AdminStatus) {
+    try {
+      const tip = await chatTipAdminStatus(id, st);
+      setRows((l) => l?.map((m) => (m.id === id ? { ...m, tip } : m)) ?? null);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+  async function remove(id: number) {
+    if (!window.confirm('Apagar esta tip do histórico (e do chat)?')) return;
+    try {
+      await chatDelete(id, 'tips');
+      setRows((l) => l?.filter((m) => m.id !== id) ?? null);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
 
   const teams = useMemo(() => [...new Set((rows ?? []).flatMap((m) => m.tip!.legs.flatMap((l) => [l.home, l.away])).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt')), [rows]);
 
@@ -1070,6 +1092,20 @@ function TipsHistory({ onClose, onGame }: { onClose: () => void; onGame: (f: Fix
   return (
     <Modal title="Histórico das tips partilhadas" onClose={onClose} wide>
       <div className="space-y-3">
+        {admin &&
+          (adding ? (
+            <AdminAddTip
+              onClose={() => setAdding(false)}
+              onDone={() => {
+                setAdding(false);
+                setReloadN((n) => n + 1);
+              }}
+            />
+          ) : (
+            <button type="button" className="btn-ghost min-h-[44px] w-full border-dashed" onClick={() => setAdding(true)}>
+              <Icon name="plus" className="h-4 w-4" /> Adicionar tip ao histórico (admin)
+            </button>
+          ))}
         {/* Dia */}
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Período">
           {RANGES.map((r) => (
@@ -1173,7 +1209,14 @@ function TipsHistory({ onClose, onGame }: { onClose: () => void; onGame: (f: Fix
 
         <ul className="space-y-2">
           {list.map((m) => (
-            <HistoryItem key={m.id} m={m} open={open.has(m.id)} onToggle={() => toggle(m.id)} onGame={onGame} />
+            <HistoryItem
+              key={m.id}
+              m={m}
+              open={open.has(m.id)}
+              onToggle={() => toggle(m.id)}
+              onGame={onGame}
+              admin={admin ? { setStatus: (st) => setStatus(m.id, st), remove: () => remove(m.id) } : undefined}
+            />
           ))}
         </ul>
       </div>
@@ -1191,7 +1234,27 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub?:
   );
 }
 
-function HistoryItem({ m, open, onToggle, onGame }: { m: ChatMsg; open: boolean; onToggle: () => void; onGame: (f: Fixture) => void }) {
+type AdminStatus = 'green' | 'red' | 'void' | 'pending';
+const ADMIN_STATUS: { id: AdminStatus; label: string }[] = [
+  { id: 'green', label: 'Green' },
+  { id: 'red', label: 'Red' },
+  { id: 'void', label: 'Anulada' },
+  { id: 'pending', label: 'Pendente' },
+];
+
+function HistoryItem({
+  m,
+  open,
+  onToggle,
+  onGame,
+  admin,
+}: {
+  m: ChatMsg;
+  open: boolean;
+  onToggle: () => void;
+  onGame: (f: Fixture) => void;
+  admin?: { setStatus: (s: AdminStatus) => void; remove: () => void };
+}) {
   const t = m.tip!;
   const res = tipResult(t);
   const st = t.status && t.status !== 'pending' ? t.status : 'pending';
@@ -1222,9 +1285,216 @@ function HistoryItem({ m, open, onToggle, onGame }: { m: ChatMsg; open: boolean;
         <div className="border-t border-line/60 px-3 pb-2">
           <TipBody tip={t} onGame={onGame} />
           {t.note && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-sub">“{t.note}”</p>}
+          {admin && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-2" role="group" aria-label="Resultado (admin)">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-dim">Admin</span>
+              {ADMIN_STATUS.map((s) => (
+                <button key={s.id} type="button" className={`chip ${st === s.id ? 'chip-on' : ''}`} aria-pressed={st === s.id} onClick={() => st !== s.id && admin.setStatus(s.id)}>
+                  {s.label}
+                </button>
+              ))}
+              <button type="button" className="chip ml-auto text-loss" onClick={admin.remove}>
+                <Icon name="trash" className="h-3.5 w-3.5" /> Apagar
+              </button>
+              {t.history && <span className="w-full text-[11px] text-dim">Metida pelo admin: só aparece no histórico.</span>}
+            </div>
+          )}
         </div>
       )}
     </li>
+  );
+}
+
+// --- Admin: meter uma tip no histórico (com data e resultado) ---
+interface LegDraft {
+  home: string;
+  away: string;
+  competition: string;
+  market: string;
+  odd: string;
+  result: '' | 'won' | 'lost' | 'void';
+}
+const emptyLeg = (): LegDraft => ({ home: '', away: '', competition: '', market: '', odd: '', result: '' });
+const LEG_RES: { id: LegDraft['result']; label: string }[] = [
+  { id: '', label: 'Por resolver' },
+  { id: 'won', label: 'Acertou' },
+  { id: 'lost', label: 'Falhou' },
+  { id: 'void', label: 'Anulado' },
+];
+const localNow = () => {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+};
+const toNum = (s: string) => parseFloat(s.replace(',', '.'));
+const BET_TO_TIP: Partial<Record<string, AdminStatus>> = { green: 'green', half_green: 'green', red: 'red', half_red: 'red', void: 'void', pending: 'pending' };
+
+function AdminAddTip({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { bets } = useData();
+  const recent = useMemo(() => [...bets].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 60), [bets]);
+  const [at, setAt] = useState(localNow);
+  const [legs, setLegs] = useState<LegDraft[]>([emptyLeg()]);
+  const [status, setStatus] = useState<'auto' | AdminStatus>('auto');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const odd = legs.reduce((a, l) => a * (toNum(l.odd) || 1), 1);
+  const autoStatus: AdminStatus = legs.some((l) => l.result === 'lost')
+    ? 'red'
+    : legs.every((l) => l.result)
+      ? legs.every((l) => l.result === 'void')
+        ? 'void'
+        : 'green'
+      : 'pending';
+  const final = status === 'auto' ? autoStatus : status;
+  const set = (i: number, patch: Partial<LegDraft>) => setLegs((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
+  function fromBet(id: string) {
+    const b = recent.find((x) => x.id === id);
+    if (!b) return;
+    const t = tipFromBet(b);
+    const st = BET_TO_TIP[b.status] ?? 'pending';
+    setLegs(
+      t.legs.map((l) => ({
+        home: l.home ?? '',
+        away: l.away ?? '',
+        competition: l.competition ?? '',
+        market: l.market ?? '',
+        odd: l.odd ? String(l.odd) : '',
+        result: st === 'green' ? 'won' : st === 'void' ? 'void' : '',
+      })),
+    );
+    setStatus(st === 'pending' ? 'auto' : st);
+    if (b.event_date) setAt(`${b.event_date}T12:00`);
+  }
+
+  async function save() {
+    setErr(null);
+    const clean = legs.filter((l) => l.home.trim() || l.market.trim());
+    if (!clean.length) return setErr('Preenche pelo menos um jogo (equipas e mercado).');
+    if (clean.some((l) => !l.home.trim() || !l.away.trim() || !l.market.trim())) return setErr('Cada jogo precisa da equipa da casa, de fora e do mercado.');
+    if (clean.some((l) => !(toNum(l.odd) > 1))) return setErr('Cada jogo precisa de uma odd maior que 1.');
+    const when = new Date(at);
+    if (Number.isNaN(when.getTime())) return setErr('Data inválida.');
+    setBusy(true);
+    try {
+      const day = lisbonDay(when.toISOString());
+      let tip: ChatTip = {
+        kind: clean.length > 1 ? 'multiple' : 'single',
+        odd: +clean.reduce((a, l) => a * toNum(l.odd), 1).toFixed(2),
+        legs: clean.map((l) => ({
+          home: l.home.trim(),
+          away: l.away.trim(),
+          competition: l.competition.trim() || null,
+          market: l.market.trim(),
+          odd: +toNum(l.odd).toFixed(2),
+          date: day,
+          result: l.result || null,
+        })),
+        status: final,
+        note: note.trim() || null,
+        ...(final !== 'pending' ? { manual: true, settled_at: new Date().toISOString() } : {}),
+      };
+      // Liga aos jogos da API (logos, "Ver jogo" e resolução automática se ficar pendente); sem resposta em 8 s segue sem.
+      const base = tip;
+      tip = await Promise.race([linkFixtures(base), new Promise<ChatTip>((r) => setTimeout(() => r(base), 8000))]).catch(() => base);
+      await chatTipAdminAdd(tip, when.toISOString());
+      onDone();
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-xl border border-amber/40 bg-amber-soft/40 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-bold">Adicionar tip ao histórico</p>
+        <button type="button" className="grid h-9 w-9 place-items-center rounded-lg text-dim hover:text-fg" aria-label="Fechar" onClick={onClose}>
+          <Icon name="x" className="h-4 w-4" />
+        </button>
+      </div>
+      {recent.length > 0 && (
+        <label className="block text-xs text-sub">
+          Preencher a partir de uma aposta minha
+          <select className="input mt-1" defaultValue="" onChange={(e) => fromBet(e.target.value)}>
+            <option value="">— escolher —</option>
+            {recent.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.event_date} · {b.home && b.away ? `${b.home} vs ${b.away}` : (b.selection ?? '—')} · {b.market ?? ''} @{fmtOdd(b.odd)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className="block text-xs text-sub">
+        Data e hora em que foi dada
+        <input type="datetime-local" className="input mt-1" value={at} max={localNow()} onChange={(e) => setAt(e.target.value)} />
+      </label>
+      <ul className="space-y-2">
+        {legs.map((l, i) => (
+          <li key={i} className="space-y-2 rounded-lg border border-line bg-card p-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-dim">Jogo {i + 1}</span>
+              {legs.length > 1 && (
+                <button
+                  type="button"
+                  className="grid h-8 w-8 place-items-center rounded-lg text-dim hover:text-loss"
+                  aria-label={`Remover jogo ${i + 1}`}
+                  onClick={() => setLegs((x) => x.filter((_, j) => j !== i))}
+                >
+                  <Icon name="trash" className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input className="input" placeholder="Casa" aria-label="Equipa da casa" value={l.home} onChange={(e) => set(i, { home: e.target.value })} />
+              <input className="input" placeholder="Fora" aria-label="Equipa de fora" value={l.away} onChange={(e) => set(i, { away: e.target.value })} />
+              <input className="input col-span-2" placeholder="Mercado (ex.: Mais de 2,5 golos)" aria-label="Mercado" value={l.market} onChange={(e) => set(i, { market: e.target.value })} />
+              <input className="input" placeholder="Liga (opcional)" aria-label="Liga" value={l.competition} onChange={(e) => set(i, { competition: e.target.value })} />
+              <input className="input nums" inputMode="decimal" placeholder="Odd" aria-label="Odd" value={l.odd} onChange={(e) => set(i, { odd: e.target.value })} />
+            </div>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Resultado do jogo ${i + 1}`}>
+              {LEG_RES.map((r) => (
+                <button key={r.id} type="button" className={`chip ${l.result === r.id ? 'chip-on' : ''}`} aria-pressed={l.result === r.id} onClick={() => set(i, { result: r.id })}>
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="btn-ghost min-h-[40px] w-full" onClick={() => setLegs((x) => [...x, emptyLeg()])}>
+        <Icon name="plus" className="h-4 w-4" /> Mais um jogo (múltipla)
+      </button>
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Resultado da tip">
+        <span className="text-xs text-sub">Resultado:</span>
+        <button type="button" className={`chip ${status === 'auto' ? 'chip-on' : ''}`} aria-pressed={status === 'auto'} onClick={() => setStatus('auto')}>
+          Pelos jogos ({ADMIN_STATUS.find((s) => s.id === autoStatus)!.label})
+        </button>
+        {ADMIN_STATUS.map((s) => (
+          <button key={s.id} type="button" className={`chip ${status === s.id ? 'chip-on' : ''}`} aria-pressed={status === s.id} onClick={() => setStatus(s.id)}>
+            {s.label}
+          </button>
+        ))}
+      </div>
+      <textarea className="input min-h-[60px]" maxLength={300} placeholder="Comentário (opcional)" aria-label="Comentário" value={note} onChange={(e) => setNote(e.target.value)} />
+      {err && (
+        <p role="alert" className="text-sm text-loss">
+          {err}
+        </p>
+      )}
+      <div className="flex items-center justify-between gap-2">
+        <span className="nums text-sm text-sub">
+          Odd total <b className="text-fg">@{fmtOdd(odd)}</b>
+        </span>
+        <button type="button" className="btn-primary min-h-[44px]" disabled={busy} onClick={save}>
+          <Icon name="save" className="h-4 w-4" /> {busy ? 'A guardar…' : 'Guardar no histórico'}
+        </button>
+      </div>
+      <p className="text-[11px] text-dim">Fica só no histórico (não aparece na lista do chat). As pendentes dos últimos 14 dias resolvem-se sozinhas se o jogo for encontrado.</p>
+    </div>
   );
 }
 
