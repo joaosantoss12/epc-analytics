@@ -85,6 +85,7 @@ export function PreMatch({ f }: { f: Fixture }) {
   const [picked, setPicked] = useState<number[]>([]);
   const [h2hMore, setH2hMore] = useState(false);
   const [h2hN, setH2hN] = useState<Count>(5);
+  const [h2hVenue, setH2hVenue] = useState<Venue>('all');
   const [lastN, setLastN] = useState<Count>(10);
 
   // Competições presentes nos últimos jogos das duas equipas (as com mais jogos primeiro).
@@ -101,7 +102,9 @@ export function PreMatch({ f }: { f: Fixture }) {
   const only = picked.length ? new Set(picked) : null;
   const toggle = (id: number) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
-  const meetAll = done(h2h.data?.response).filter((x) => x.fixture.id !== f.fixture.id);
+  const h2hList = done(h2h.data?.response).filter((x) => x.fixture.id !== f.fixture.id);
+  // "Casa / Fora": só os confrontos com a equipa da casa deste jogo a jogar em casa.
+  const meetAll = h2hVenue === 'venue' ? h2hList.filter((x) => x.teams.home.id === home.id) : h2hList;
   const meet = h2hMore ? meetAll : meetAll.slice(0, h2hN);
   const wins = (id: number) => meet.filter((x) => side(x, id).res === 'W').length;
   const draws = meet.filter((x) => side(x, home.id).res === 'D').length;
@@ -117,19 +120,32 @@ export function PreMatch({ f }: { f: Fixture }) {
           <h3 id="h2h-title" className="eyebrow">
             Confrontos diretos
           </h3>
-          {meetAll.length > 0 && (
-            <Segmented
-              label="Número de confrontos diretos"
-              value={h2hN}
-              onChange={(n) => (setH2hN(n), setH2hMore(false))}
-              options={COUNT_OPTS}
-            />
+          {h2hList.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Segmented
+                label="Número de confrontos diretos"
+                value={h2hN}
+                onChange={(n) => (setH2hN(n), setH2hMore(false))}
+                options={COUNT_OPTS}
+              />
+              <Segmented
+                label="Filtrar confrontos diretos"
+                value={h2hVenue}
+                onChange={(v) => (setH2hVenue(v), setH2hMore(false))}
+                options={[
+                  { value: 'all', label: 'Todos' },
+                  { value: 'venue', label: 'Casa / Fora' },
+                ]}
+              />
+            </div>
           )}
         </div>
         {h2h.loading ? (
           <Skeleton className="mt-2 h-40 rounded-2xl" />
         ) : meet.length === 0 ? (
-          <p className="mt-2 rounded-xl border border-dashed border-line px-4 py-5 text-center text-sm text-dim">Sem confrontos anteriores entre as duas equipas.</p>
+          <p className="mt-2 rounded-xl border border-dashed border-line px-4 py-5 text-center text-sm text-dim">
+            {h2hList.length ? `Sem confrontos com o ${home.name} a jogar em casa.` : 'Sem confrontos anteriores entre as duas equipas.'}
+          </p>
         ) : (
           <div className="mt-2 overflow-hidden rounded-2xl border border-line">
             <div className="grid grid-cols-3 items-center gap-2 border-b border-line bg-white/[0.02] px-4 py-3 text-center">
