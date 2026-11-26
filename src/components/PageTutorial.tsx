@@ -1,4 +1,4 @@
-// Tutorial de cada página: abre sozinho ao entrar (uma vez por sessão) até se marcar "Não voltar a mostrar";
+// Tutorial de cada página: abre sozinho sempre que se entra na página até se marcar "Não voltar a mostrar";
 // o botão "?" ao lado do título abre-o sempre.
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -7,9 +7,9 @@ import { Icon } from './Icon';
 import { Modal } from './Modal';
 import { TutorialVideo } from './TutorialVideo';
 import { guideFor, type PageGuide } from './pageGuides';
+import { UPDATES_SEEN_EVENT, updatesPending } from '../lib/updates';
 
 const offKey = (id: string) => `stakely:guide-off:${id}`;
-const seenKey = (id: string) => `stakely:guide-seen:${id}`;
 const get = (s: Storage, k: string) => {
   try {
     return s.getItem(k);
@@ -26,16 +26,28 @@ const set = (s: Storage, k: string, v: string | null) => {
   }
 };
 
+/** Página → entrada (location.key) em que o tutorial já foi fechado. Só se marca ao fechar, para um cabeçalho que
+ *  remonta (carregamentos, portões de plano) não engolir a abertura automática. */
+const closedOn = new Map<string, string>();
+
 export function TutorialButton() {
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
   const guide = guideFor(pathname);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    if (!guide || get(localStorage, offKey(guide.id)) || get(sessionStorage, seenKey(guide.id))) return;
-    set(sessionStorage, seenKey(guide.id), '1');
-    setOpen(true);
-  }, [guide]);
+    if (!guide || get(localStorage, offKey(guide.id)) || closedOn.get(guide.id) === key) return;
+    // Primeiro as novidades; o tutorial abre quando esse modal fechar.
+    if (!updatesPending()) return setOpen(true);
+    const after = () => setOpen(true);
+    window.addEventListener(UPDATES_SEEN_EVENT, after, { once: true });
+    return () => window.removeEventListener(UPDATES_SEEN_EVENT, after);
+  }, [guide, key]);
+
+  const close = () => {
+    if (guide) closedOn.set(guide.id, key);
+    setOpen(false);
+  };
 
   if (!guide) return null;
   return (
@@ -49,7 +61,7 @@ export function TutorialButton() {
       >
         ?
       </button>
-      {open && <Tutorial guide={guide} onClose={() => setOpen(false)} />}
+      {open && <Tutorial guide={guide} onClose={close} />}
     </>
   );
 }

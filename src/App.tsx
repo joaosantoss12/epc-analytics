@@ -3,6 +3,7 @@ import Layout from "./components/Layout";
 import { NewPassword } from "./components/NewPassword";
 import { Onboarding } from "./components/Onboarding";
 import { PlanEnded } from "./components/PlanEnded";
+import { WhatsNew } from "./components/WhatsNew";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { DataProvider } from "./context/DataContext";
 import { SingleBetHost } from "./components/SingleBet";
@@ -165,6 +166,7 @@ function Shell() {
       </Routes>
       {!EMBED && (recovery ? <NewPassword /> : <Onboarding />)}
       {!EMBED && !recovery && <PlanEnded />}
+      {!EMBED && !recovery && <WhatsNew />}
       {!EMBED && !recovery && <ChatWidget />}
       <SingleBetHost />
     </DataProvider>
