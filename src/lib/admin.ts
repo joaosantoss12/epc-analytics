@@ -15,6 +15,8 @@ export interface AdminUser {
   ai_bonus: number;
   /** Tem cliente no Stripe (pode ter subscrição). */
   stripe: boolean;
+  /** Data de registo da conta. */
+  created_at: string | null;
 }
 
 /** Chama a função `admin` (só administradores); devolve os dados ou lança a mensagem de erro. */
@@ -27,7 +29,8 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
   throw new Error(j?.error ?? 'Pedido falhou.');
 }
 
-export const adminUsers = (q: string) => call<{ users: AdminUser[] }>({ action: 'users', q }).then((r) => r.users);
+/** `all`: todas as contas (com data de registo), para contar e filtrar no painel. */
+export const adminUsers = (q: string, all = false) => call<{ users: AdminUser[] }>({ action: 'users', q, all }).then((r) => r.users);
 export const adminSetUser = (id: string, patch: { is_admin?: boolean; plan?: PaidPlan | null; until?: string; ai_bonus?: number; ai_add?: number }) =>
   call<{ user: AdminUser }>({ action: 'set-user', id, ...patch }).then((r) => r.user);
 export const adminPrices = () => call<{ prices: PlanPrice[] }>({ action: 'prices' }).then((r) => r.prices);

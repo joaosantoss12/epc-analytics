@@ -1,5 +1,6 @@
 // Painel de admin (só para perfis com is_admin).
-// { action: 'users', q? }                          → utilizadores (pesquisa por email ou nickname; sem q, admins, planos ativos e quem tem análises extra)
+// { action: 'users', q?, all? }                    → utilizadores (pesquisa por email ou nickname; sem q, admins, planos ativos e quem tem análises extra;
+//                                                    all: todas as contas, com a data de registo, para contar e filtrar no painel)
 // { action: 'set-user', id, is_admin?, plan?, until?, ai_bonus?, ai_add? } → dá/tira admin, planos e análises IA extra
 //   (saldo que não renova: ai_add soma já ao saldo, ai_bonus fixa-o; gastam-se depois das do plano do dia)
 // { action: 'prices' }                             → preços em vigor (sem cache)
@@ -15,12 +16,12 @@ import { PERIODS, PLANS, planPrices, PRICES_KEY, setPlanPrice, stripeReady, type
 
 const FIELDS = 'id, nickname, is_admin, pro_plan, pro_until, pro_cancel_at, stripe_customer_id, ai_bonus';
 
-/** Emails de todas as contas (a base é pequena; até 5000). */
-async function emails() {
-  const out = new Map<string, string>();
+/** Emails e data de registo de todas as contas (a base é pequena; até 5000). */
+async function accounts() {
+  const out = new Map<string, { email: string; created: string | null }>();
   for (let page = 1; page <= 5; page++) {
     const { data } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
-    for (const u of data?.users ?? []) out.set(u.id, u.email ?? '');
+    for (const u of data?.users ?? []) out.set(u.id, { email: u.email ?? '', created: u.created_at ?? null });
     if ((data?.users?.length ?? 0) < 1000) break;
   }
   return out;
@@ -37,9 +38,12 @@ Deno.serve(async (req) => {
   try {
     if (body.action === 'users') {
       const q = String(body.q ?? '').trim().toLowerCase();
-      const mails = await emails();
+      const accs = await accounts();
+      const mails = new Map([...accs].map(([id, a]) => [id, a.email]));
       let rows;
-      if (!q) {
+      if (body.all === true && !q) {
+        ({ data: rows } = await admin.from('profiles').select(FIELDS).limit(5000));
+      } else if (!q) {
         const now = new Date().toISOString();
         ({ data: rows } = await admin.from('profiles').select(FIELDS).or(`is_admin.eq.true,pro_until.gt.${now},ai_bonus.gt.0`).order('pro_until', { ascending: false, nullsFirst: false }).limit(200));
       } else {
@@ -49,7 +53,7 @@ Deno.serve(async (req) => {
         const seen = new Set<string>();
         rows = [...(byMail ?? []), ...(byNick ?? [])].filter((r) => !seen.has(r.id) && seen.add(r.id));
       }
-      return json({ users: (rows ?? []).map((r) => ({ ...r, email: mails.get(r.id) ?? null, stripe: Boolean(r.stripe_customer_id), stripe_customer_id: undefined })) });
+      return json({ users: (rows ?? []).map((r) => ({ ...r, email: mails.get(r.id) || null, created_at: accs.get(r.id)?.created ?? null, stripe: Boolean(r.stripe_customer_id), stripe_customer_id: undefined })) });
     }
 
     if (body.action === 'set-user') {

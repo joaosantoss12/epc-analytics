@@ -1,6 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
+import { Modal } from '../components/Modal';
+import { useLongPress } from '../components/BetMenu';
+import { useFilter } from '../lib/persist';
 import { PageHeader, PlanBadge, Segmented, SkeletonList } from '../components/ui';
 import { useData } from '../context/DataContext';
 import { adminPrices, adminSetPrice, adminSetTrialDays, adminSetUser, adminTrialDays, adminUsers, type AdminUser } from '../lib/admin';
@@ -126,59 +130,470 @@ function TrialDays() {
 
 function Users() {
   const [q, setQ] = useState('');
-  const [search, setSearch] = useState('');
-  const [list, setList] = useState<AdminUser[] | null>(null);
+  const [all, setAll] = useState<AdminUser[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [kind, setKind] = useState<UserKind>('all');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [limit, setLimit] = useState(PAGE);
 
+  // Todas as contas de uma vez (a base é pequena): contagens e filtros fazem-se aqui.
   useEffect(() => {
     let stop = false;
-    setList(null);
-    setErr(null);
-    adminUsers(search)
-      .then((u) => !stop && setList(u))
+    adminUsers('', true)
+      .then((u) => !stop && setAll(u.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))))
       .catch((e: Error) => !stop && setErr(e.message));
     return () => {
       stop = true;
     };
-  }, [search]);
+  }, []);
 
-  const put = (u: AdminUser) => setList((l) => l?.map((x) => (x.id === u.id ? u : x)) ?? null);
+  // A resposta de "set-user" não traz email nem data de registo: ficam os que já havia.
+  const put = (u: AdminUser) => setAll((l) => l?.map((x) => (x.id === u.id ? { ...x, ...u, email: u.email ?? x.email, created_at: x.created_at } : x)) ?? null);
+
+  // Pesquisa e datas primeiro (as contagens dos chips respeitam-nas); depois o tipo.
+  const base = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return (all ?? []).filter((u) => {
+      const d = u.created_at?.slice(0, 10) ?? '';
+      if (from && (!d || d < from)) return false;
+      if (to && (!d || d > to)) return false;
+      return !s || (u.email ?? '').toLowerCase().includes(s) || (u.nickname ?? '').toLowerCase().includes(s);
+    });
+  }, [all, q, from, to]);
+  const counts = useMemo(() => {
+    const c: Record<UserKind, number> = { all: base.length, free: 0, pro: 0, master: 0, elite: 0, admin: 0 };
+    for (const u of base) {
+      c[userKind(u)]++;
+      if (u.is_admin) c.admin++;
+    }
+    return c;
+  }, [base]);
+  const filtered = useMemo(() => base.filter((u) => kind === 'all' || (kind === 'admin' ? u.is_admin : userKind(u) === kind)), [base, kind]);
+  useEffect(() => setLimit(PAGE), [q, from, to, kind]);
+  const list = all ? filtered.slice(0, limit) : null;
+  const { profile, reload } = useData();
+  const [view, setView] = useFilter<UserView>('admin:users-view', 'cards');
+  const [menu, setMenu] = useState<UserMenuState | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = list?.find((u) => u.id === editingId) ?? null;
+  const [flash, setFlash] = useState<{ ok: boolean; text: string } | null>(null);
+  const openMenu = (u: AdminUser, x: number, y: number) => setMenu({ u, x, y });
+
+  /** Ações rápidas do menu (sem abrir a edição). */
+  async function quick(u: AdminUser, patch: Parameters<typeof adminSetUser>[1], ok: string) {
+    setFlash(null);
+    try {
+      put(await adminSetUser(u.id, patch));
+      if (profile?.id === u.id) void reload();
+      setFlash({ ok: true, text: `${u.email ?? u.nickname ?? 'Utilizador'}: ${ok}` });
+    } catch (e) {
+      setFlash({ ok: false, text: (e as Error).message });
+    }
+  }
 
   return (
     <div className="space-y-5">
-      <PageHeader icon="users" title="Utilizadores" subtitle="Dá ou tira admin e planos à mão. Sem pesquisa mostra os admins e quem tem plano ativo." />
+      <PageHeader icon="users" title="Utilizadores" subtitle="Todas as contas: conta por plano, filtra pela data de registo e dá ou tira admin, planos e análises IA à mão." />
       <TrialDays />
-      <form
-        className="flex max-w-xl gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setSearch(q.trim());
-        }}
-      >
-        <input className="input flex-1" type="search" placeholder="Email ou nickname" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Pesquisar utilizador" />
-        <button className="btn-primary" type="submit">
-          <Icon name="search" className="h-4 w-4" /> Pesquisar
-        </button>
-      </form>
+
+      <div className="card space-y-4 p-4">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por tipo">
+          {KINDS.map((k) => {
+            const on = kind === k.value;
+            return (
+              <button
+                key={k.value}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setKind(k.value)}
+                className={`flex min-h-[44px] min-w-[96px] flex-col items-start justify-center rounded-xl border px-3 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
+                  on ? 'border-amber/50 bg-amber/10' : 'border-line bg-white/[0.02] hover:border-amber/30'
+                }`}
+              >
+                <span className={`text-[11px] font-semibold uppercase tracking-wider ${on ? 'text-amber' : 'text-dim'}`}>{k.label}</span>
+                <span className="nums text-lg font-extrabold leading-tight">{all ? counts[k.value] : '…'}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-xs text-sub">
+            Pesquisar
+            <input className="input" type="search" placeholder="Email ou nickname" value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-sub">
+            Registo desde
+            <input className="input nums w-40" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-sub">
+            até
+            <input className="input nums w-40" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {RANGES.map((r) => {
+              const f = r.days == null ? '' : inDays(-r.days + 1);
+              const on = from === f && to === '';
+              return (
+                <button
+                  key={r.label}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => {
+                    setFrom(f);
+                    setTo('');
+                  }}
+                  className={`min-h-[40px] rounded-lg border px-3 text-xs font-semibold transition-colors ${on ? 'border-amber/50 bg-amber/10 text-amber' : 'border-line text-sub hover:text-fg'}`}
+                >
+                  {r.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <Segmented label="Vista" value={view} onChange={setView} options={USER_VIEWS} />
+        {view !== 'cards' && <p className="text-xs text-dim">Clica para editar · botão direito, toque longo ou o menu para ações rápidas</p>}
+      </div>
+      {flash && (
+        <p role={flash.ok ? 'status' : 'alert'} className={`text-sm ${flash.ok ? 'text-win' : 'text-loss'}`}>
+          {flash.text}
+        </p>
+      )}
       {err && (
         <p role="alert" className="text-sm text-loss">
           {err}
         </p>
       )}
+      {all && <p className="text-xs text-dim">{filtered.length === 1 ? '1 utilizador' : `${filtered.length} utilizadores`}{filtered.length > (list?.length ?? 0) ? ` · a mostrar ${list?.length}` : ''}</p>}
       {!list && !err ? (
         <SkeletonList rows={4} />
       ) : list?.length === 0 ? (
-        <p className="text-sm text-sub">Nenhum utilizador encontrado.</p>
+        <p className="text-sm text-sub">Nenhum utilizador com estes filtros.</p>
       ) : (
-        <ul className="space-y-3">
-          {list?.map((u) => <UserRow key={u.id} u={u} onSaved={put} />)}
-        </ul>
+        list &&
+        (view === 'table' ? (
+          <UserTable list={list} onOpen={(u) => setEditingId(u.id)} onMenu={openMenu} />
+        ) : view === 'compact' ? (
+          <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {list.map((u) => (
+              <UserCompact key={u.id} u={u} onOpen={() => setEditingId(u.id)} onMenu={(x, y) => openMenu(u, x, y)} />
+            ))}
+          </ul>
+        ) : (
+          <ul className="space-y-3">
+            {list.map((u) => (
+              <li key={u.id} className="card p-4">
+                <UserEditor u={u} onSaved={put} />
+              </li>
+            ))}
+          </ul>
+        ))
+      )}
+      {all && filtered.length > limit && (
+        <button type="button" className="btn-ghost min-h-[44px] w-full" onClick={() => setLimit((n) => n + PAGE)}>
+          Mostrar mais ({filtered.length - limit})
+        </button>
+      )}
+      {menu && (
+        <UserMenu
+          state={menu}
+          me={profile?.id === menu.u.id}
+          onClose={closeMenu}
+          onEdit={(u) => setEditingId(u.id)}
+          onQuick={quick}
+          onCopied={(t) => setFlash({ ok: true, text: t })}
+        />
+      )}
+      {editing && (
+        <Modal title="Editar utilizador" onClose={() => setEditingId(null)} wide>
+          <div className="p-5">
+            <UserEditor u={editing} onSaved={put} />
+          </div>
+        </Modal>
       )}
     </div>
   );
 }
 
-function UserRow({ u, onSaved }: { u: AdminUser; onSaved: (u: AdminUser) => void }) {
+type UserKind = 'all' | 'free' | PaidPlan | 'admin';
+const PAGE = 60;
+const KINDS: { value: UserKind; label: string }[] = [
+  { value: 'all', label: 'Total' },
+  { value: 'free', label: 'Gratuito' },
+  { value: 'pro', label: PLAN_NAME.pro },
+  { value: 'master', label: PLAN_NAME.master },
+  { value: 'elite', label: PLAN_NAME.elite },
+  { value: 'admin', label: 'Admins' },
+];
+const RANGES: { label: string; days: number | null }[] = [
+  { label: 'Hoje', days: 1 },
+  { label: '7 dias', days: 7 },
+  { label: '30 dias', days: 30 },
+  { label: 'Sempre', days: null },
+];
+/** Plano em vigor (gratuito se não tiver ou já tiver acabado). */
+const userKind = (u: AdminUser): 'free' | PaidPlan => (active(u) ? (u.pro_plan ?? 'elite') : 'free');
+const fmtShort = (s: string | null) => (s ? new Date(s).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—');
+
+type UserView = 'cards' | 'table' | 'compact';
+const USER_VIEWS: { value: UserView; label: string; icon: 'layers' | 'list' | 'columns' }[] = [
+  { value: 'cards', label: 'Cards', icon: 'layers' },
+  { value: 'table', label: 'Tabela', icon: 'list' },
+  { value: 'compact', label: 'Compactos', icon: 'columns' },
+];
+const planText = (u: AdminUser) => (active(u) ? `${PLAN_NAME[u.pro_plan ?? 'elite']} até ${fmtDate(u.pro_until!)}${u.pro_cancel_at ? ' (cancelado)' : ''}` : 'Gratuito');
+const MENU_BTN =
+  'grid shrink-0 place-items-center rounded-lg border border-amber/40 bg-amber/10 text-amber transition-colors hover:border-amber/60 hover:bg-amber/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber';
+
+function MenuButton({ onMenu, small }: { onMenu: (x: number, y: number) => void; small?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-label="Ações do utilizador"
+      title="Ações rápidas (plano, admin, análises IA…)"
+      className={`${MENU_BTN} ${small ? 'h-8 w-8' : 'h-9 w-9'}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        const r = e.currentTarget.getBoundingClientRect();
+        onMenu(r.left, r.bottom + 4);
+      }}
+    >
+      <Icon name="menu" className="h-4 w-4" />
+    </button>
+  );
+}
+
+function Badges({ u }: { u: AdminUser }) {
+  return (
+    <>
+      {u.is_admin && <span className="rounded bg-amber px-1.5 py-0.5 text-[10px] font-bold text-ink">ADMIN</span>}
+      {active(u) && <PlanBadge plan={u.pro_plan ?? 'elite'} className="rounded px-1.5 py-0.5 text-[10px]" />}
+    </>
+  );
+}
+
+/** Tabela: clica para editar; botão direito, toque longo ou o menu à esquerda para ações rápidas. */
+function UserTable({ list, onOpen, onMenu }: { list: AdminUser[]; onOpen: (u: AdminUser) => void; onMenu: (u: AdminUser, x: number, y: number) => void }) {
+  return (
+    <div className="card overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="text-left text-[11px] uppercase tracking-wider text-dim">
+          <tr className="border-b border-line">
+            <th className="w-12 px-2 py-3">
+              <span className="sr-only">Ações</span>
+            </th>
+            <th className="p-3">Email</th>
+            <th className="p-3">Nickname</th>
+            <th className="p-3">Plano</th>
+            <th className="p-3">Registo</th>
+            <th className="p-3 text-right">IA extra</th>
+            <th className="p-3">Stripe</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((u) => (
+            <UserTr key={u.id} u={u} onOpen={() => onOpen(u)} onMenu={(x, y) => onMenu(u, x, y)} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function UserTr({ u, onOpen, onMenu }: { u: AdminUser; onOpen: () => void; onMenu: (x: number, y: number) => void }) {
+  const press = useLongPress(onMenu);
+  return (
+    <tr
+      {...press.handlers}
+      onClick={() => !press.fired.current && onOpen()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu(e.clientX, e.clientY);
+      }}
+      className="cursor-pointer select-none border-b border-line/60 transition-colors last:border-0 hover:bg-white/[0.03] [-webkit-touch-callout:none]"
+    >
+      <td className="px-2 py-1.5">
+        <MenuButton onMenu={onMenu} />
+      </td>
+      <td className="max-w-[280px] p-3">
+        <span className="flex items-center gap-1.5">
+          <span className="truncate font-medium">{u.email ?? 'sem email'}</span>
+          <Badges u={u} />
+        </span>
+      </td>
+      <td className="whitespace-nowrap p-3 text-sub">{u.nickname ?? '—'}</td>
+      <td className={`whitespace-nowrap p-3 ${active(u) ? 'text-fg' : 'text-dim'}`}>{planText(u)}</td>
+      <td className="nums whitespace-nowrap p-3 text-sub">{fmtShort(u.created_at)}</td>
+      <td className="nums p-3 text-right">{u.ai_bonus ? <b>{u.ai_bonus}</b> : <span className="text-dim">0</span>}</td>
+      <td className="p-3">{u.stripe ? <Icon name="check" className="h-4 w-4 text-win" /> : <span className="text-dim">—</span>}</td>
+    </tr>
+  );
+}
+
+/** Card compacto: só o essencial, em grelha. */
+function UserCompact({ u, onOpen, onMenu }: { u: AdminUser; onOpen: () => void; onMenu: (x: number, y: number) => void }) {
+  const press = useLongPress(onMenu);
+  return (
+    <li
+      {...press.handlers}
+      role="button"
+      tabIndex={0}
+      onClick={() => !press.fired.current && onOpen()}
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen())}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu(e.clientX, e.clientY);
+      }}
+      className="card flex cursor-pointer select-none items-center gap-2.5 p-2.5 transition-colors hover:border-amber/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber [-webkit-touch-callout:none]"
+    >
+      <MenuButton onMenu={onMenu} small />
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1.5 text-[13px] font-semibold">
+          <span className="truncate">{u.email ?? 'sem email'}</span>
+          <Badges u={u} />
+        </p>
+        <p className="truncate text-[11px] text-dim">
+          {[u.nickname, planText(u), `desde ${fmtShort(u.created_at)}`, u.ai_bonus ? `IA +${u.ai_bonus}` : null, u.stripe ? 'Stripe' : null].filter(Boolean).join(' · ')}
+        </p>
+      </div>
+    </li>
+  );
+}
+
+interface UserMenuState {
+  u: AdminUser;
+  x: number;
+  y: number;
+}
+
+/** Menu rápido de um utilizador (como o do histórico de apostas). */
+function UserMenu({
+  state,
+  me,
+  onClose,
+  onEdit,
+  onQuick,
+  onCopied,
+}: {
+  state: UserMenuState;
+  me: boolean;
+  onClose: () => void;
+  onEdit: (u: AdminUser) => void;
+  onQuick: (u: AdminUser, patch: Parameters<typeof adminSetUser>[1], ok: string) => Promise<void>;
+  onCopied: (text: string) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: state.x, top: state.y });
+  const { u } = state;
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    const left = Math.max(8, Math.min(state.x, window.innerWidth - width - 8));
+    const top = state.y + height > window.innerHeight - 8 ? Math.max(8, state.y - height) : state.y;
+    setPos({ left, top });
+    el.querySelector<HTMLButtonElement>('button')?.focus();
+  }, [state.x, state.y]);
+
+  useEffect(() => {
+    const close = (e: Event) => {
+      if (ref.current?.contains(e.target as Node)) return;
+      onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const items = [...(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+        const i = items.indexOf(document.activeElement as HTMLButtonElement);
+        items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+      }
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('touchstart', close);
+    document.addEventListener('keydown', key);
+    window.addEventListener('resize', onClose);
+    window.addEventListener('scroll', onClose, true);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('touchstart', close);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('resize', onClose);
+      window.removeEventListener('scroll', onClose, true);
+    };
+  }, [onClose]);
+
+  const run = (fn: () => unknown) => () => {
+    onClose();
+    void fn();
+  };
+  const give = (p: PaidPlan) =>
+    run(() => onQuick(u, { plan: p, until: new Date(`${inDays(30)}T23:59:59`).toISOString() }, `${PLAN_NAME[p]} até ${fmtDate(inDays(30))}.`));
+  const item = 'flex min-h-[36px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm text-sub transition-colors hover:bg-white/[0.05] hover:text-fg focus-visible:bg-white/[0.05] focus-visible:outline-none disabled:cursor-default disabled:opacity-40';
+
+  return createPortal(
+    <div
+      ref={ref}
+      role="menu"
+      aria-label="Ações do utilizador"
+      style={{ left: pos.left, top: pos.top }}
+      className="fixed z-[70] w-60 rounded-xl border border-line bg-panel p-1.5 shadow-2xl shadow-black/50"
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <p className="truncate px-2.5 pb-1.5 pt-1 text-[11px] text-dim">{u.email ?? u.nickname ?? 'Utilizador'}</p>
+      <p className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-dim">Dar plano · 30 dias</p>
+      <div className="grid grid-cols-3 gap-1">
+        {PLANS.map((p) => (
+          <button key={p} role="menuitem" className="flex min-h-[36px] items-center justify-center rounded-lg transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber" onClick={give(p)}>
+            <PlanBadge plan={p} className="rounded px-1.5 py-0.5 text-[10px]" />
+          </button>
+        ))}
+      </div>
+      <div className="my-1.5 h-px bg-line" />
+      <button role="menuitem" className={item} onClick={run(() => onEdit(u))}>
+        <Icon name="edit" className="h-4 w-4" /> Editar…
+      </button>
+      {active(u) && (
+        <button role="menuitem" className={item} onClick={run(() => onQuick(u, { plan: null }, 'plano retirado.'))}>
+          <Icon name="x" className="h-4 w-4" /> Retirar plano
+        </button>
+      )}
+      <button role="menuitem" className={item} disabled={me && u.is_admin} onClick={run(() => onQuick(u, { is_admin: !u.is_admin }, u.is_admin ? 'admin retirado.' : 'agora é admin.'))}>
+        <Icon name="shield" className="h-4 w-4" /> {u.is_admin ? 'Tirar admin' : 'Tornar admin'}
+      </button>
+      <button role="menuitem" className={item} disabled={(u.ai_bonus ?? 0) >= 1000} onClick={run(() => onQuick(u, { ai_add: 5 }, '+5 análises IA.'))}>
+        <Icon name="sparkles" className="h-4 w-4" /> +5 análises IA
+      </button>
+      {(u.ai_bonus ?? 0) > 0 && (
+        <button role="menuitem" className={item} onClick={run(() => onQuick(u, { ai_bonus: 0 }, 'saldo de análises a zero.'))}>
+          <Icon name="trash" className="h-4 w-4" /> Zerar análises IA ({u.ai_bonus})
+        </button>
+      )}
+      {u.email && (
+        <button
+          role="menuitem"
+          className={item}
+          onClick={run(() =>
+            navigator.clipboard
+              .writeText(u.email!)
+              .then(() => onCopied('Email copiado.'))
+              .catch(() => null),
+          )}
+        >
+          <Icon name="layers" className="h-4 w-4" /> Copiar email
+        </button>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
+/** Edição completa de um utilizador (no card da vista Cards ou no modal das outras vistas). */
+function UserEditor({ u, onSaved }: { u: AdminUser; onSaved: (u: AdminUser) => void }) {
   const { profile, reload } = useData();
   const me = profile?.id === u.id;
   const [plan, setPlan] = useState<PaidPlan | ''>(active(u) ? (u.pro_plan ?? 'elite') : '');
@@ -205,7 +620,7 @@ function UserRow({ u, onSaved }: { u: AdminUser; onSaved: (u: AdminUser) => void
   }
 
   return (
-    <li className="card space-y-3 p-4">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 truncate font-semibold">{u.email ?? 'sem email'}</span>
         {u.nickname && <span className="text-sm text-sub">· {u.nickname}</span>}
@@ -213,6 +628,7 @@ function UserRow({ u, onSaved }: { u: AdminUser; onSaved: (u: AdminUser) => void
         {active(u) && <PlanBadge plan={u.pro_plan ?? 'elite'} className="rounded px-1.5 py-0.5 text-[10px]" />}
         <span className="ml-auto text-xs text-dim">
           {active(u) ? `${PLAN_NAME[u.pro_plan ?? 'elite']} até ${fmtDate(u.pro_until!)}${u.pro_cancel_at ? ' (cancelado)' : ''}` : 'Plano gratuito'}
+          {u.created_at && ` · registo ${fmtDate(u.created_at)}`}
         </span>
       </div>
       <div className="flex flex-wrap items-end gap-3">
@@ -282,7 +698,7 @@ function UserRow({ u, onSaved }: { u: AdminUser; onSaved: (u: AdminUser) => void
         </p>
       )}
       {msg && <p className={`text-xs ${msg.ok ? 'text-win' : 'text-loss'}`}>{msg.text}</p>}
-    </li>
+    </div>
   );
 }
 
