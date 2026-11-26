@@ -7,9 +7,11 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import {
   chatDelete,
+  CHAT_POLL_MS,
   chatFeed,
+  chatPulse,
   chatReact,
-  chatReacts,
+  chatRecent,
   chatSend,
   chatTime,
   chatUi,
@@ -144,14 +146,51 @@ function loadPos(): Pos {
 const favLogo = (m: Pick<ChatMsg, 'favorite_team' | 'favorite_league' | 'favorite_logo'>) =>
   m.favorite_team ? teamLogo(m.favorite_team, m.favorite_league ?? undefined) ?? m.favorite_logo ?? knownLogo(m.favorite_team) : null;
 
-/** Mensagens de uma sala: carrega as últimas, vai buscando as novas (aviso no canal ou de 25 em 25s) e as antigas. */
+/**
+ * Junta as últimas mensagens da cache (iguais para todos) às que já estão no ecrã: novas entram, as que desapareceram
+ * da janela foram apagadas, e as reações atualizam-se. O "mine" é de cada um: fica o que já se sabia (e as reações que
+ * eu próprio mudei há pouco não são pisadas por uma versão da cache mais antiga).
+ */
+function mergeRecent(cur: ChatMsg[], rows: ChatMsg[], mineAt: Map<number, number>): ChatMsg[] | null {
+  if (!rows.length) return null;
+  const lo = rows[0].id, hi = rows.at(-1)!.id;
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const now = Date.now();
+  let changed = false;
+  const out: ChatMsg[] = [];
+  for (const m of cur) {
+    const r = byId.get(m.id);
+    // Dentro da janela da cache e já não está lá: foi apagada. Acima dela (acabei de enviar): fica.
+    if (!r) {
+      if (m.id >= lo && m.id <= hi) changed = true;
+      else out.push(m);
+      continue;
+    }
+    const fresh = (mineAt.get(m.id) ?? 0) > now - 8000;
+    const mine = new Set((m.reactions ?? []).filter((x) => x.mine).map((x) => x.e));
+    const reactions = (r.reactions ?? []).map((x) => ({ ...x, mine: mine.has(x.e) }));
+    if (!fresh && JSON.stringify(reactions) !== JSON.stringify(m.reactions ?? [])) {
+      out.push({ ...m, reactions });
+      changed = true;
+    } else out.push(m);
+  }
+  const last = cur.at(-1)?.id ?? 0;
+  const add = rows.filter((r) => r.id > last && !cur.some((m) => m.id === r.id));
+  if (add.length) changed = true;
+  return changed ? [...out, ...add].sort((a, b) => a.id - b.id) : null;
+}
+
+/** Mensagens de uma sala: carrega as últimas, segue a cache de 1,5 em 1,5 s (sem ligações Realtime) e as antigas. */
 function useFeed(room: ChatRoom, active: boolean) {
   const [msgs, setMsgs] = useState<ChatMsg[] | null>(null);
   const [more, setMore] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const ref = useRef<ChatMsg[] | null>(null);
   ref.current = msgs;
-  const stale = useRef(false);
+  /** Versão da cache já aplicada. */
+  const sig = useRef<string | null>(null);
+  /** Quando mudei as minhas reações em cada mensagem (a cache demora ~1 s a apanhar). */
+  const mineAt = useRef(new Map<number, number>());
 
   const newer = useCallback(async () => {
     const cur = ref.current;
@@ -179,35 +218,56 @@ function useFeed(room: ChatRoom, active: boolean) {
   }, [room]);
 
   const drop = useCallback((id: number) => setMsgs((x) => x?.filter((m) => m.id !== id) ?? x), []);
-  const setReactions = useCallback((id: number, reactions: ChatReaction[]) => setMsgs((x) => x?.map((m) => (m.id === id ? { ...m, reactions } : m)) ?? x), []);
+  const setReactions = useCallback((id: number, reactions: ChatReaction[]) => {
+    mineAt.current.set(id, Date.now());
+    setMsgs((x) => x?.map((m) => (m.id === id ? { ...m, reactions } : m)) ?? x);
+  }, []);
 
+  // Sala aberta: ao abrir vai buscar o que chegou entretanto (pedido direto, com as minhas reações) e depois segue a
+  // cache. Só com o separador visível; sem cache (app iOS, localhost) pergunta direto, mais devagar.
   useEffect(() => {
     if (!active) return;
-    // Com a sala fechada não há Realtime: ao abrir, vai sempre buscar o que chegou entretanto.
-    stale.current = false;
+    let alive = true;
+    let busy = false;
     void newer();
-    const t = window.setInterval(() => document.visibilityState === 'visible' && void newer(), 25000);
-    return () => window.clearInterval(t);
-  }, [active, newer]);
+    const tick = async () => {
+      if (busy || document.visibilityState !== 'visible' || !ref.current) return;
+      busy = true;
+      try {
+        const s = await chatPulse(room);
+        if (s == null) await newer();
+        else if (s !== sig.current) {
+          const r = await chatRecent(room, s);
+          if (!alive) return;
+          sig.current = r.sig;
+          setMsgs((cur) => (cur ? mergeRecent(cur, r.rows, mineAt.current) ?? cur : cur));
+          setErr(null);
+        }
+      } catch {
+        /* falha momentânea: tenta no próximo */
+      } finally {
+        busy = false;
+      }
+    };
+    const t = window.setInterval(() => void tick(), CHAT_POLL_MS);
+    const vis = () => document.visibilityState === 'visible' && void tick();
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', vis);
+    };
+  }, [room, active, newer]);
 
-  // Realtime só com a sala aberta: a Supabase limita as ligações em simultâneo (teste de carga: ~350 cortava o resto).
+  // O que eu fiz nesta página (enviar, apagar) aparece logo, sem esperar pela cache.
   useEffect(() => {
     if (!active) return;
     return onChatPing((p) => {
-        if (p.room !== room) return;
-        if (p.deleted) return drop(p.deleted);
-        if (p.react) {
-          const id = p.react;
-          if (ref.current?.some((m) => m.id === id))
-            void chatReacts([id])
-              .then((rows) => rows[0] && setReactions(id, rows[0].reactions))
-              .catch(() => null);
-          return;
-        }
-        if (active) void newer();
-        else stale.current = true;
-      });
-  }, [room, active, newer, drop, setReactions]);
+      if (p.room !== room) return;
+      if (p.deleted) return drop(p.deleted);
+      if (!p.react) void newer();
+    });
+  }, [room, active, newer, drop]);
 
   return { msgs, more, err, older, drop, setReactions };
 }
@@ -285,34 +345,37 @@ export function ChatWidget() {
     return () => window.removeEventListener('resize', f);
   }, []);
 
-  // Por ler: há mensagens novas desde a última visita (1 pedido leve por sala) e as que chegam com o chat fechado.
-  // Com o chat fechado não se abre ligação Realtime (limite da Supabase): verifica de 90 em 90 s, só com o separador visível.
+  // Por ler: mensagens de outros desde a última visita, nas salas que não estão abertas no ecrã. Pela cache da Vercel
+  // (barato para a base de dados) de 15 em 15 s; sem cache, direto de 90 em 90 s. Só com o separador visível.
+  const unreadSig = useRef<Record<ChatRoom, string | null>>({ chat: null, tips: null });
   useEffect(() => {
-    if (!uid || ui.open) return;
-    const check = () =>
-      document.visibilityState === 'visible' &&
-      (['chat', 'tips'] as ChatRoom[]).forEach((r) =>
-        chatFeed(r, { limit: 1 })
-          .then((rows) => {
-            const last = rows.at(-1);
-            if (last && last.user_id !== uid && last.id > Number(store.get(SEEN_KEY(r)) ?? 0)) setUnread((u) => ({ ...u, [r]: Math.max(u[r], 1) }));
+    if (!uid) return;
+    const rooms = (['chat', 'tips'] as ChatRoom[]).filter((r) => !(ui.open && ui.tab === r));
+    const count = (r: ChatRoom, rows: ChatMsg[]) => {
+      const seen = Number(store.get(SEEN_KEY(r)) ?? 0);
+      const n = rows.filter((m) => m.user_id !== uid && m.id > seen).length;
+      setUnread((u) => (u[r] === n ? u : { ...u, [r]: n }));
+    };
+    const check = () => {
+      if (document.visibilityState !== 'visible') return;
+      for (const r of rooms)
+        void chatPulse(r)
+          .then(async (s) => {
+            if (s == null) return count(r, await chatFeed(r, { limit: 1 }));
+            if (s === unreadSig.current[r]) return;
+            const res = await chatRecent(r, s);
+            unreadSig.current[r] = res.sig;
+            count(r, res.rows);
           })
-          .catch(() => null),
-      );
+          .catch(() => null);
+    };
     const t = window.setTimeout(check, 2500);
-    const i = window.setInterval(check, 90_000);
+    const i = window.setInterval(check, CHAT_POLL_MS === 1500 ? 15_000 : 90_000);
     return () => {
       window.clearTimeout(t);
       window.clearInterval(i);
     };
-  }, [uid, ui.open]);
-  useEffect(() => {
-    if (!ui.open) return;
-    return onChatPing((p) => {
-      if (p.deleted || ui.tab === p.room) return;
-      setUnread((u) => ({ ...u, [p.room]: u[p.room] + 1 }));
-    });
-  }, [ui.open, ui.tab]);
+  }, [uid, ui.open, ui.tab]);
   // Separador aberto: dá as mensagens como lidas.
   const lastId = feed.msgs?.at(-1)?.id;
   useEffect(() => {

@@ -38,7 +38,7 @@ export { anonKey, url as supabaseUrl };
  * Dados de futebol pela cache da Vercel (/api/football): muita gente no mesmo jogo dá um só pedido à Supabase.
  * Só no site (no iOS a app não corre num domínio nosso); se a cache falhar, vai direto à função como antes.
  */
-const viaCdn = typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol) && !/^(localhost|127\.|192\.168\.)/.test(window.location.hostname);
+export const viaCdn = typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol) && !/^(localhost|127\.|192\.168\.)/.test(window.location.hostname);
 export async function footballCall(path: string, params: Record<string, string | number>): Promise<{ data: any; error: unknown }> {
   if (viaCdn && anonKey) {
     try {

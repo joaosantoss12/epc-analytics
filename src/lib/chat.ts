@@ -1,10 +1,11 @@
 // Chat da app: "Conversa" (texto) e "Tips" (apostas partilhadas). Tabela `chat_messages`, lida pela função `chat_feed`.
-// Tempo real leve: quem envia avisa no canal Broadcast `epc-chat` e os outros pedem só as mensagens novas (sem Realtime
-// na base de dados, que pesava demasiado — ver 0023).
+// Tempo real sem ligações: com o chat aberto, cada um pergunta à cache da Vercel (/api/chat) de 1,5 em 1,5 s se algo
+// mudou; só quando muda é que descarrega as últimas mensagens (iguais para todos, também na cache). Aguenta milhares
+// de pessoas (o Realtime da Supabase cortava às ~350). As próprias mensagens aparecem logo (pedido direto).
 import { useSyncExternalStore } from 'react';
 import { fixturesOn, type Fixture } from './football';
 import type { SlipItem } from './slip';
-import { supabase } from './supabase';
+import { anonKey, supabase, viaCdn } from './supabase';
 import type { Bet, BetStatus } from './types';
 
 export type ChatRoom = 'chat' | 'tips';
@@ -96,38 +97,41 @@ export async function chatReacts(ids: number[]) {
   return (data ?? []) as { id: number; reactions: ChatReaction[] }[];
 }
 
-// --- Canal de avisos (Broadcast) ---
+// --- Avisos locais (o que eu próprio enviei/apaguei/reagi, nesta página) ---
 type Ping = { room: ChatRoom; deleted?: number; react?: number };
 const listeners = new Set<(p: Ping) => void>();
-let channel: ReturnType<typeof supabase.channel> | null = null;
-let users = 0;
 
 function ping(room: ChatRoom, extra: { deleted?: number; react?: number }) {
   const p: Ping = { room, ...extra };
-  // Quem reage já tem as reações novas: só os outros precisam de as pedir.
+  // Quem reage já tem as reações novas.
   if (!extra.react) listeners.forEach((f) => f(p));
-  channel?.send({ type: 'broadcast', event: 'ping', payload: p }).catch(() => null);
 }
 
-/** Ouve as mensagens novas (de todos). Devolve a função para deixar de ouvir. */
+/** Ouve o que se faz nesta página (enviar, apagar). As mensagens dos outros chegam por `chatPulse`/`chatRecent`. */
 export function onChatPing(f: (p: Ping) => void) {
   listeners.add(f);
-  if (users++ === 0) {
-    channel = supabase
-      .channel('epc-chat', { config: { broadcast: { self: false } } })
-      .on('broadcast', { event: 'ping' }, ({ payload }) => {
-        const p = payload as Ping;
-        if (p?.room === 'chat' || p?.room === 'tips') listeners.forEach((g) => g(p));
-      })
-      .subscribe();
-  }
   return () => {
     listeners.delete(f);
-    if (--users === 0 && channel) {
-      supabase.removeChannel(channel);
-      channel = null;
-    }
   };
+}
+
+// --- Mensagens dos outros pela cache da Vercel ---
+/** Há cache (site num domínio nosso): pergunta-se de 1,5 em 1,5 s. Sem ela (app iOS, localhost), direto e mais devagar. */
+export const CHAT_POLL_MS = viaCdn ? 1500 : 6000;
+
+/** Versão atual da sala (muda com mensagens novas, apagadas ou reações). null = sem cache: usar `chatFeed`. */
+export async function chatPulse(room: ChatRoom): Promise<string | null> {
+  if (!viaCdn || !anonKey) return null;
+  const r = await fetch(`/api/chat?room=${room}`, { headers: { apikey: anonKey } });
+  if (!r.ok) throw new Error('O chat não respondeu.');
+  return ((await r.json()) as { sig: string }).sig;
+}
+
+/** As últimas 40 mensagens da sala nessa versão (sem "mine" nas reações: cada um guarda as suas). */
+export async function chatRecent(room: ChatRoom, sig: string): Promise<{ sig: string; rows: ChatMsg[] }> {
+  const r = await fetch(`/api/chat?room=${room}&sig=${sig}`, { headers: { apikey: anonKey } });
+  if (!r.ok) throw new Error('O chat não respondeu.');
+  return r.json();
 }
 
 // --- Abrir o chat e partilhar uma aposta a partir de qualquer página ---
