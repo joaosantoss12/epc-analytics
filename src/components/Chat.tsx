@@ -14,6 +14,7 @@ import {
   chatRecent,
   chatSend,
   chatTime,
+  chatTipsHistory,
   chatUi,
   linkFixtures,
   lisbonDay,
@@ -169,8 +170,10 @@ function mergeRecent(cur: ChatMsg[], rows: ChatMsg[], mineAt: Map<number, number
     const fresh = (mineAt.get(m.id) ?? 0) > now - 8000;
     const mine = new Set((m.reactions ?? []).filter((x) => x.mine).map((x) => x.e));
     const reactions = (r.reactions ?? []).map((x) => ({ ...x, mine: mine.has(x.e) }));
-    if (!fresh && JSON.stringify(reactions) !== JSON.stringify(m.reactions ?? [])) {
-      out.push({ ...m, reactions });
+    const react = !fresh && JSON.stringify(reactions) !== JSON.stringify(m.reactions ?? []);
+    const tip = JSON.stringify(r.tip ?? null) !== JSON.stringify(m.tip ?? null);
+    if (react || tip) {
+      out.push({ ...m, ...(react ? { reactions } : {}), ...(tip ? { tip: r.tip } : {}) });
       changed = true;
     } else out.push(m);
   }
@@ -329,6 +332,7 @@ export function ChatWidget() {
   const [unread, setUnread] = useState<Record<ChatRoom, number>>({ chat: 0, tips: 0 });
   const [game, setGame] = useState<Fixture | null>(null);
   const [pick, setPick] = useState(false);
+  const [history, setHistory] = useState(false);
   const uid = session?.user.id;
 
   const chat = useFeed('chat', ui.open && ui.tab === 'chat');
@@ -516,9 +520,14 @@ export function ChatWidget() {
             <Composer canWrite={canWrite} known={known} />
           ) : (
             <div className="border-t border-line p-3">
-              <button type="button" className="btn-ghost min-h-[44px] w-full" onClick={() => setPick(true)}>
-                <Icon name="share" className="h-4 w-4" /> Partilhar uma aposta minha
-              </button>
+              <div className="flex gap-2">
+                <button type="button" className="btn-ghost min-h-[44px] flex-1" onClick={() => setPick(true)}>
+                  <Icon name="share" className="h-4 w-4" /> Partilhar uma aposta minha
+                </button>
+                <button type="button" className="btn-ghost min-h-[44px] shrink-0 px-3" onClick={() => setHistory(true)} aria-label="Histórico de todas as tips partilhadas">
+                  <Icon name="clock" className="h-4 w-4" /> Histórico
+                </button>
+              </div>
               <p className="mt-2 text-center text-[11px] leading-snug text-dim">
                 Também podes partilhar com o botão <Icon name="share" className="inline h-3 w-3" /> ao lado de qualquer sugestão, na múltipla ou no menu de cada aposta.
               </p>
@@ -529,6 +538,7 @@ export function ChatWidget() {
 
       {ui.draft && <ShareModal draft={ui.draft} canWrite={canWrite} />}
       {pick && <PickBet onClose={() => setPick(false)} />}
+      {history && <TipsHistory onClose={() => setHistory(false)} onGame={setGame} />}
       {game && (
         <Suspense fallback={null}>
           <FixtureModal base={game} onClose={() => setGame(null)} />
@@ -920,6 +930,15 @@ function Leg({ l, f, multi, onGame }: { l: ChatTipLeg; f: Fixture | null; multi:
           </span>
         </p>
       </div>
+      {l.result && (
+        <span
+          className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${l.result === 'won' ? 'bg-win-soft text-win' : l.result === 'lost' ? 'bg-loss-soft text-loss' : 'bg-white/[0.06] text-sub'}`}
+          title={LEG_RESULT[l.result]}
+          aria-label={LEG_RESULT[l.result]}
+        >
+          {l.result === 'void' ? <span className="text-xs font-bold leading-none">–</span> : <Icon name={l.result === 'won' ? 'check' : 'x'} className="h-3.5 w-3.5" />}
+        </span>
+      )}
       {f && onGame && (
         <button
           type="button"
@@ -930,6 +949,280 @@ function Leg({ l, f, multi, onGame }: { l: ChatTipLeg; f: Fixture | null; multi:
         >
           <Icon name="eye" className="h-3.5 w-3.5" />
         </button>
+      )}
+    </li>
+  );
+}
+
+const LEG_RESULT = { won: 'Acertou', lost: 'Falhou', void: 'Anulado' } as const;
+
+// --- Histórico de todas as tips partilhadas (também as perdidas, que saem da lista do chat) ---
+type Range = 'today' | '7' | '30' | '90' | 'day';
+type Result = 'all' | 'green' | 'red' | 'pending' | 'void';
+type MarketCat = 'all' | 'result' | 'dc' | 'goals' | 'btts' | 'corners' | 'cards' | 'other';
+const MARKET_CATS: { id: MarketCat; label: string }[] = [
+  { id: 'all', label: 'Todos' },
+  { id: 'result', label: 'Resultado' },
+  { id: 'dc', label: 'Dupla hipótese' },
+  { id: 'goals', label: 'Golos +/-' },
+  { id: 'btts', label: 'Ambas marcam' },
+  { id: 'corners', label: 'Cantos' },
+  { id: 'cards', label: 'Cartões' },
+  { id: 'other', label: 'Outros' },
+];
+const RESULTS: { id: Result; label: string }[] = [
+  { id: 'all', label: 'Todas' },
+  { id: 'green', label: 'Greens' },
+  { id: 'red', label: 'Reds' },
+  { id: 'pending', label: 'Pendentes' },
+  { id: 'void', label: 'Anuladas' },
+];
+const RANGES: { id: Range; label: string }[] = [
+  { id: 'today', label: 'Hoje' },
+  { id: '7', label: '7 dias' },
+  { id: '30', label: '30 dias' },
+  { id: '90', label: '90 dias' },
+  { id: 'day', label: 'Dia…' },
+];
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function marketCat(market: string): Exclude<MarketCat, 'all'> {
+  const m = ` ${fold(market)} `;
+  if (/canto|corner/.test(m)) return 'corners';
+  if (/cartao|cartoes|card|amarelo/.test(m)) return 'cards';
+  if (/ambas|btts|both teams/.test(m)) return 'btts';
+  if (/handicap|asiat|marcador|scorer|jogador|player|remate|resultado exato|correct score/.test(m)) return 'other';
+  if (/dupla|double chance|[^a-z0-9]1 ?x[^a-z0-9]|[^a-z0-9]x ?2[^a-z0-9]|ou empate/.test(m)) return 'dc';
+  if (/mais de|menos de|over|under|acima de|abaixo de|golos/.test(m)) return 'goals';
+  return 'result';
+}
+const tipResult = (t: ChatTip): Exclude<Result, 'all'> =>
+  t.status === 'green' || t.status === 'half_green' ? 'green' : t.status === 'red' || t.status === 'half_red' ? 'red' : t.status === 'void' ? 'void' : 'pending';
+const isoDay = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
+
+function TipsHistory({ onClose, onGame }: { onClose: () => void; onGame: (f: Fixture) => void }) {
+  const [range, setRange] = useState<Range>('7');
+  const [day, setDay] = useState(() => isoDay(new Date()));
+  const [result, setResult] = useState<Result>('all');
+  const [cat, setCat] = useState<MarketCat>('all');
+  const [kind, setKind] = useState<'all' | 'single' | 'multiple'>('all');
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState<ChatMsg[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [open, setOpen] = useState<Set<number>>(new Set());
+
+  useEffect(() => {
+    let alive = true;
+    const today = isoDay(new Date());
+    const from = range === 'day' ? day : range === 'today' ? today : isoDay(new Date(Date.now() - (+range - 1) * 86400e3));
+    const to = range === 'day' ? day : null;
+    setRows(null);
+    setErr(null);
+    chatTipsHistory(from, to)
+      .then((r) => alive && setRows(r.filter((m) => m.tip?.legs?.length)))
+      .catch((e) => alive && setErr((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [range, day]);
+
+  const teams = useMemo(() => [...new Set((rows ?? []).flatMap((m) => m.tip!.legs.flatMap((l) => [l.home, l.away])).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt')), [rows]);
+
+  const list = useMemo(() => {
+    const words = fold(q).split(/\s+/).filter(Boolean);
+    return (rows ?? []).filter((m) => {
+      const t = m.tip!;
+      if (result !== 'all' && tipResult(t) !== result) return false;
+      if (kind !== 'all' && (t.legs.length > 1 ? 'multiple' : 'single') !== kind) return false;
+      if (cat !== 'all' && !t.legs.some((l) => marketCat(l.market) === cat)) return false;
+      if (words.length) {
+        const hay = fold([m.nickname, ...t.legs.flatMap((l) => [l.home, l.away, l.competition, l.market])].filter(Boolean).join(' '));
+        if (!words.every((w) => hay.includes(w))) return false;
+      }
+      return true;
+    });
+  }, [rows, result, kind, cat, q]);
+
+  const stats = useMemo(() => {
+    let g = 0, r = 0, units = 0, pend = 0;
+    for (const m of list) {
+      const res = tipResult(m.tip!);
+      if (res === 'green') {
+        g++;
+        units += (m.tip!.odd || 1) - 1;
+      } else if (res === 'red') {
+        r++;
+        units -= 1;
+      } else if (res === 'pending') pend++;
+    }
+    return { g, r, pend, units, hit: g + r ? Math.round((g / (g + r)) * 100) : null };
+  }, [list]);
+
+  const allOpen = list.length > 0 && list.every((m) => open.has(m.id));
+  const toggle = (id: number) =>
+    setOpen((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const filtered = result !== 'all' || cat !== 'all' || kind !== 'all' || !!q;
+
+  return (
+    <Modal title="Histórico das tips partilhadas" onClose={onClose} wide>
+      <div className="space-y-3">
+        {/* Dia */}
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Período">
+          {RANGES.map((r) => (
+            <button key={r.id} type="button" className={`chip ${range === r.id ? 'chip-on' : ''}`} aria-pressed={range === r.id} onClick={() => setRange(r.id)}>
+              {r.id === 'day' && <Icon name="calendar" className="h-3.5 w-3.5" />}
+              {r.label}
+            </button>
+          ))}
+          {range === 'day' && (
+            <input type="date" className="input h-9 w-auto py-1 text-sm" value={day} max={isoDay(new Date())} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label="Dia" />
+          )}
+        </div>
+
+        {/* Resultado + tipo */}
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Resultado">
+          {RESULTS.map((r) => (
+            <button key={r.id} type="button" className={`chip ${result === r.id ? 'chip-on' : ''}`} aria-pressed={result === r.id} onClick={() => setResult(r.id)}>
+              {r.label}
+            </button>
+          ))}
+          <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+          {(['all', 'single', 'multiple'] as const).map((k) => (
+            <button key={k} type="button" className={`chip ${kind === k ? 'chip-on' : ''}`} aria-pressed={kind === k} onClick={() => setKind(k)}>
+              {k === 'all' ? 'Simples e múltiplas' : k === 'single' ? 'Simples' : 'Múltiplas'}
+            </button>
+          ))}
+        </div>
+
+        {/* Mercado */}
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Mercado">
+          {MARKET_CATS.map((c) => (
+            <button key={c.id} type="button" className={`chip ${cat === c.id ? 'chip-on' : ''}`} aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>
+              {c.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Equipa / liga / tipster */}
+        <div className="relative">
+          <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-dim" />
+          <input
+            type="search"
+            className="input pl-9"
+            placeholder="Equipa, liga, mercado ou tipster"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            list="tips-history-teams"
+            aria-label="Procurar por equipa, liga, mercado ou tipster"
+          />
+          <datalist id="tips-history-teams">
+            {teams.map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
+        </div>
+
+        {/* Resumo */}
+        {rows && (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Stat label="Tips" value={String(list.length)} sub={stats.pend ? `${stats.pend} por resolver` : undefined} />
+            <Stat label="Greens / Reds" value={`${stats.g} / ${stats.r}`} />
+            <Stat label="Acerto" value={stats.hit == null ? '—' : `${stats.hit}%`} tone={stats.hit == null ? undefined : stats.hit >= 50 ? 'win' : 'loss'} />
+            <Stat label="Unidades" value={`${stats.units >= 0 ? '+' : ''}${stats.units.toFixed(2)}u`} sub="1u por tip" tone={stats.g + stats.r ? (stats.units >= 0 ? 'win' : 'loss') : undefined} />
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs text-dim">
+            {filtered ? (
+              <button
+                type="button"
+                className="font-semibold text-amber hover:underline"
+                onClick={() => {
+                  setResult('all');
+                  setCat('all');
+                  setKind('all');
+                  setQ('');
+                }}
+              >
+                Limpar filtros
+              </button>
+            ) : (
+              'Resolvidas sozinhas de hora a hora.'
+            )}
+          </p>
+          {!!list.length && (
+            <button
+              type="button"
+              onClick={() => setOpen(allOpen ? new Set() : new Set(list.map((m) => m.id)))}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-sub hover:bg-white/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+            >
+              <Icon name={allOpen ? 'chevronUp' : 'chevronDown'} className="h-3.5 w-3.5" />
+              {allOpen ? 'Encolher todas' : 'Expandir todas'}
+            </button>
+          )}
+        </div>
+
+        {err && <p role="alert" className="text-sm text-loss">{err}</p>}
+        {!rows && !err && <p className="py-6 text-center text-sm text-dim">A carregar…</p>}
+        {rows && !list.length && <p className="py-6 text-center text-sm text-dim">{rows.length ? 'Nenhuma tip com estes filtros.' : 'Ainda não há tips partilhadas neste período.'}</p>}
+
+        <ul className="space-y-2">
+          {list.map((m) => (
+            <HistoryItem key={m.id} m={m} open={open.has(m.id)} onToggle={() => toggle(m.id)} onGame={onGame} />
+          ))}
+        </ul>
+      </div>
+    </Modal>
+  );
+}
+
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'win' | 'loss' }) {
+  return (
+    <div className="rounded-xl border border-line bg-white/[0.02] px-3 py-2">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-dim">{label}</p>
+      <p className={`nums text-lg font-extrabold leading-tight ${tone === 'win' ? 'text-win' : tone === 'loss' ? 'text-loss' : ''}`}>{value}</p>
+      {sub && <p className="text-[11px] text-dim">{sub}</p>}
+    </div>
+  );
+}
+
+function HistoryItem({ m, open, onToggle, onGame }: { m: ChatMsg; open: boolean; onToggle: () => void; onGame: (f: Fixture) => void }) {
+  const t = m.tip!;
+  const res = tipResult(t);
+  const st = t.status && t.status !== 'pending' ? t.status : 'pending';
+  const first = t.legs[0];
+  const multi = t.legs.length > 1;
+  const when = new Date(m.created_at).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const bar = res === 'green' ? 'border-l-win' : res === 'red' ? 'border-l-loss' : res === 'void' ? 'border-l-line' : 'border-l-wait';
+  return (
+    <li className={`overflow-hidden rounded-xl border border-l-4 border-line bg-white/[0.02] ${bar}`}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex min-h-[52px] w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber"
+      >
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-semibold leading-tight">{multi ? `Múltipla · ${t.legs.length} jogos` : `${first.home || '—'} vs ${first.away || '—'}`}</p>
+          <p className="mt-0.5 truncate text-[11px] leading-tight">
+            <span className="text-amber">{multi ? t.legs.map((l) => l.home).filter(Boolean).join(', ') : first.market}</span>
+            <span className="text-dim"> · {when}{m.nickname ? ` · ${m.nickname}` : ''}</span>
+          </p>
+        </div>
+        <span className={`shrink-0 rounded px-1.5 py-px text-[10px] font-bold tracking-wide ${STATUS_STYLE[st]}`}>{STATUS_LABEL[st]}</span>
+        <span className="nums shrink-0 text-sm font-bold">@{fmtOdd(t.odd)}</span>
+        <Icon name="chevronDown" className={`h-4 w-4 shrink-0 text-sub transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="border-t border-line/60 px-3 pb-2">
+          <TipBody tip={t} onGame={onGame} />
+          {t.note && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-sub">“{t.note}”</p>}
+        </div>
       )}
     </li>
   );

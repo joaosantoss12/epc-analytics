@@ -17,6 +17,8 @@ export interface AdminUser {
   stripe: boolean;
   /** Data de registo da conta. */
   created_at: string | null;
+  /** Total pago no Stripe (cêntimos, sem reembolsos). 0 = nunca comprou (plano de oferta, se tiver). */
+  spent_cents?: number;
 }
 
 /** Chama a função `admin` (só administradores); devolve os dados ou lança a mensagem de erro. */

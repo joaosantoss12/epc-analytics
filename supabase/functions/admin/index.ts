@@ -40,6 +40,43 @@ Deno.serve(async (req) => {
   if (!mine?.is_admin) return json({ error: 'Só para administradores.' }, 403);
 
   const body = await req.json().catch(() => ({}));
+
+  /**
+   * Quem pagou de facto (o cliente Stripe cria-se logo ao abrir o checkout, por isso não chega): clientes com cobranças
+   * bem-sucedidas no Stripe (subscrições e Apostas Premium), menos o reembolsado. Cache de 10 min.
+   */
+  async function buyers(): Promise<Map<string, number>> {
+    const KEY = 'admin|buyers';
+    const { data: hit } = await admin.from('api_cache').select('data, fetched_at').eq('key', KEY).maybeSingle();
+    if (hit && Date.now() - new Date(hit.fetched_at).getTime() < 10 * 60e3) return new Map(Object.entries(hit.data as Record<string, number>));
+    const byCustomer = new Map<string, number>();
+    if (stripeReady()) {
+      let after = '';
+      for (let page = 0; page < 30; page++) {
+        const r = await stripe<{ data: { id: string; customer: string | null; status: string; paid: boolean; amount: number; amount_refunded: number }[]; has_more: boolean }>(
+          'GET',
+          `charges?limit=100${after ? `&starting_after=${after}` : ''}`,
+        );
+        for (const c of r.data ?? []) {
+          const net = c.amount - (c.amount_refunded ?? 0);
+          if (c.customer && c.paid && c.status === 'succeeded' && net > 0) byCustomer.set(c.customer, (byCustomer.get(c.customer) ?? 0) + net);
+        }
+        if (!r.has_more || !r.data?.length) break;
+        after = r.data.at(-1)!.id;
+      }
+    }
+    const out = new Map<string, number>();
+    if (byCustomer.size) {
+      const { data: profs } = await admin.from('profiles').select('id, stripe_customer_id').in('stripe_customer_id', [...byCustomer.keys()]);
+      for (const p of profs ?? []) out.set(p.id, byCustomer.get(p.stripe_customer_id) ?? 0);
+    }
+    // Apostas Premium pagas (também ficam no Stripe, mas contam mesmo que o cliente tenha mudado).
+    const { data: prem } = await admin.from('premium_purchases').select('user_id, amount_cents').limit(10000);
+    for (const p of prem ?? []) if (!out.has(p.user_id)) out.set(p.user_id, p.amount_cents ?? 0);
+    await admin.from('api_cache').upsert({ key: KEY, data: Object.fromEntries(out), fetched_at: new Date().toISOString() });
+    return out;
+  }
+
   try {
     if (body.action === 'users') {
       const q = String(body.q ?? '').trim().toLowerCase();
@@ -58,7 +95,20 @@ Deno.serve(async (req) => {
         const seen = new Set<string>();
         rows = [...(byMail ?? []), ...(byNick ?? [])].filter((r) => !seen.has(r.id) && seen.add(r.id));
       }
-      return json({ users: (rows ?? []).map((r) => ({ ...r, email: mails.get(r.id) || null, created_at: accs.get(r.id)?.created ?? null, stripe: Boolean(r.stripe_customer_id), stripe_customer_id: undefined })) });
+      const paid = await buyers().catch((e) => {
+        console.error('admin buyers', e);
+        return new Map<string, number>();
+      });
+      return json({
+        users: (rows ?? []).map((r) => ({
+          ...r,
+          email: mails.get(r.id) || null,
+          created_at: accs.get(r.id)?.created ?? null,
+          stripe: Boolean(r.stripe_customer_id),
+          stripe_customer_id: undefined,
+          spent_cents: paid.get(r.id) ?? 0,
+        })),
+      });
     }
 
     if (body.action === 'set-user') {

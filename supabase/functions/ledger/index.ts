@@ -2,9 +2,11 @@
 //  { action: 'record', rows }    → com sessão: guarda até 300 linhas (a 1.ª escrita de cada fixture+fonte+mercado ganha).
 //  { action: 'closing', fixture, odds, fair } → com sessão: odd de fecho das linhas desse jogo que ainda não a têm.
 //  { action: 'settle' }          → cron (30 min): liquida no servidor os jogos acabados, com o resultado oficial.
+//  { action: 'chat-settle' }     → cron (1 h): resolve as tips partilhadas no chat (os reds saem da lista).
 // A liquidação tem cadeado (1×/20 min) e só gasta pedidos com a quota do dia folgada; os jogos vêm da cache partilhada.
 import { admin, cors, json, usageToday } from '../_shared/apifootball.ts';
 import { authUser } from '../_shared/auth.ts';
+import { chatSettleRun } from '../_shared/chatSettle.ts';
 import { footballData } from '../_shared/data.ts';
 import { type Fx, type Settle, FINISHED, VOIDED, settleDone } from '../_shared/settle.ts';
 
@@ -114,6 +116,15 @@ Deno.serve(async (req) => {
     } catch (e) {
       console.error('ledger settle', e);
       return json({ error: 'settle failed' }, 500);
+    }
+  }
+
+  if (body.action === 'chat-settle') {
+    try {
+      return json(await chatSettleRun());
+    } catch (e) {
+      console.error('chat settle', e);
+      return json({ error: 'chat settle failed' }, 500);
     }
   }
 

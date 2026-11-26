@@ -386,15 +386,33 @@ function Users() {
     });
   }, [all, q, from, to]);
   const counts = useMemo(() => {
-    const c: Record<UserKind, number> = { all: base.length, paid: 0, free: 0, pro: 0, master: 0, elite: 0, admin: 0 };
+    const c: Record<UserKind, number> = { all: base.length, paid: 0, bought: 0, gift: 0, free: 0, pro: 0, master: 0, elite: 0, admin: 0 };
     for (const u of base) {
       c[userKind(u)]++;
       if (userKind(u) !== 'free') c.paid++;
+      if (u.spent_cents) c.bought++;
+      else if (userKind(u) !== 'free') c.gift++;
       if (u.is_admin) c.admin++;
     }
     return c;
   }, [base]);
-  const filtered = useMemo(() => base.filter((u) => kind === 'all' || (kind === 'admin' ? u.is_admin : kind === 'paid' ? userKind(u) !== 'free' : userKind(u) === kind)), [base, kind]);
+  const filtered = useMemo(
+    () =>
+      base.filter((u) =>
+        kind === 'all'
+          ? true
+          : kind === 'admin'
+            ? u.is_admin
+            : kind === 'paid'
+              ? userKind(u) !== 'free'
+              : kind === 'bought'
+                ? !!u.spent_cents
+                : kind === 'gift'
+                  ? !u.spent_cents && userKind(u) !== 'free'
+                  : userKind(u) === kind,
+      ),
+    [base, kind],
+  );
   useEffect(() => setLimit(PAGE), [q, from, to, kind]);
   const list = all ? filtered.slice(0, limit) : null;
   const { profile, reload } = useData();
@@ -559,11 +577,13 @@ function Users() {
   );
 }
 
-type UserKind = 'all' | 'paid' | 'free' | PaidPlan | 'admin';
+type UserKind = 'all' | 'paid' | 'bought' | 'gift' | 'free' | PaidPlan | 'admin';
 const PAGE = 60;
 const KINDS: { value: UserKind; label: string }[] = [
   { value: 'all', label: 'Todos' },
   { value: 'paid', label: 'Com plano' },
+  { value: 'bought', label: 'Compraram' },
+  { value: 'gift', label: 'Plano de oferta' },
   { value: 'free', label: 'Gratuito' },
   { value: 'pro', label: PLAN_NAME.pro },
   { value: 'master', label: PLAN_NAME.master },

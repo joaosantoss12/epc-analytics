@@ -22,6 +22,8 @@ export interface ChatTipLeg {
   date?: string | null;
   /** O jogo na API (sem eventos/estatísticas): dá o resultado ao vivo e o "Ver jogo". */
   fixture?: Fixture | null;
+  /** Resolvido no servidor (cron de hora a hora). */
+  result?: 'won' | 'lost' | 'void' | null;
 }
 
 export interface ChatTip {
@@ -32,6 +34,11 @@ export interface ChatTip {
   status?: BetStatus;
   /** Comentário de quem partilha. */
   note?: string | null;
+  /** Aposta de onde veio (o servidor usa o estado dela quando não consegue ler o mercado). */
+  bet_id?: string | null;
+  /** Quando o servidor a resolveu sozinho. */
+  settled_at?: string | null;
+  auto?: boolean;
 }
 
 export interface ChatMsg {
@@ -69,6 +76,13 @@ export async function chatFeed(room: ChatRoom, opts: { before?: number; after?: 
 
 const friendly = (m: string) =>
   /row-level security/i.test(m) ? 'Para escreveres no chat precisas de um plano ativo e de um nickname (Definições).' : m.replace(/^.*?:\s*(?=Estás|Muitas)/, '');
+
+/** Todas as tips partilhadas (também as perdidas, que saem do chat), entre dois dias (hora de Lisboa). */
+export async function chatTipsHistory(from: string | null, to: string | null) {
+  const { data, error } = await supabase.rpc('chat_tips_history', { p_from: from, p_to: to });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ChatMsg[];
+}
 
 export async function chatSend(room: ChatRoom, content: { body?: string; tip?: ChatTip }) {
   const { error } = await supabase.from('chat_messages').insert({ room, body: content.body ?? null, tip: content.tip ?? null });
@@ -183,7 +197,7 @@ export function tipFromItems(items: Omit<SlipItem, 'id'>[]): ChatTip {
 }
 
 export function tipFromBet(b: Bet): ChatTip {
-  const base = { odd: b.odd, moment: b.moment, status: b.status };
+  const base = { odd: b.odd, moment: b.moment, status: b.status, bet_id: b.id };
   if (b.legs?.length)
     return {
       ...base,
