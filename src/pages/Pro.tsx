@@ -176,7 +176,11 @@ export default function Pro() {
   const pro = isPro(profile);
   const plan = planOf(profile);
   const fromStripe = Boolean(profile?.pro_plan);
+  // Subscrição a renovar (os outros com plano do Stripe pagaram de uma vez ou cancelaram: podem prolongar).
+  const renewing = fromStripe && !profile?.pro_cancel_at;
   const back = params.has('ok') || params.has('changed');
+  const once = params.has('unico');
+  const sid = params.get('sid');
 
   // Ao voltar do Stripe: acerta já o perfil (o webhook também o faz) e recarrega algumas vezes até o plano aparecer.
   useEffect(() => {
@@ -184,7 +188,7 @@ export default function Pro() {
     let stop = false;
     (async () => {
       for (let i = 0; i < 4 && !stop; i++) {
-        await syncBilling();
+        await syncBilling(sid);
         if (stop) return;
         await reload();
         await new Promise((r) => setTimeout(r, 2500));
@@ -193,7 +197,7 @@ export default function Pro() {
     return () => {
       stop = true;
     };
-  }, [back, reload]);
+  }, [back, reload, sid]);
 
   async function go(body: Parameters<typeof openBilling>[0], key: string) {
     setBusy(key);
@@ -205,8 +209,8 @@ export default function Pro() {
     }
   }
 
-  // Sem subscrição: primeiro a confirmação da cobrança mensal. Com subscrição: o Stripe mostra a mudança de plano e o acerto.
-  const choose = (id: PaidPlan) => (fromStripe ? go({ action: 'checkout', plan: id, period }, id) : setConfirm(id));
+  // Sem subscrição: primeiro a escolha (renovação automática ou pagamento único). Com subscrição: o Stripe mostra a mudança de plano.
+  const choose = (id: PaidPlan) => (renewing ? go({ action: 'checkout', plan: id, period }, id) : setConfirm(id));
   const chosen = PLANS.find((p) => p.id === confirm);
   const chosenOffer = chosen ? offerOf(prices, chosen, period) : null;
 
@@ -230,7 +234,13 @@ export default function Pro() {
       {back && (
         <div role="status" className="flex items-center justify-center gap-2 rounded-xl border border-win/30 bg-win-soft px-4 py-3 text-center text-sm text-win">
           <Icon name="check" className="h-4 w-4 shrink-0" />
-          {pro && plan ? `Subscrição ativa: plano ${PLAN_NAME[plan]}. Obrigado!` : 'Pagamento recebido! O plano fica ativo dentro de segundos.'}
+          {once
+            ? pro && plan && profile?.pro_until
+              ? `Plano ${PLAN_NAME[plan]} ativo até ${longDate(profile.pro_until)}. Obrigado!`
+              : 'Pagamento recebido! O plano fica ativo dentro de segundos. Com Multibanco, ativa assim que o pagamento for confirmado.'
+            : pro && plan
+              ? `Subscrição ativa: plano ${PLAN_NAME[plan]}. Obrigado!`
+              : 'Pagamento recebido! O plano fica ativo dentro de segundos.'}
         </div>
       )}
       {params.has('cancelado') && (
@@ -256,7 +266,7 @@ export default function Pro() {
               <Segmented label="Período de cobrança" value={period} onChange={setPeriod} options={periods.map((d) => ({ value: d, label: PERIOD_TEXT[d].tab }))} />
             </div>
           )}
-          <PlanGrid current={plan} fromStripe={fromStripe} busy={busy} onChoose={choose} period={period} prices={prices} />
+          <PlanGrid current={plan} fromStripe={fromStripe} extend={fromStripe && !renewing} busy={busy} onChoose={choose} period={period} prices={prices} />
         </>
       ) : !pro ? (
         <div className="card mx-auto max-w-md p-6 text-center text-sm text-sub">A tua conta está no plano gratuito.</div>
@@ -265,11 +275,18 @@ export default function Pro() {
       <Included />
       <p className="flex items-center justify-center gap-1.5 text-center text-xs text-dim">
         <Icon name="shield" className="h-3.5 w-3.5 shrink-0" />
-        {canPurchase && 'Pagamento seguro via Stripe, com renovação automática. '}As previsões são estimativas estatísticas e não garantem lucro. Aposta com responsabilidade (18+).
+        {canPurchase && 'Pagamento seguro via Stripe: renovação automática ou pagamento único com MB WAY / Multibanco. '}As previsões são estimativas estatísticas e não garantem lucro. Aposta com responsabilidade (18+).
       </p>
 
       {chosen && chosenOffer && (
-        <ConfirmSubscribe plan={chosen} offer={chosenOffer} period={period} busy={busy === chosen.id} onClose={() => setConfirm(null)} onGo={() => go({ action: 'checkout', plan: chosen.id, period }, chosen.id)} />
+        <ConfirmSubscribe
+          plan={chosen}
+          offer={chosenOffer}
+          period={period}
+          busy={busy === chosen.id}
+          onClose={() => setConfirm(null)}
+          onGo={(mode) => go({ action: mode === 'once' ? 'buy' : 'checkout', plan: chosen.id, period }, chosen.id)}
+        />
       )}
     </div>
   );
@@ -293,7 +310,7 @@ function Status({ busy, onManage }: { busy: boolean; onManage: () => void }) {
         <p className="mt-1 text-sm text-sub">Acesso ativo até {longDate(profile.pro_until!)}.</p>
       ) : cancelled ? (
         <p className="mt-1 text-sm text-sub">
-          Subscrição cancelada: não voltas a ser cobrado. O acesso mantém-se até <b className="text-fg">{longDate(cancelled)}</b>.
+          Sem renovação automática: não voltas a ser cobrado. O acesso mantém-se até <b className="text-fg">{longDate(cancelled)}</b>. Podes prolongar em baixo (MB WAY, Multibanco ou cartão).
         </p>
       ) : (
         <p className="mt-1 text-sm text-sub">
@@ -319,7 +336,8 @@ function BillingNotice() {
       <Icon name="refresh" className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
       <p>
         <b className="text-fg">Pagamento automático.</b> Ao subscrever, o valor do plano é cobrado logo e depois <b className="text-fg">no início de cada período</b> (mês, trimestre ou ano,
-        conforme escolheres), no método de pagamento que usares, até cancelares. Sem fidelização: cancelas quando quiseres e o acesso continua até ao fim do período já pago.
+        conforme escolheres), no método de pagamento que usares, até cancelares. Sem fidelização: cancelas quando quiseres e o acesso continua até ao fim do período já pago.{' '}
+        <b className="text-fg">Preferes MB WAY ou Multibanco?</b> Escolhe "Pagamento único": pagas só o período escolhido, sem renovação.
       </p>
     </div>
   );
@@ -339,14 +357,26 @@ function ConfirmSubscribe({
   period: BillingPeriod;
   busy: boolean;
   onClose: () => void;
-  onGo: () => void;
+  onGo: (mode: 'sub' | 'once') => void;
 }) {
+  const { profile } = useData();
   const [agree, setAgree] = useState(false);
+  const [mode, setMode] = useState<'sub' | 'once'>('sub');
   const t = PERIOD_TEXT[period];
   const next = new Date();
   next.setMonth(next.getMonth() + PERIOD_MONTHS[period]);
+  // Pagamento único: soma ao que ainda falta do plano atual.
+  const left = profile?.pro_until ? new Date(profile.pro_until).getTime() : 0;
+  const onceUntil = new Date(Math.max(Date.now(), left));
+  onceUntil.setMonth(onceUntil.getMonth() + PERIOD_MONTHS[period]);
+  const n = PERIOD_MONTHS[period];
+  const span = n === 1 ? '1 mês' : n === 12 ? '1 ano' : `${n} meses`;
+  const modes = [
+    { id: 'sub' as const, icon: 'refresh' as IconName, title: 'Renovação automática', sub: `Cartão, Apple Pay ou Google Pay · ${t.every}` },
+    { id: 'once' as const, icon: 'wallet' as IconName, title: 'Pagamento único', sub: `MB WAY, Multibanco ou cartão · ${span}, sem renovação` },
+  ];
   return (
-    <Modal title={`Subscrever o plano ${plan.name} (${t.adj})`} onClose={onClose}>
+    <Modal title={`Plano ${plan.name} (${t.adj})`} onClose={onClose}>
       <div className="space-y-4 text-sm">
         <div className="flex items-baseline justify-between rounded-xl border border-line bg-white/[0.03] px-4 py-3">
           <span className="font-bold">EPC {plan.name}</span>
@@ -354,6 +384,43 @@ function ConfirmSubscribe({
             <b className="nums text-xl">{eur(offer.eur)}</b> <span className="text-sub">/{t.unit}</span>
           </span>
         </div>
+        <div role="radiogroup" aria-label="Forma de pagamento" className="grid gap-2 sm:grid-cols-2">
+          {modes.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={mode === m.id}
+              onClick={() => setMode(m.id)}
+              className={`flex min-h-[44px] items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors ${mode === m.id ? 'border-amber/60 bg-amber-soft' : 'border-line hover:border-amber/40'}`}
+            >
+              <Icon name={m.icon} className={`mt-0.5 h-4 w-4 shrink-0 ${mode === m.id ? 'text-amber' : 'text-dim'}`} />
+              <span>
+                <b className="block text-fg">{m.title}</b>
+                <span className="text-xs text-sub">{m.sub}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+        {mode === 'once' ? (
+          <ul className="space-y-3 text-sub">
+            <li className="flex gap-2.5">
+              <Icon name="calendar" className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
+              <span>
+                Pagas <b className="nums text-fg">{eur(offer.eur)}</b> uma vez e o plano fica ativo até <b className="nums text-fg">{longDate(onceUntil)}</b>
+                {left > Date.now() && ' (somado ao tempo que ainda tens)'}.
+              </span>
+            </li>
+            <li className="flex gap-2.5">
+              <Icon name="x" className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
+              <span>Não há cobranças automáticas. Quando acabar, voltas ao plano gratuito, a não ser que pagues outro período.</span>
+            </li>
+            <li className="flex gap-2.5">
+              <Icon name="shield" className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
+              <span>Com MB WAY confirmas no telemóvel. Com Multibanco recebes uma referência e o plano ativa quando o pagamento for confirmado.</span>
+            </li>
+          </ul>
+        ) : (
         <ul className="space-y-3 text-sub">
           <li className="flex gap-2.5">
             <Icon name="calendar" className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
@@ -373,17 +440,20 @@ function ConfirmSubscribe({
             <span>O pagamento é feito no Stripe: o EPC nunca vê os dados do cartão. O recibo de cada cobrança chega ao teu email.</span>
           </li>
         </ul>
+        )}
+        {mode === 'sub' && (
         <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line px-4 py-3 hover:border-amber/40">
           <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-amber" />
           <span>
             Percebi que vou ser cobrado <b className="nums text-fg">{eur(offer.eur)}</b> {t.every} até cancelar.
           </span>
         </label>
+        )}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button className="btn-ghost min-h-[44px]" onClick={onClose}>
             Voltar
           </button>
-          <button className="btn-primary min-h-[44px]" disabled={!agree || busy} onClick={onGo}>
+          <button className="btn-primary min-h-[44px]" disabled={(mode === 'sub' && !agree) || busy} onClick={() => onGo(mode)}>
             <Icon name="lock" className="h-4 w-4" /> {busy ? 'A abrir o pagamento…' : 'Continuar para o pagamento'}
           </button>
         </div>
@@ -396,6 +466,7 @@ function ConfirmSubscribe({
 function PlanGrid({
   current,
   fromStripe,
+  extend,
   busy,
   onChoose,
   period,
@@ -403,6 +474,8 @@ function PlanGrid({
 }: {
   current: PaidPlan | null;
   fromStripe: boolean;
+  /** Plano sem renovação (pagamento único ou cancelado): pode pagar mais tempo. */
+  extend: boolean;
   busy: string | null;
   onChoose: (p: PaidPlan) => void;
   period: BillingPeriod;
@@ -421,7 +494,7 @@ function PlanGrid({
           const o = offerOf(prices, p, period);
           if (!o) return null;
           const mine = current === p.id;
-          const label = busy === p.id ? 'A abrir…' : mine ? 'Plano atual' : manual ? 'Já tens acesso' : current ? `Mudar para ${p.name}` : `Subscrever ${p.name}`;
+          const label = busy === p.id ? 'A abrir…' : mine ? (extend ? `Prolongar ${p.name}` : 'Plano atual') : manual ? 'Já tens acesso' : current ? `Mudar para ${p.name}` : `Subscrever ${p.name}`;
           return (
             <div
               key={p.id}
@@ -456,13 +529,13 @@ function PlanGrid({
               </ul>
               <button
                 className={`${p.hero && !mine && !manual ? 'btn-primary' : 'btn-ghost'} mt-6 min-h-[48px] w-full`}
-                disabled={mine || manual || busy != null}
+                disabled={(mine && !extend) || manual || busy != null}
                 onClick={() => onChoose(p.id)}
               >
                 {label}
               </button>
               <p className="mt-2 text-center text-[11px] text-dim">
-                Cobrado {eur(o.eur)} {t.every} · cancela quando quiseres
+                {eur(o.eur)} {t.every} ou pagamento único (MB WAY, Multibanco)
               </p>
             </div>
           );

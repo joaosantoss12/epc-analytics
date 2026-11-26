@@ -2,6 +2,7 @@
 // A conta Stripe é partilhada com outros sites: eventos que não são do Stakely respondem 200 e não mexem em nada.
 import { admin, json } from '../_shared/apifootball.ts';
 import { fulfill, isPremiumSession, type PaidSession } from '../_shared/premium.ts';
+import { fulfillPlanOnce, isPlanOnce, type OnceSession } from '../_shared/planOnce.ts';
 import { isStakely, syncCustomer, verifySignature, type Sub } from '../_shared/stripe.ts';
 
 Deno.serve(async (req) => {
@@ -20,6 +21,11 @@ Deno.serve(async (req) => {
         // Aposta Premium (pagamento único): regista e manda o email. Multibanco só fica pago no 2.º evento.
         if (isPremiumSession(obj as unknown as PaidSession)) {
           await fulfill(obj as unknown as PaidSession);
+          break;
+        }
+        // Plano pago de uma vez (MB WAY, Multibanco…): não há subscrição para sincronizar.
+        if (isPlanOnce(obj as unknown as OnceSession)) {
+          await fulfillPlanOnce(obj as unknown as OnceSession);
           break;
         }
         if (event.type !== 'checkout.session.completed') break;

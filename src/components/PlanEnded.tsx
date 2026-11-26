@@ -17,6 +17,45 @@ function seen(k: string) {
 }
 
 /**
+ * Lembrete 3 dias antes de acabar um plano sem renovação (pagamento único ou subscrição cancelada), uma vez por plano.
+ */
+export function PlanEnding() {
+  const { profile } = useData();
+  const nav = useNavigate();
+  const [closed, setClosed] = useState<string | null>(null);
+  const until = profile?.pro_until;
+  if (!canPurchase || !profile?.onboarded || !until || !profile.pro_plan || !profile.pro_cancel_at) return null;
+  const left = new Date(until).getTime() - Date.now();
+  if (left <= 0 || left > 3 * DAY) return null;
+  const key = `stakely:plan-ending:${profile.id}:${until}`;
+  if (closed === key || seen(key)) return null;
+  function close(go?: boolean) {
+    try {
+      localStorage.setItem(key, '1');
+    } catch {
+      /* armazenamento indisponível */
+    }
+    setClosed(key);
+    if (go) nav('/pro');
+  }
+  const days = Math.ceil(left / DAY);
+  return (
+    <div role="status" className="fixed inset-x-3 bottom-20 z-40 mx-auto flex max-w-lg items-center gap-3 rounded-xl border border-amber/40 bg-card px-4 py-3 text-sm shadow-xl lg:bottom-4">
+      <Icon name="crown" className="h-5 w-5 shrink-0 text-amber" />
+      <p className="min-w-0 flex-1 text-sub">
+        O teu plano <b className="text-fg">{PLAN_NAME[profile.pro_plan]}</b> acaba {days <= 1 ? 'amanhã' : `daqui a ${days} dias`}. Prolonga com MB WAY, Multibanco ou cartão.
+      </p>
+      <button className="btn-primary min-h-[40px] shrink-0 px-3" onClick={() => close(true)}>
+        Prolongar
+      </button>
+      <button className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-dim hover:text-fg" aria-label="Fechar" onClick={() => close()}>
+        <Icon name="x" className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}
+
+/**
  * Aviso de fim do plano pago: aparece no momento em que acaba (mesmo a navegar) ou na próxima vez que a pessoa abre
  * a app, uma só vez por plano. O corte do acesso em si é feito pelo DataContext (relê o perfil quando o plano acaba).
  */

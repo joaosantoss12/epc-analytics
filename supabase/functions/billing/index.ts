@@ -2,12 +2,14 @@
 // { action: 'prices' }                 → preços em vigor (público, para a página de planos)
 // { action: 'checkout', plan, period } → URL do Stripe Checkout (quem já tem subscrição vai para o portal, a mudar de plano)
 // { action: 'portal' }         → URL do portal (cancelar, mudar de plano, cartão, faturas)
-// { action: 'sync' }           → acerta o perfil com o Stripe já (ao voltar do checkout, sem esperar pelo webhook)
+// { action: 'buy', plan, period }     → pagamento único (MB WAY, Multibanco, cartão…): o plano fica ativo o período pago, sem renovação
+// { action: 'sync', session? }  → acerta o perfil com o Stripe já (ao voltar do checkout, sem esperar pelo webhook)
 // { action: 'cancel' }         → deixa de renovar (o acesso fica até ao fim do período pago)
 // { action: 'resume' }         → volta a renovar (antes de o período acabar)
 import { admin, cors, json } from '../_shared/apifootball.ts';
 import { authUser } from '../_shared/auth.ts';
 import { age, read, write } from '../_shared/cache.ts';
+import { fulfillPlanOnce, MONTHS, type OnceSession } from '../_shared/planOnce.ts';
 import { grantOf, isStakely, PERIODS, planPrices, PLANS, PRICES_KEY, priceFor, stripe, stripeReady, syncCustomer, type Period, type Plan, type Sub } from '../_shared/stripe.ts';
 
 /** Preços com cache curta (a página de planos abre muitas vezes; o painel de admin limpa-a ao mudar um preço). */
@@ -52,6 +54,11 @@ Deno.serve(async (req) => {
     let customer = prof?.stripe_customer_id as string | null;
 
     if (action === 'sync') {
+      // Regresso de um pagamento único: ativa já (o webhook faz o mesmo; só um dos dois conta).
+      if (typeof body.session === 'string' && /^cs_[A-Za-z0-9_]+$/.test(body.session)) {
+        const cs = await stripe<OnceSession>('GET', `checkout/sessions/${body.session}`).catch(() => null);
+        if (cs && cs.metadata?.user_id === user.id) await fulfillPlanOnce(cs);
+      }
       if (!customer) return json({ plan: null });
       const g = await syncCustomer(admin, customer, user.id);
       return json({ plan: g?.pro_plan ?? null, until: g?.pro_until ?? null });
@@ -93,9 +100,37 @@ Deno.serve(async (req) => {
     const per = PERIODS[period];
     const eur = pr.eur.toFixed(2).replace('.', ',');
 
-    // Já tem uma subscrição viva: nunca uma segunda (seriam duas cobranças por mês). Abre o portal a mudar de plano.
     const subs = await stripe<{ data: Sub[] }>('GET', `subscriptions?customer=${encodeURIComponent(customer)}&status=all&limit=30`);
     const live = subs.data.filter((s) => isStakely(s) && ['active', 'trialing', 'past_due'].includes(s.status));
+
+    // Pagamento único: sem débito automático, por isso aceita MB WAY e Multibanco (métodos ativos no Stripe).
+    if (action === 'buy') {
+      if (live.length) return json({ error: 'Já tens uma subscrição com renovação automática. Gere-a em Definições → Subscrição.' }, 400);
+      const n = MONTHS[period];
+      const what = `EPC ${p.label} · ${n === 1 ? '1 mês' : n === 12 ? '1 ano' : `${n} meses`} (pagamento único)`;
+      const meta = { app: 'stakely', kind: 'plan-once', user_id: user.id, plan, period };
+      const s = await stripe<{ url: string }>('POST', 'checkout/sessions', {
+        mode: 'payment',
+        customer,
+        client_reference_id: user.id,
+        line_items: { 0: { price_data: { currency: 'eur', unit_amount: Math.round(pr.eur * 100), product_data: { name: what } }, quantity: 1 } },
+        metadata: meta,
+        payment_intent_data: { metadata: meta, description: what },
+        allow_promotion_codes: true,
+        customer_update: { name: 'auto' },
+        locale: 'pt',
+        custom_text: {
+          submit: {
+            message: `Pagamento único de ${eur}€: o plano ${p.label} fica ativo durante ${n === 1 ? '1 mês' : n === 12 ? '1 ano' : `${n} meses`} e não há cobranças automáticas. Com Multibanco, o plano ativa quando o pagamento for confirmado.`,
+          },
+        },
+        success_url: `${origin}/pro?ok=1&unico=1&sid={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}/pro?cancelado=1`,
+      });
+      return json({ url: s.url });
+    }
+
+    // Já tem uma subscrição viva: nunca uma segunda (seriam duas cobranças por mês). Abre o portal a mudar de plano.
     if (live.length) {
       await syncCustomer(admin, customer, user.id);
       const s = live[0];

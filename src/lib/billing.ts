@@ -3,8 +3,8 @@ import { supabase } from './supabase';
 import type { PaidPlan } from './types';
 
 /** Acerta o PRO com o Stripe já (ao voltar do checkout, sem esperar pelo webhook). */
-export async function syncBilling() {
-  await supabase.functions.invoke('billing', { body: { action: 'sync' } }).catch(() => null);
+export async function syncBilling(session?: string | null) {
+  await supabase.functions.invoke('billing', { body: { action: 'sync', session: session || undefined } }).catch(() => null);
 }
 
 export type BillingPeriod = 'month' | 'quarter' | 'year';
@@ -27,7 +27,7 @@ export async function fetchPrices(): Promise<PlanPrice[] | null> {
 }
 
 /** Abre o Stripe Checkout (plano) ou o portal de faturação; devolve a mensagem de erro, se houver. */
-export async function openBilling(body: { action: 'checkout'; plan: PaidPlan; period: BillingPeriod } | { action: 'portal' }): Promise<string | null> {
+export async function openBilling(body: { action: 'checkout' | 'buy'; plan: PaidPlan; period: BillingPeriod } | { action: 'portal' }): Promise<string | null> {
   const { data, error } = await supabase.functions.invoke('billing', { body: { ...body, returnUrl: window.location.origin } });
   if (data?.url) {
     window.location.href = data.url;
