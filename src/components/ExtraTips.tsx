@@ -4,7 +4,7 @@
 // Ritmo de golo ao vivo: os golos não caem por igual nos 90' (o fim de cada parte tem mais), o domínio atual (momentum,
 // xG dos remates recentes) pesa no início da janela e esbate-se, e o marcador, as expulsões e o xG do jogo ajustam o resto.
 // "Forçar mercado": escolhe-se um mercado (próximo marcador, cantos…) e mostra a melhor aposta nele, mesmo fora do filtro.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { football, isLive, stoppageOf, type Fixture } from '../lib/football';
 import { odd as fmtOdd, plainPct } from '../lib/format';
 import { fairOdd, type LeagueModel, type predict } from '../lib/poisson';
@@ -1036,7 +1036,7 @@ function LiveMarkets({
                 <MarketIcon k={top.key} logo={top.logo} size="md" />
                 <div className="min-w-0 flex-1">
                   <p className="text-base font-bold leading-snug">{top.label}</p>
-                  <p className="text-[11px] leading-snug text-dim">{top.sub}</p>
+                  <BetSub text={top.sub} className="mt-0.5" />
                   <p className="nums mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-sub">
                     {price(top)}
                     <span>
@@ -1074,7 +1074,7 @@ function LiveMarkets({
                       )}
                       {b.label}
                     </span>
-                    <span className="block text-[11px] leading-snug text-dim">{b.risk ? `${b.risk} · ${b.sub}` : b.sub}</span>
+                    <BetSub text={b.risk ? `${b.risk} · ${b.sub}` : b.sub} className="mt-0.5" />
                   </span>
                   <span className="nums shrink-0 text-right text-[11px]">
                     <span className="block text-sm font-bold">{plainPct(b.q * 100)}</span>
@@ -1091,6 +1091,45 @@ function LiveMarkets({
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * Subtítulo de uma aposta ao vivo: o período (Jogo, 1ª/2ª parte) e o "agora X" em etiquetas, para não se confundir
+ * "Mais de 1.5 golos" do jogo com o da 1ª parte; o resto (esperados, leitura sem odd…) fica em texto discreto.
+ */
+function BetSub({ text, className = '' }: { text: string; className?: string }) {
+  const parts = text.split(' · ');
+  const chips: ReactNode[] = [];
+  const rest: string[] = [];
+  for (const [i, x] of parts.entries()) {
+    const half = /^([12])ª parte$/.exec(x);
+    if (half)
+      chips.push(
+        <span key={i} className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-px text-[10px] font-bold uppercase tracking-wider text-sky-300">
+          <Icon name="clock" className="h-3 w-3" />
+          {half[1]}ª parte
+        </span>,
+      );
+    else if (x === 'Jogo')
+      chips.push(
+        <span key={i} className="rounded bg-white/[0.08] px-1.5 py-px text-[10px] font-bold uppercase tracking-wider text-sub">
+          Jogo todo
+        </span>,
+      );
+    else if (/^agora /.test(x))
+      chips.push(
+        <span key={i} className="nums rounded bg-amber/15 px-1.5 py-px text-[11px] font-bold text-amber">
+          Agora <span className="text-fg">{x.slice(6)}</span>
+        </span>,
+      );
+    else rest.push(x);
+  }
+  return (
+    <span className={`flex flex-wrap items-center gap-1.5 text-[11px] leading-snug text-dim ${className}`}>
+      {chips}
+      {rest.length > 0 && <span>{rest.join(' · ')}</span>}
+    </span>
   );
 }
 
