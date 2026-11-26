@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { chatUi, tipFromItems } from '../lib/chat';
 import { Link } from 'react-router-dom';
 import { BetForm } from '../components/BetForm';
 import { Icon } from '../components/Icon';
@@ -246,6 +247,9 @@ export default function Multiples() {
 
               <button className="btn-primary min-h-[48px] w-full text-base" disabled={valid.length < 2 || !(stake > 0)} onClick={() => setRegister(true)}>
                 <Icon name="check" className="h-5 w-5" strokeWidth={2.2} /> Registar na banca
+              </button>
+              <button className="btn-ghost min-h-[44px] w-full" disabled={!valid.length} onClick={() => chatUi.share(tipFromItems(valid))}>
+                <Icon name="share" className="h-4 w-4" /> Partilhar no chat
               </button>
               {valid.length < 2 && (
                 <p className="flex items-center justify-center gap-1.5 text-center text-xs text-dim">

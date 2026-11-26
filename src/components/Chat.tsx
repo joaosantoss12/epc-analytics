@@ -1,0 +1,781 @@
+// Chat flutuante, presente em todas as páginas: um ícone que se pode arrastar e que abre o painel com os separadores
+// "Conversa" (mensagens) e "Tips" (apostas partilhadas, com o resultado ao vivo e o botão para ver o jogo).
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { useData } from '../context/DataContext';
+import {
+  chatDelete,
+  chatFeed,
+  chatSend,
+  chatTime,
+  chatUi,
+  linkFixtures,
+  lisbonDay,
+  onChatPing,
+  tipFromBet,
+  useChatUi,
+  type ChatMsg,
+  type ChatRoom,
+  type ChatTip,
+  type ChatTipLeg,
+} from '../lib/chat';
+import { football, fixturesOn, isFinished, isLive, latest, statusLabel, type Fixture } from '../lib/football';
+import { odd as fmtOdd } from '../lib/format';
+import { teamLogo } from '../lib/leagues';
+import { knownLogo } from '../lib/teamLogos';
+import { STATUS_LABEL, STATUS_STYLE } from '../lib/types';
+import { BetMatch } from './BetMatch';
+import { Icon } from './Icon';
+import { Crest } from './LogoSelect';
+import { Modal } from './Modal';
+
+// O modal do jogo é pesado: só se descarrega quando se carrega em "Ver jogo".
+const FixtureModal = lazy(() => import('./FixtureModal').then((m) => ({ default: m.FixtureModal })));
+
+const SIZE = 56;
+const POS_KEY = 'stakely:chat-pos';
+const SEEN_KEY = (r: ChatRoom) => `stakely:chat-seen:${r}`;
+const store = {
+  get(k: string) {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set(k: string, v: string) {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      /* sem armazenamento: só não fica lembrado */
+    }
+  },
+};
+
+type Pos = { r: number; b: number };
+const mobile = () => window.innerWidth < 640;
+const clampPos = (p: Pos, w = SIZE, h = SIZE): Pos => ({
+  r: Math.round(Math.min(Math.max(8, p.r), Math.max(8, window.innerWidth - w - 8))),
+  b: Math.round(Math.min(Math.max(8, p.b), Math.max(8, window.innerHeight - h - 8))),
+});
+function loadPos(): Pos {
+  try {
+    const p = JSON.parse(store.get(POS_KEY) ?? 'null');
+    if (p && typeof p.r === 'number' && typeof p.b === 'number') return clampPos(p);
+  } catch {
+    /* posição inválida: volta à de origem */
+  }
+  return clampPos({ r: 16, b: mobile() ? 84 : 24 });
+}
+
+const favLogo = (m: Pick<ChatMsg, 'favorite_team' | 'favorite_league'>) =>
+  m.favorite_team ? teamLogo(m.favorite_team, m.favorite_league ?? undefined) ?? knownLogo(m.favorite_team) : null;
+
+/** Mensagens de uma sala: carrega as últimas, vai buscando as novas (aviso no canal ou de 25 em 25s) e as antigas. */
+function useFeed(room: ChatRoom, active: boolean) {
+  const [msgs, setMsgs] = useState<ChatMsg[] | null>(null);
+  const [more, setMore] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const ref = useRef<ChatMsg[] | null>(null);
+  ref.current = msgs;
+  const stale = useRef(false);
+
+  const newer = useCallback(async () => {
+    const cur = ref.current;
+    try {
+      if (!cur) {
+        const rows = await chatFeed(room, { limit: 50 });
+        setMsgs(rows);
+        setMore(rows.length >= 50);
+      } else {
+        const rows = await chatFeed(room, { after: cur.at(-1)?.id ?? 0, limit: 100 });
+        if (rows.length) setMsgs((x) => [...(x ?? []), ...rows.filter((r) => !(x ?? []).some((y) => y.id === r.id))]);
+      }
+      setErr(null);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }, [room]);
+
+  const older = useCallback(async () => {
+    const first = ref.current?.[0]?.id;
+    if (!first) return;
+    const rows = await chatFeed(room, { before: first, limit: 50 }).catch(() => []);
+    setMore(rows.length >= 50);
+    setMsgs((x) => [...rows, ...(x ?? [])]);
+  }, [room]);
+
+  const drop = useCallback((id: number) => setMsgs((x) => x?.filter((m) => m.id !== id) ?? x), []);
+
+  useEffect(() => {
+    if (!active) return;
+    if (!ref.current || stale.current) {
+      stale.current = false;
+      void newer();
+    }
+    const t = window.setInterval(() => document.visibilityState === 'visible' && void newer(), 25000);
+    return () => window.clearInterval(t);
+  }, [active, newer]);
+
+  useEffect(
+    () =>
+      onChatPing((p) => {
+        if (p.room !== room) return;
+        if (p.deleted) return drop(p.deleted);
+        if (active) void newer();
+        else stale.current = true;
+      }),
+    [room, active, newer, drop],
+  );
+
+  return { msgs, more, err, older, drop };
+}
+
+/** Jogos das tips com o estado mais recente: lista ao vivo (partilhada, 60s no servidor) e os jogos do dia. */
+function useFreshFixtures(msgs: ChatMsg[] | null, active: boolean) {
+  const [fresh, setFresh] = useState<Map<number, Fixture>>(new Map());
+  const fixtures = useMemo(() => {
+    const out = new Map<number, Fixture>();
+    for (const m of msgs?.slice(-40) ?? []) for (const l of m.tip?.legs ?? []) if (l.fixture) out.set(l.fixture.fixture.id, l.fixture);
+    return out;
+  }, [msgs]);
+
+  useEffect(() => {
+    if (!active || !fixtures.size) return;
+    let alive = true;
+    const run = async () => {
+      const now = Date.now();
+      const list = [...fixtures.values()].map((f) => fresh.get(f.fixture.id) ?? f);
+      const started = list.filter((f) => !isFinished(f) && f.fixture.timestamp * 1000 <= now + 5 * 60000 && f.fixture.timestamp * 1000 >= now - 3 * 86400000);
+      if (!started.length) return false;
+      const live = started.some((f) => f.fixture.timestamp * 1000 >= now - 4 * 3600000);
+      const days = [...new Set(started.map((f) => lisbonDay(f.fixture.date)))].slice(0, 4);
+      const res = await Promise.all([...(live ? [football<Fixture>('fixtures', { live: 'all' })] : []), ...days.map((d) => fixturesOn(d))]);
+      if (!alive) return false;
+      const next = new Map(fresh);
+      for (const r of res)
+        for (const f of r.response) {
+          if (!fixtures.has(f.fixture.id)) continue;
+          const prev = next.get(f.fixture.id);
+          next.set(f.fixture.id, prev ? latest(prev, f) : f);
+        }
+      setFresh(next);
+      return live;
+    };
+    let t: number | undefined;
+    void run().then((again) => {
+      if (again && alive) t = window.setInterval(() => void run(), 60000);
+    });
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+    // `fresh` fica de fora de propósito: só se volta a pedir quando mudam as tips ou o separador.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, fixtures]);
+
+  return fresh;
+}
+
+export function ChatWidget() {
+  const { session } = useAuth();
+  const { profile } = useData();
+  const ui = useChatUi();
+  const [pos, setPos] = useState<Pos>(loadPos);
+  const [, rerender] = useState(0);
+  const [unread, setUnread] = useState<Record<ChatRoom, number>>({ chat: 0, tips: 0 });
+  const [game, setGame] = useState<Fixture | null>(null);
+  const [pick, setPick] = useState(false);
+  const uid = session?.user.id;
+
+  const chat = useFeed('chat', ui.open && ui.tab === 'chat');
+  const tips = useFeed('tips', ui.open && ui.tab === 'tips');
+  const feed = ui.tab === 'chat' ? chat : tips;
+  const fresh = useFreshFixtures(tips.msgs, ui.open && ui.tab === 'tips');
+
+  // Ecrã rodado / redimensionado: mantém o ícone dentro do ecrã.
+  useEffect(() => {
+    const f = () => {
+      setPos((p) => clampPos(p));
+      rerender((n) => n + 1);
+    };
+    window.addEventListener('resize', f);
+    return () => window.removeEventListener('resize', f);
+  }, []);
+
+  // Por ler: há mensagens novas desde a última visita (1 pedido leve por sala) e as que chegam com o chat fechado.
+  useEffect(() => {
+    if (!uid) return;
+    const t = window.setTimeout(() => {
+      (['chat', 'tips'] as ChatRoom[]).forEach((r) =>
+        chatFeed(r, { limit: 1 })
+          .then((rows) => {
+            const last = rows.at(-1);
+            if (last && last.user_id !== uid && last.id > Number(store.get(SEEN_KEY(r)) ?? 0)) setUnread((u) => ({ ...u, [r]: Math.max(u[r], 1) }));
+          })
+          .catch(() => null),
+      );
+    }, 2500);
+    return () => window.clearTimeout(t);
+  }, [uid]);
+  useEffect(
+    () =>
+      onChatPing((p) => {
+        if (p.deleted || (ui.open && ui.tab === p.room)) return;
+        setUnread((u) => ({ ...u, [p.room]: u[p.room] + 1 }));
+      }),
+    [ui.open, ui.tab],
+  );
+  // Separador aberto: dá as mensagens como lidas.
+  const lastId = feed.msgs?.at(-1)?.id;
+  useEffect(() => {
+    if (!ui.open || !lastId) return;
+    store.set(SEEN_KEY(ui.tab), String(lastId));
+    setUnread((u) => (u[ui.tab] ? { ...u, [ui.tab]: 0 } : u));
+  }, [ui.open, ui.tab, lastId]);
+
+  // Arrastar (o ícone ou o cabeçalho do painel). Um toque sem mexer abre/fecha.
+  const drag = useRef<{ x: number; y: number; p: Pos; moved: boolean; w: number; h: number } | null>(null);
+  const onDown = (w: number, h: number) => (e: RPointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('[data-nodrag]')) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, y: e.clientY, p: pos, moved: false, w, h };
+  };
+  const onMove = (e: RPointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 6) return;
+    d.moved = true;
+    setPos(clampPos({ r: d.p.r - dx, b: d.p.b - dy }, d.w, d.h));
+  };
+  const onUp = (toggle: boolean) => (e: RPointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    drag.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    if (!d) return;
+    if (d.moved) {
+      // Guarda a posição do ícone (o painel usa-a como canto).
+      setPos((p) => {
+        const c = clampPos(p);
+        store.set(POS_KEY, JSON.stringify(c));
+        return c;
+      });
+    } else if (toggle) chatUi.open();
+  };
+
+  if (!uid) return null;
+  const total = unread.chat + unread.tips;
+  const small = mobile();
+  const W = Math.min(400, window.innerWidth - 16);
+  const H = Math.min(620, window.innerHeight - 16);
+  const panelPos = small ? undefined : { right: Math.min(pos.r, window.innerWidth - W - 8), bottom: Math.min(pos.b, window.innerHeight - H - 8), width: W, height: H };
+
+  return (
+    <>
+      {!ui.open && (
+        <button
+          type="button"
+          aria-label={`Abrir o chat${total ? ` (${total} por ler)` : ''}`}
+          title="Chat (arrasta para mudar de sítio)"
+          style={{ right: pos.r, bottom: pos.b, width: SIZE, height: SIZE, touchAction: 'none' }}
+          onPointerDown={onDown(SIZE, SIZE)}
+          onPointerMove={onMove}
+          onPointerUp={onUp(true)}
+          onPointerCancel={() => (drag.current = null)}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), chatUi.open())}
+          className="fixed z-40 grid cursor-grab select-none place-items-center rounded-full bg-gradient-to-br from-amber to-amber/80 text-ink shadow-[0_12px_32px_-8px_rgba(0,0,0,0.7)] ring-1 ring-black/10 transition-transform hover:scale-105 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber/40"
+        >
+          <Icon name="chat" className="h-6 w-6" strokeWidth={2.2} />
+          {total > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-[20px] place-items-center rounded-full bg-loss px-1 text-[11px] font-bold text-white ring-2 ring-ink">
+              {total > 99 ? '99+' : total}
+            </span>
+          )}
+        </button>
+      )}
+
+      {ui.open && (
+        <section
+          role="dialog"
+          aria-label="Chat"
+          style={panelPos}
+          className={`rise fixed z-40 flex flex-col overflow-hidden border border-line bg-panel shadow-[0_24px_60px_-20px_rgba(0,0,0,0.85)] ${
+            small ? 'inset-x-0 bottom-0 top-[max(env(safe-area-inset-top),0.5rem)] rounded-t-2xl pb-[env(safe-area-inset-bottom)]' : 'rounded-2xl'
+          }`}
+        >
+          <header
+            className={`border-b border-line ${small ? '' : 'cursor-grab active:cursor-grabbing'}`}
+            style={small ? undefined : { touchAction: 'none' }}
+            onPointerDown={small ? undefined : onDown(W, H)}
+            onPointerMove={small ? undefined : onMove}
+            onPointerUp={small ? undefined : onUp(false)}
+          >
+            <div className="flex items-center gap-2 py-2 pl-4 pr-2">
+              <Icon name="chat" className="h-5 w-5 text-amber" />
+              <h2 className="flex-1 font-bold">Chat EPC</h2>
+              <button
+                type="button"
+                data-nodrag
+                onClick={() => chatUi.close()}
+                aria-label="Encolher o chat"
+                title="Encolher"
+                className="grid h-10 w-10 place-items-center rounded-xl text-sub transition-colors hover:bg-white/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+              >
+                <Icon name="chevronDown" className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex gap-1 px-3 pb-2" role="tablist" aria-label="Separadores do chat" data-nodrag>
+              {(
+                [
+                  ['chat', 'Conversa', 'chat'],
+                  ['tips', 'Tips', 'ticket'],
+                ] as const
+              ).map(([k, label, icon]) => (
+                <button
+                  key={k}
+                  role="tab"
+                  aria-selected={ui.tab === k}
+                  onClick={() => chatUi.tab(k)}
+                  className={`relative inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
+                    ui.tab === k ? 'bg-amber text-ink' : 'bg-white/[0.05] text-sub hover:text-fg'
+                  }`}
+                >
+                  <Icon name={icon} className="h-4 w-4" /> {label}
+                  {unread[k] > 0 && ui.tab !== k && <span className="h-2 w-2 rounded-full bg-loss" aria-label="mensagens novas" />}
+                </button>
+              ))}
+            </div>
+          </header>
+
+          <Messages
+            key={ui.tab}
+            room={ui.tab}
+            feed={feed}
+            uid={uid}
+            admin={!!profile?.is_admin}
+            fresh={fresh}
+            onGame={setGame}
+          />
+
+          {ui.tab === 'chat' ? (
+            <Composer canWrite={!!profile?.nickname} />
+          ) : (
+            <div className="border-t border-line p-3">
+              <button type="button" className="btn-ghost min-h-[44px] w-full" onClick={() => setPick(true)}>
+                <Icon name="share" className="h-4 w-4" /> Partilhar uma aposta minha
+              </button>
+              <p className="mt-2 text-center text-[11px] leading-snug text-dim">
+                Também podes partilhar com o botão <Icon name="share" className="inline h-3 w-3" /> ao lado de qualquer sugestão, na múltipla ou no menu de cada aposta.
+              </p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {ui.draft && <ShareModal draft={ui.draft} canWrite={!!profile?.nickname} />}
+      {pick && <PickBet onClose={() => setPick(false)} />}
+      {game && (
+        <Suspense fallback={null}>
+          <FixtureModal base={game} onClose={() => setGame(null)} />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
+function Messages({
+  room,
+  feed,
+  uid,
+  admin,
+  fresh,
+  onGame,
+}: {
+  room: ChatRoom;
+  feed: ReturnType<typeof useFeed>;
+  uid: string;
+  admin: boolean;
+  fresh: Map<number, Fixture>;
+  onGame: (f: Fixture) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  const lastId = feed.msgs?.at(-1)?.id;
+  const firstId = feed.msgs?.[0]?.id;
+  const prevFirst = useRef<number | undefined>(undefined);
+  const prevHeight = useRef(0);
+
+  // Mensagem nova: desce até ao fim se já se estava lá (ou se fui eu). Mensagens antigas: mantém o sítio.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    if (prevFirst.current && firstId && firstId < prevFirst.current) el.scrollTop = el.scrollHeight - prevHeight.current;
+    else if (atEnd.current || feed.msgs?.at(-1)?.user_id === uid) el.scrollTop = el.scrollHeight;
+    prevFirst.current = firstId;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastId, firstId]);
+
+  async function remove(m: ChatMsg) {
+    if (!confirm('Apagar esta mensagem?')) return;
+    try {
+      await chatDelete(m.id, room);
+      feed.drop(m.id);
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  }
+
+  return (
+    <div
+      ref={box}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+      }}
+      className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-3"
+      aria-live="polite"
+    >
+      {feed.err && !feed.msgs && <p className="p-4 text-center text-sm text-loss">{feed.err}</p>}
+      {!feed.msgs && !feed.err && <p className="p-6 text-center text-sm text-dim">A carregar…</p>}
+      {feed.msgs && feed.more && (
+        <button
+          type="button"
+          className="mx-auto block min-h-[36px] rounded-lg px-3 text-xs font-semibold text-sub hover:text-fg"
+          onClick={() => {
+            prevHeight.current = box.current?.scrollHeight ?? 0;
+            void feed.older();
+          }}
+        >
+          Ver mensagens anteriores
+        </button>
+      )}
+      {feed.msgs?.length === 0 && (
+        <div className="px-6 py-12 text-center">
+          <Icon name={room === 'chat' ? 'chat' : 'ticket'} className="mx-auto h-8 w-8 text-dim" />
+          <p className="mt-3 font-semibold">{room === 'chat' ? 'Ainda não há mensagens' : 'Ainda não há tips partilhadas'}</p>
+          <p className="mt-1 text-sm text-sub">{room === 'chat' ? 'Diz olá à comunidade!' : 'Sê o primeiro a partilhar uma aposta.'}</p>
+        </div>
+      )}
+      {feed.msgs?.map((m) =>
+        room === 'chat' ? (
+          <TextMsg key={m.id} m={m} mine={m.user_id === uid} canDelete={m.user_id === uid || admin} onDelete={() => remove(m)} />
+        ) : (
+          <TipMsg key={m.id} m={m} fresh={fresh} canDelete={m.user_id === uid || admin} onDelete={() => remove(m)} onGame={onGame} />
+        ),
+      )}
+    </div>
+  );
+}
+
+function Who({ m }: { m: ChatMsg }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <Crest src={favLogo(m)} size="sm" />
+      <span className="truncate text-sm font-bold">{m.nickname ?? 'Anónimo'}</span>
+      {m.is_admin && <span className="shrink-0 rounded bg-amber-soft px-1 text-[10px] font-bold text-amber">EPC</span>}
+    </span>
+  );
+}
+
+function DeleteBtn({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Apagar mensagem"
+      title="Apagar"
+      className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-dim opacity-60 transition hover:bg-loss-soft hover:text-loss hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+    >
+      <Icon name="trash" className="h-3.5 w-3.5" />
+    </button>
+  );
+}
+
+function TextMsg({ m, mine, canDelete, onDelete }: { m: ChatMsg; mine: boolean; canDelete: boolean; onDelete: () => void }) {
+  return (
+    <div className={`group flex ${mine ? 'justify-end' : ''}`}>
+      <div className={`max-w-[85%] rounded-2xl px-3 py-2 ${mine ? 'rounded-br-md bg-amber-soft ring-1 ring-inset ring-amber/25' : 'rounded-bl-md bg-white/[0.05]'}`}>
+        <div className="flex items-center gap-2">
+          <Who m={m} />
+          <time dateTime={m.created_at} className="ml-auto shrink-0 text-[11px] text-dim">
+            {chatTime(m.created_at)}
+          </time>
+        </div>
+        <div className="mt-0.5 flex items-end gap-1">
+          <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm leading-relaxed">{m.body}</p>
+          {canDelete && <DeleteBtn onClick={onDelete} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TipMsg({ m, fresh, canDelete, onDelete, onGame }: { m: ChatMsg; fresh: Map<number, Fixture>; canDelete: boolean; onDelete: () => void; onGame: (f: Fixture) => void }) {
+  if (!m.tip) return null;
+  return (
+    <article className="rounded-xl border border-line bg-white/[0.02] p-3">
+      <header className="flex items-center gap-2">
+        <Who m={m} />
+        <time dateTime={m.created_at} className="ml-auto shrink-0 text-[11px] text-dim">
+          {chatTime(m.created_at)}
+        </time>
+        {canDelete && <DeleteBtn onClick={onDelete} />}
+      </header>
+      <TipBody tip={m.tip} fresh={fresh} onGame={onGame} />
+    </article>
+  );
+}
+
+function TipBody({ tip, fresh, onGame }: { tip: ChatTip; fresh?: Map<number, Fixture>; onGame?: (f: Fixture) => void }) {
+  const multi = tip.legs.length > 1;
+  return (
+    <div className="mt-2 space-y-2">
+      {tip.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{tip.note}</p>}
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold tracking-wide">
+        <span className="rounded-full bg-amber-soft px-2 py-0.5 text-amber">{multi ? `MÚLTIPLA · ${tip.legs.length} JOGOS` : 'SIMPLES'}</span>
+        {tip.moment === 'live' && <span className="rounded-full bg-loss-soft px-2 py-0.5 text-loss">LIVE</span>}
+        {tip.status && tip.status !== 'pending' && <span className={`rounded-full px-2 py-0.5 ${STATUS_STYLE[tip.status]}`}>{STATUS_LABEL[tip.status]}</span>}
+        <span className="nums ml-auto text-sm text-fg">@{fmtOdd(tip.odd)}</span>
+      </div>
+      <ul className="space-y-2">
+        {tip.legs.map((l, i) => (
+          <Leg key={i} l={l} f={l.fixture ? fresh?.get(l.fixture.fixture.id) ?? l.fixture : null} multi={multi} onGame={onGame} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Leg({ l, f, multi, onGame }: { l: ChatTipLeg; f: Fixture | null; multi: boolean; onGame?: (f: Fixture) => void }) {
+  const live = f ? isLive(f) : false;
+  const done = f ? isFinished(f) : false;
+  const when = f?.fixture.date ?? l.date;
+  const whenTxt = when
+    ? /^\d{4}-\d{2}-\d{2}$/.test(when)
+      ? new Date(`${when}T12:00:00`).toLocaleDateString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit' })
+      : new Date(when).toLocaleString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    : null;
+  const score = f && (live || done) && f.goals.home != null ? `${f.goals.home} - ${f.goals.away}` : null;
+  return (
+    <li className="rounded-lg bg-white/[0.03] p-2.5">
+      <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-dim">
+        {whenTxt && <span className="capitalize">{whenTxt}</span>}
+        {l.competition && <span className="truncate">· {l.competition}</span>}
+        {f && (live || done) && (
+          <span className={`ml-auto inline-flex items-center gap-1 font-bold ${live ? 'text-loss' : 'text-sub'}`}>
+            {live && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-loss" />}
+            {statusLabel(f)}
+          </span>
+        )}
+      </p>
+      <div className="mt-1.5 flex items-center gap-2 text-sm font-semibold">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <Crest src={l.home_logo ?? f?.teams.home.logo} size="sm" />
+          <span className="truncate">{l.home || '—'}</span>
+        </span>
+        <span className={`nums shrink-0 rounded-md px-2 py-0.5 text-sm ${score ? (live ? 'bg-loss-soft font-extrabold text-loss' : 'bg-white/[0.06] font-extrabold') : 'text-dim'}`}>{score ?? 'vs'}</span>
+        <span className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+          <span className="truncate text-right">{l.away || '—'}</span>
+          <Crest src={l.away_logo ?? f?.teams.away.logo} size="sm" />
+        </span>
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <Icon name="target" className="h-4 w-4 shrink-0 text-amber" />
+        <p className="min-w-0 flex-1 break-words text-sm">{l.market}</p>
+        {multi && l.odd > 0 && <span className="nums shrink-0 text-sm font-bold text-sub">@{fmtOdd(l.odd)}</span>}
+      </div>
+      {f && onGame && (
+        <button type="button" onClick={() => onGame(f)} className="btn-ghost mt-2 min-h-[36px] w-full text-xs">
+          <Icon name="eye" className="h-3.5 w-3.5" /> Ver jogo
+        </button>
+      )}
+    </li>
+  );
+}
+
+function Composer({ canWrite }: { canWrite: boolean }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  if (!canWrite)
+    return (
+      <p className="border-t border-line p-3 text-center text-sm text-sub">
+        Para escreveres no chat escolhe um nickname nas{' '}
+        <Link to="/definicoes" className="font-semibold text-amber underline-offset-2 hover:underline" onClick={() => chatUi.close()}>
+          Definições
+        </Link>
+        .
+      </p>
+    );
+
+  async function send() {
+    const body = text.trim();
+    if (!body || busy) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await chatSend('chat', { body });
+      setText('');
+      ref.current?.focus();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="border-t border-line p-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      {err && (
+        <p role="alert" className="px-1 pb-1.5 text-xs text-loss">
+          {err}
+        </p>
+      )}
+      <div className="flex items-end gap-2">
+        <label className="sr-only" htmlFor="chat-input">
+          Mensagem
+        </label>
+        <textarea
+          id="chat-input"
+          ref={ref}
+          rows={1}
+          maxLength={500}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          placeholder="Escreve uma mensagem…"
+          className="input max-h-32 min-h-[44px] flex-1 resize-none py-2.5 text-base sm:text-sm"
+        />
+        <button type="submit" disabled={!text.trim() || busy} aria-label="Enviar" className="btn-primary grid h-11 w-11 shrink-0 place-items-center p-0">
+          <Icon name="send" className="h-4 w-4" />
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Pré-visualização da aposta + comentário opcional antes de a partilhar no separador Tips. */
+function ShareModal({ draft, canWrite }: { draft: ChatTip; canWrite: boolean }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [tip, setTip] = useState<ChatTip>(draft);
+
+  // Liga logo os jogos à API para a pré-visualização já mostrar os logos e a hora.
+  useEffect(() => {
+    let alive = true;
+    void linkFixtures(draft).then((t) => alive && setTip(t));
+    return () => {
+      alive = false;
+    };
+  }, [draft]);
+
+  async function share() {
+    setBusy(true);
+    setErr(null);
+    try {
+      const linked = await linkFixtures(tip);
+      const moment = linked.moment ?? (linked.legs.some((l) => l.fixture && isLive(l.fixture)) ? 'live' : 'pre');
+      await chatSend('tips', { tip: { ...linked, moment, note: note.trim() || null } });
+      chatUi.cancelShare();
+      chatUi.open('tips');
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Partilhar no chat" onClose={() => chatUi.cancelShare()}>
+      <div className="space-y-4">
+        <div className="rounded-xl border border-line p-3">
+          <TipBody tip={tip} />
+        </div>
+        {canWrite ? (
+          <>
+            <div>
+              <label htmlFor="tip-note" className="label">
+                Comentário (opcional)
+              </label>
+              <textarea id="tip-note" rows={2} maxLength={280} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Porque gostas desta aposta?" className="input w-full resize-none text-base sm:text-sm" />
+            </div>
+            {err && (
+              <p role="alert" className="text-sm text-loss">
+                {err}
+              </p>
+            )}
+            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+              <button type="button" className="btn-ghost min-h-[44px]" onClick={() => chatUi.cancelShare()}>
+                Cancelar
+              </button>
+              <button type="button" className="btn-primary min-h-[44px] px-5" onClick={share} disabled={busy}>
+                <Icon name="share" className="h-4 w-4" /> {busy ? 'A partilhar…' : 'Partilhar em Tips'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="text-sm text-sub">
+            Para partilhares no chat escolhe primeiro um nickname nas{' '}
+            <Link to="/definicoes" className="font-semibold text-amber" onClick={() => chatUi.cancelShare()}>
+              Definições
+            </Link>
+            .
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/** Escolher uma das minhas apostas para partilhar. */
+function PickBet({ onClose }: { onClose: () => void }) {
+  const { bets } = useData();
+  const recent = useMemo(() => [...bets].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 40), [bets]);
+  return (
+    <Modal title="Partilhar uma aposta minha" onClose={onClose}>
+      {recent.length === 0 ? (
+        <p className="text-sm text-sub">Ainda não registaste apostas. Regista-as na Banca e depois partilha-as aqui.</p>
+      ) : (
+        <ul className="-mx-2 space-y-1">
+          {recent.map((b) => (
+            <li key={b.id}>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  chatUi.share(tipFromBet(b));
+                }}
+                className="flex min-h-[52px] w-full items-center gap-3 rounded-xl px-2 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+              >
+                <span className="min-w-0 flex-1">
+                  <BetMatch b={b} className="text-sm font-semibold" />
+                  <span className="block truncate text-xs text-dim">
+                    {new Date(`${b.event_date}T12:00:00`).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' })} · {b.market ?? b.selection ?? '—'}
+                  </span>
+                </span>
+                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${STATUS_STYLE[b.status]}`}>{STATUS_LABEL[b.status]}</span>
+                <span className="nums shrink-0 text-sm font-bold">@{fmtOdd(b.odd)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
+  );
+}

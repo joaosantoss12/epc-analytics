@@ -280,6 +280,7 @@ const PATHS = {
   ),
   volume: <path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" />,
   play: <path d="M6 3l14 9-14 9z" />,
+  chat: <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 20l1.1-4.4A8.2 8.2 0 0 1 3 11.5 8.6 8.6 0 0 1 12 3a8.6 8.6 0 0 1 9 8.5z" />,
   pause: <path d="M6 4h4v16H6zM14 4h4v16h-4z" />,
   skip: <path d="M5 4l10 8-10 8zM19 5v14" />,
   user: (

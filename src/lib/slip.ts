@@ -48,8 +48,19 @@ export function useSlip() {
 // Aposta simples: o mesmo item, mas abre logo o formulário de registo na banca (um só formulário, montado no App).
 let pending: Omit<SlipItem, 'id'> | null = null;
 const singleSubs = new Set<() => void>();
+// "Partilhar no chat": corre o mesmo clique do botão "Simples", mas o item vai para aqui em vez do formulário.
+let capture: ((i: Omit<SlipItem, 'id'>) => void) | null = null;
+export function captureSingle(run: () => void, sink: (i: Omit<SlipItem, 'id'>) => void) {
+  capture = sink;
+  try {
+    run();
+  } finally {
+    capture = null;
+  }
+}
 export const singleBet = {
   open: (i: Omit<SlipItem, 'id'>) => {
+    if (capture) return capture(i);
     pending = i;
     singleSubs.forEach((f) => f());
   },

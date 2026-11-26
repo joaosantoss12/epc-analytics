@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type TouchEvent as RTouchEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useData } from '../context/DataContext';
+import { chatUi, tipFromBet } from '../lib/chat';
 import { STATUS_LABEL, STATUS_STYLE, type Bet, type BetStatus } from '../lib/types';
 import { Icon, type IconName } from './Icon';
 
@@ -121,6 +122,9 @@ export function BetMenu({
       </button>
       <button role="menuitem" className={`${item} text-sub hover:bg-white/[0.05] hover:text-fg focus-visible:bg-white/[0.05]`} onClick={run(() => onDuplicate(bet))}>
         <Icon name="layers" className="h-4 w-4" /> Duplicar
+      </button>
+      <button role="menuitem" className={`${item} text-sub hover:bg-white/[0.05] hover:text-fg focus-visible:bg-white/[0.05]`} onClick={run(() => chatUi.share(tipFromBet(bet)))}>
+        <Icon name="share" className="h-4 w-4" /> Partilhar no chat
       </button>
       {onSelect && (
         <button role="menuitem" className={`${item} text-sub hover:bg-white/[0.05] hover:text-fg focus-visible:bg-white/[0.05]`} onClick={run(() => onSelect(bet))}>

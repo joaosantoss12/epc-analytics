@@ -10,6 +10,7 @@ import { hasSupabase } from "./lib/supabase";
 import { EMBED } from "./lib/embed";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { AdminGate, ProGate } from "./components/ProGate";
+import { ChatWidget } from "./components/Chat";
 import { trackView } from "./lib/track";
 import { SkeletonList } from "./components/ui";
 import Bets from "./pages/Bets";
@@ -164,6 +165,7 @@ function Shell() {
       </Routes>
       {!EMBED && (recovery ? <NewPassword /> : <Onboarding />)}
       {!EMBED && !recovery && <PlanEnded />}
+      {!EMBED && !recovery && <ChatWidget />}
       <SingleBetHost />
     </DataProvider>
   );

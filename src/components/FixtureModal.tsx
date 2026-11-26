@@ -7,6 +7,7 @@ import { asianFair, assess, devig, shareBetween, type Tier } from '../lib/engine
 import { fixtureOdds, marketOdds, useBookmaker } from '../lib/odds';
 import { fmStatistics, fotmobMatch, withFotmob, type FmMatch } from '../lib/fotmob';
 import { addBet } from '../lib/slip';
+import { setScreenFixture } from '../lib/chat';
 import { SingleBtn } from './SingleBet';
 import { useAsync } from '../lib/useAsync';
 import { cardsPerGame, findReferee, leagueMatchStats, leagueReferees } from '../lib/referees';
@@ -93,6 +94,11 @@ function EventIcon({ type, detail }: { type: string; detail: string }) {
 
 export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => void }) {
   const started = isLive(base) || isFinished(base);
+  // As tips partilhadas no chat a partir deste jogo ficam ligadas a ele (resultado ao vivo e "Ver jogo").
+  useEffect(() => {
+    setScreenFixture(base);
+    return () => setScreenFixture(null);
+  }, [base]);
   const [tab, setTab] = useState<(typeof TABS)[number]>(started ? 'Eventos' : 'Pré-jogo');
   const [bet, setBet] = useState(false);
   const [half, setHalf] = useState<Half>('all');
