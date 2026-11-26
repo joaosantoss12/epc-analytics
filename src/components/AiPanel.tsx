@@ -99,7 +99,6 @@ export function AiPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [left, setLeft] = useState<number | null>(answer?.left ?? null);
-  const [added, setAdded] = useState<Set<string>>(new Set());
   /** Com 2.ª opinião: 0 = Análise 1, 1 = Análise 2. */
   const [tab, setTab] = useState(0);
   /** O pensamento da análise em curso e se a IA já passou a escrever a resposta. */
@@ -160,7 +159,6 @@ export function AiPanel({
     setAnswer(r);
     setTab(0);
     setLeft(r.left);
-    setAdded(new Set());
     onAnswer(r);
   };
 
@@ -339,20 +337,6 @@ export function AiPanel({
                           </p>
                         )}
                       </div>
-                      {o && (
-                        <button
-                          onClick={() => {
-                            onAdd(o);
-                            setAdded((s) => new Set(s).add(o.key));
-                          }}
-                          aria-label={`Adicionar ${clean(o.full)} à múltipla`}
-                          className={`grid h-10 w-10 shrink-0 place-items-center self-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
-                            added.has(o.key) ? 'bg-win-soft text-win' : 'bg-white/[0.05] text-sub hover:bg-amber hover:text-ink'
-                          }`}
-                        >
-                          <Icon name={added.has(o.key) ? 'check' : 'plus'} className="h-4 w-4" />
-                        </button>
-                      )}
                       {o && (
                         <span className="self-center">
                           <SingleBtn icon label={clean(o.full)} onClick={() => onAdd(o, true)} />

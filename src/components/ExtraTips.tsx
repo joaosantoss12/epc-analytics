@@ -929,7 +929,6 @@ function TipList({
   tips: Tip[];
   onAdd: (t: Tip, single?: boolean) => void;
 }) {
-  const [added, setAdded] = useState<Set<string>>(new Set());
   return (
     <section className="rounded-xl border border-line bg-white/[0.02]">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-line px-3 py-2.5">
@@ -956,18 +955,6 @@ function TipList({
                 </span>
               )}
             </span>
-            <button
-              onClick={() => {
-                onAdd(t);
-                setAdded((s) => new Set(s).add(t.key));
-              }}
-              aria-label={`Adicionar ${t.label} à múltipla`}
-              className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
-                added.has(t.key) ? 'bg-win-soft text-win' : 'bg-white/[0.05] text-sub hover:bg-amber hover:text-ink'
-              }`}
-            >
-              <Icon name={added.has(t.key) ? 'check' : 'plus'} className="h-4 w-4" />
-            </button>
             <SingleBtn icon label={t.label} onClick={() => onAdd(t, true)} />
           </li>
         ))}
@@ -999,24 +986,11 @@ function LiveMarkets({
   hasOdds: boolean;
   onAdd: (b: LiveBet, single?: boolean) => void;
 }) {
-  const [added, setAdded] = useState<Set<string>>(new Set());
   // Uma "arrisca" nunca é a melhor aposta: sem outras, aparecem só na lista.
   const top = bets[0] && !bets[0].risk ? bets[0] : undefined;
   const rest = top ? bets.slice(1) : bets;
   const addBtn = (b: LiveBet, big = false) => (
     <span className="flex shrink-0 gap-1.5">
-    <button
-      onClick={() => {
-        onAdd(b);
-        setAdded((s) => new Set(s).add(b.key));
-      }}
-      aria-label={`Adicionar ${b.label} à múltipla`}
-      className={`grid shrink-0 place-items-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${big ? 'h-11 w-11' : 'h-9 w-9'} ${
-        added.has(b.key) ? 'bg-win-soft text-win' : big ? 'bg-amber text-ink hover:bg-amber/90' : 'bg-white/[0.05] text-sub hover:bg-amber hover:text-ink'
-      }`}
-    >
-      <Icon name={added.has(b.key) ? 'check' : 'plus'} className="h-4 w-4" />
-    </button>
     <SingleBtn icon big={big} label={b.label} onClick={() => onAdd(b, true)} />
     </span>
   );
@@ -1147,24 +1121,11 @@ function ForceMarket({
   loading: boolean;
   onAdd: (o: ForceOpt, single?: boolean) => void;
 }) {
-  const [added, setAdded] = useState<Set<string>>(new Set());
   const [top, ...others] = opts;
   const rest = others.slice(0, 6);
   const name = markets.find((m) => m.key === value)?.label ?? '';
   const addBtn = (o: ForceOpt, big = false) => (
     <span className="flex shrink-0 gap-1.5">
-    <button
-      onClick={() => {
-        onAdd(o);
-        setAdded((s) => new Set(s).add(o.key));
-      }}
-      aria-label={`Adicionar ${o.label} à múltipla`}
-      className={`grid shrink-0 place-items-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${big ? 'h-11 w-11' : 'h-9 w-9'} ${
-        added.has(o.key) ? 'bg-win-soft text-win' : big ? 'bg-amber text-ink hover:bg-amber/90' : 'bg-white/[0.05] text-sub hover:bg-amber hover:text-ink'
-      }`}
-    >
-      <Icon name={added.has(o.key) ? 'check' : 'plus'} className="h-4 w-4" />
-    </button>
     <SingleBtn icon big={big} label={o.label} onClick={() => onAdd(o, true)} />
     </span>
   );

@@ -788,14 +788,7 @@ function ProbCell({
         )}
       </dl>
       <div className="mt-2.5 flex gap-1.5">
-        <button
-          onClick={() => onAdd()}
-          className="inline-flex min-h-[32px] flex-1 items-center justify-center gap-1 rounded-lg border border-line text-xs font-semibold text-amber transition-colors hover:border-amber/40 hover:bg-amber-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
-          aria-label={`Adicionar ${label} à múltipla`}
-        >
-          <Icon name="plus" className="h-3.5 w-3.5" /> Múltipla
-        </button>
-        <SingleBtn icon label={label} onClick={() => onAdd(true)} />
+        <SingleBtn grow label={label} onClick={() => onAdd(true)} />
       </div>
     </div>
   );

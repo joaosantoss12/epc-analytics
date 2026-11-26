@@ -15,7 +15,7 @@ import { odd as fmtOdd, plainPct } from '../lib/format';
 import { bestPick, buildModel, expectedGoals, fairOdd, MARKET_LABEL, predict, prob, type Prediction } from '../lib/poisson';
 import { assess, blendAll, devig, type Assessment } from '../lib/engine';
 import { leagueOdds, marketOdds, useBookmaker } from '../lib/odds';
-import { singleBet, slip } from '../lib/slip';
+import { singleBet } from '../lib/slip';
 import { SingleBtn } from '../components/SingleBet';
 import { useAsync } from '../lib/useAsync';
 import { cardsPerGame, leagueMatchStats, leagueReferees, refereeKey } from '../lib/referees';
@@ -59,7 +59,6 @@ export default function Predictions() {
   const [sort, setSort] = useFilter<(typeof SORTS)[number]>('pred:sort', 'best');
   const [view, setView] = useFilter<'games' | 'teams' | 'refs'>('pred:view', 'games', { keep: true });
   const [open, setOpen] = useState<Fixture | null>(null);
-  const [added, setAdded] = useState<string | null>(null);
   const [favOnly, setFavOnly] = useFilter('pred:favOnly', false);
   const [cols, setCols] = useColumns('predictions');
   const { isFavorite, isFavoriteTeam } = useData();
@@ -273,7 +272,6 @@ export default function Predictions() {
             const ta = cards.teams.get(f.teams.away.id);
             const tip = (key: string, label: string, q: number, primary: boolean) => {
               const o = bo[key];
-              const id = `${f.fixture.id}:${key}`;
               const a = conf(key);
               return (
                 <div className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 ${primary ? 'border-amber/25 bg-amber-soft' : 'border-line bg-white/[0.02]'}`}>
@@ -302,21 +300,7 @@ export default function Predictions() {
                       {a.kelly > 0 && <>{' · '}Stake {(a.kelly * 100).toFixed(1)}%</>}
                     </span>
                   </span>
-                  <button
-                    className={`btn-sm inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
-                      added === id ? 'bg-win-soft text-win' : primary ? 'bg-amber text-ink hover:bg-amber-deep' : 'bg-white/[0.08] text-fg hover:bg-white/[0.12]'
-                    }`}
-                    onClick={() => {
-                      slip.add({ match, market: MARKET_LABEL[key], odd: o ?? +fairOdd(q).toFixed(2), competition: leagueMeta(f.league).label, date: f.fixture.date.slice(0, 10) });
-                      setAdded(id);
-                    }}
-                    aria-label={`Adicionar ${MARKET_LABEL[key]} de ${match} à múltipla`}
-                  >
-                    <Icon name={added === id ? 'check' : 'plus'} className="h-3.5 w-3.5" strokeWidth={2.2} />
-                    {added === id ? 'Adicionado' : 'Múltipla'}
-                  </button>
                   <SingleBtn
-                    icon
                     label={`${MARKET_LABEL[key]} de ${match}`}
                     onClick={() => singleBet.open({ match, market: MARKET_LABEL[key], odd: o ?? +fairOdd(q).toFixed(2), competition: leagueMeta(f.league).label, date: f.fixture.date.slice(0, 10) })}
                   />
@@ -389,7 +373,6 @@ export default function Predictions() {
                   return (
                     <ul className="mb-3 divide-y divide-line rounded-lg border border-line bg-white/[0.02]" aria-label="Cantos, cartões e remates">
                       {extra.map((x) => {
-                        const id = `${f.fixture.id}:${x.key}`;
                         const o = bo[x.key];
                         const label = marketLabel(x.key);
                         const item = { match, market: label, odd: o ?? +fairOdd(x.q).toFixed(2), competition: leagueMeta(f.league).label, date: f.fixture.date.slice(0, 10) };
@@ -403,18 +386,6 @@ export default function Predictions() {
                                 {o ? ` ${book.label}` : ' justa'}
                               </span>
                             </span>
-                            <button
-                              onClick={() => {
-                                slip.add(item);
-                                setAdded(id);
-                              }}
-                              aria-label={`Adicionar ${label} de ${match} à múltipla`}
-                              className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
-                                added === id ? 'border-win/40 bg-win-soft text-win' : 'border-line text-amber hover:border-amber/40 hover:bg-amber-soft'
-                              }`}
-                            >
-                              <Icon name={added === id ? 'check' : 'plus'} className="h-4 w-4" />
-                            </button>
                             <SingleBtn icon label={`${label} de ${match}`} onClick={() => singleBet.open(item)} />
                           </li>
                         );

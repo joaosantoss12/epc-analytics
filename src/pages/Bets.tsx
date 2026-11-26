@@ -239,6 +239,9 @@ export default function Bets() {
                   <th className="p-3">Casa</th>
                   <th className="p-3">Resultado</th>
                   <th className="p-3 text-right">Lucro</th>
+                  <th className="w-12 p-3">
+                    <span className="sr-only">Ações</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -257,6 +260,7 @@ export default function Bets() {
                         {mov.kind === 'withdraw' ? '−' : '+'}
                         {money(mov.amount, profile)}
                       </td>
+                      <td className="p-3" />
                     </tr>
                   ) : (
                   <tr
@@ -291,6 +295,21 @@ export default function Bets() {
                       <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[b.status]}`}>{STATUS_LABEL[b.status]}</span>
                     </td>
                     <td className={`nums p-3 text-right font-semibold ${toneOf(b.profit)}`}>{b.status === 'pending' ? '—' : signed(b.profit, profile)}</td>
+                    <td className="py-1.5 pl-1 pr-2 text-right">
+                      <button
+                        type="button"
+                        aria-label="Opções da aposta"
+                        title="Opções (resultado, cashout, editar, partilhar…)"
+                        className="grid h-9 w-9 place-items-center rounded-lg text-dim transition-colors hover:bg-white/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const r = e.currentTarget.getBoundingClientRect();
+                          openMenu(b, r.right - 224, r.bottom + 4);
+                        }}
+                      >
+                        <Icon name="menu" className="h-4 w-4" />
+                      </button>
+                    </td>
                   </tr>
                   ),
                 )}

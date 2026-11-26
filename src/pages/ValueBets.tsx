@@ -15,7 +15,7 @@ import { odd as fmtOdd, plainPct } from '../lib/format';
 import { betScore, buildModel, expectedGoals, fairOdd, MARKET_LABEL, predict } from '../lib/poisson';
 import { assess, capExposure, devig, type Assessment } from '../lib/engine';
 import { marketLabel } from '../lib/builder';
-import { singleBet, slip } from '../lib/slip';
+import { singleBet } from '../lib/slip';
 import { SingleBtn } from '../components/SingleBet';
 import { useAsync } from '../lib/useAsync';
 import { leagueMeta } from '../lib/competitions';
@@ -43,7 +43,6 @@ export default function ValueBets() {
   const [minOdd, setMinOdd] = useFilter('value:minOdd', 1.3);
   const [maxOdd, setMaxOdd] = useFilter('value:maxOdd', 5);
   const [open, setOpen] = useState<Fixture | null>(null);
-  const [added, setAdded] = useState<Set<string>>(new Set());
   const [favOnly, setFavOnly] = useFilter('value:favOnly', false);
   const isFav = useFavoriteFixture();
   const book = useBookmaker();
@@ -230,21 +229,7 @@ export default function ValueBets() {
                       </span>
                     </span>
                   </span>
-                  <button
-                    className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
-                      added.has(key) ? 'bg-win-soft text-win' : 'bg-amber text-ink hover:bg-amber-deep'
-                    }`}
-                    onClick={() => {
-                      slip.add({ match, market: label(r.key), odd: r.best, competition: leagueMeta(r.f.league).label, date: r.f.fixture.date.slice(0, 10) });
-                      setAdded((s) => new Set(s).add(key));
-                    }}
-                    aria-label={`Adicionar ${label(r.key)} de ${match} à múltipla`}
-                  >
-                    <Icon name={added.has(key) ? 'check' : 'plus'} className="h-3.5 w-3.5" strokeWidth={2.2} />
-                    {added.has(key) ? 'Adicionado' : 'Múltipla'}
-                  </button>
                   <SingleBtn
-                    icon
                     label={`${label(r.key)} de ${match}`}
                     onClick={() => singleBet.open({ match, market: label(r.key), odd: r.best, competition: leagueMeta(r.f.league).label, date: r.f.fixture.date.slice(0, 10) })}
                   />
