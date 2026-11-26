@@ -11,7 +11,8 @@ import { fmtDate, odd, pct, plainPct, toneOf } from '../lib/format';
 import { teamLogo } from '../lib/leagues';
 import { summarize } from '../lib/stats';
 import { supabase } from '../lib/supabase';
-import { BET_TYPE_LABEL, STATUS_LABEL, STATUS_STYLE, type Bet, type BetStatus, type BetType } from '../lib/types';
+import { BET_TYPE_LABEL, planRank, STATUS_LABEL, STATUS_STYLE, type Bet, type BetStatus, type BetType } from '../lib/types';
+import { analyze, DiagnosisReport } from './Diagnosis';
 import { useAsync } from '../lib/useAsync';
 
 interface Leader {
@@ -186,9 +187,66 @@ interface PublicBet {
   stake_pct: number | null;
 }
 
-/** Banca pública de outra pessoa: apostas ativas e histórico, só em percentagens (sem euros). */
+/**
+ * As apostas públicas no formato que o Diagnóstico usa. Sem euros: a stake vem em % da banca inicial,
+ * por isso 1 u = 1% da banca inicial e o lucro sai nessa unidade. Vêm da mais recente para a mais antiga.
+ */
+function asBets(rows: PublicBet[]): Bet[] {
+  return rows.map((b, i) => {
+    const stake = b.stake_pct ?? 1;
+    return {
+      ...b,
+      bankroll_id: '',
+      stake,
+      profit: b.roi == null ? 0 : (b.roi / 100) * stake,
+      bookmaker: null,
+      strategy: null,
+      cashout_amount: null,
+      note: null,
+      created_at: String(1e6 - i).padStart(7, '0'),
+    } as Bet;
+  });
+}
+
+const units = (v: number) => `${v.toLocaleString('pt-PT', { maximumFractionDigits: 2 })} u`;
+
+/** Diagnóstico de outra pessoa a partir da banca pública (PRO, como o teu). */
+function PublicDiagnosis({ rows, nick }: { rows: PublicBet[]; nick: string }) {
+  const { profile } = useData();
+  const d = useMemo(() => analyze(asBets(rows)), [rows]);
+  if (planRank(profile) < 1 && !profile?.is_admin)
+    return (
+      <EmptyState
+        icon="lock"
+        title="Diagnóstico é PRO"
+        action={
+          <Link to="/pro" className="btn-primary">
+            Ver planos <Icon name="arrowRight" className="h-4 w-4" />
+          </Link>
+        }
+      >
+        Com o PRO vês onde {nick} ganha, onde perde e se entra em tilt, tal como no teu Diagnóstico.
+      </EmptyState>
+    );
+  if (d.settled.length < 10)
+    return (
+      <EmptyState icon="stethoscope" title="Ainda sem diagnóstico">
+        São precisas pelo menos 10 apostas fechadas; {nick} tem {d.settled.length}.
+      </EmptyState>
+    );
+  return (
+    <div className="space-y-4">
+      <DiagnosisReport d={d} fmt={units} nick={nick} />
+      <p className="text-[11px] text-dim">
+        Feito com as últimas {rows.length} apostas públicas. Sem euros: 1 u = 1% da banca inicial de {nick}.
+      </p>
+    </div>
+  );
+}
+
+/** Banca pública de outra pessoa: apostas ativas, histórico e diagnóstico, só em percentagens (sem euros). */
 function PublicBankroll({ who, onClose }: { who: Leader; onClose: () => void }) {
-  const [tab, setTab] = useState<'active' | 'history'>('active');
+  const [tab, setTab] = useState<'active' | 'history' | 'diagnosis'>('active');
   const res = useAsync(async () => {
     const { data, error } = await supabase.rpc('community_bets', { p_nickname: who.nickname });
     const rows = ((data as PublicBet[]) ?? []).map((b) => ({
@@ -239,8 +297,11 @@ function PublicBankroll({ who, onClose }: { who: Leader; onClose: () => void }) 
           options={[
             { value: 'active', label: `Ativas (${active.length})`, icon: 'clock' },
             { value: 'history', label: `Histórico (${history.length})`, icon: 'book' },
+            { value: 'diagnosis', label: 'Diagnóstico', icon: 'stethoscope' },
           ]}
         />
+
+        {tab === 'diagnosis' && !res.loading && !res.data?.error && <PublicDiagnosis rows={all} nick={who.nickname} />}
 
         {res.loading && (
           <div className="space-y-2" role="status" aria-label="A carregar">
@@ -254,12 +315,12 @@ function PublicBankroll({ who, onClose }: { who: Leader; onClose: () => void }) 
             <Icon name="alert" className="h-4 w-4" /> {res.data.error}
           </p>
         )}
-        {!res.loading && !res.data?.error && list.length === 0 && (
+        {tab !== 'diagnosis' && !res.loading && !res.data?.error && list.length === 0 && (
           <EmptyState icon={tab === 'active' ? 'clock' : 'book'} title={tab === 'active' ? 'Sem apostas ativas' : 'Sem histórico'}>
             {tab === 'active' ? 'Não tem apostas por resolver neste momento.' : 'Ainda não fechou nenhuma aposta.'}
           </EmptyState>
         )}
-        {!res.loading && list.length > 0 && (
+        {tab !== 'diagnosis' && !res.loading && list.length > 0 && (
           <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
             {list.map((b) => (
               <li key={b.id} className="grid grid-cols-[1fr_auto] items-center gap-3 px-3 py-2.5 text-sm">
@@ -289,7 +350,7 @@ function PublicBankroll({ who, onClose }: { who: Leader; onClose: () => void }) 
             ))}
           </ul>
         )}
-        <p className="text-[11px] text-dim">Sem valores em euros: stake em % da banca inicial e resultado em % da stake.</p>
+        {tab !== 'diagnosis' && <p className="text-[11px] text-dim">Sem valores em euros: stake em % da banca inicial e resultado em % da stake.</p>}
       </div>
     </Modal>
   );

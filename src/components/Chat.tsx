@@ -1,7 +1,8 @@
 // Chat flutuante, presente em todas as páginas: um ícone que se pode arrastar e que abre o painel com os separadores
 // "Conversa" (mensagens) e "Tips" (apostas partilhadas, com o resultado ao vivo e o botão para ver o jogo).
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import {
@@ -56,6 +57,73 @@ const store = {
     }
   },
 };
+
+// ---- Links e menções ----
+
+/** Por agora só são clicáveis os links da própria app. */
+const APP_LINK = /(?:https?:\/\/)?(?:www\.)?epc-analytics-app\.vercel\.app(\/[^\s<>"']*)?/gi;
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** "@nick" seguido de fim ou de algo que não seja letra/número. */
+const mentionRe = (nick: string, flags = 'i') => new RegExp(`@${esc(nick)}(?![\\p{L}\\p{N}_])`, `u${flags}`);
+const mentions = (body: string | null | undefined, nick: string | null | undefined) => !!(body && nick && mentionRe(nick).test(body));
+
+/** Menções: os nicknames conhecidos primeiro (podem ter espaços), senão "@palavra". */
+function withMentions(text: string, known: string[], me: string | null | undefined, key: string): ReactNode[] {
+  const names = [...new Set([...(me ? [me] : []), ...known])].sort((a, b) => b.length - a.length).map(esc);
+  const re = new RegExp(`@(?:${names.length ? names.join('|') + '|' : ''}[\\p{L}\\p{N}_.-]+)(?![\\p{L}\\p{N}_])`, 'giu');
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const isMe = !!me && m[0].slice(1).toLowerCase() === me.toLowerCase();
+    out.push(
+      <span key={`${key}-${m.index}`} className={`rounded px-0.5 font-semibold ${isMe ? 'bg-sky-400/20 text-sky-200' : 'text-sky-300'}`}>
+        {m[0]}
+      </span>,
+    );
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+/** Texto de uma mensagem: links da app clicáveis e menções destacadas. */
+function RichText({ text, known, me }: { text: string; known: string[]; me: string | null | undefined }) {
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(APP_LINK)) {
+    // Pontuação no fim ("vê isto: .../banca.") não faz parte do link.
+    const raw = m[0].replace(/[.,;:!?)\]]+$/, '');
+    if (m.index > last) out.push(...withMentions(text.slice(last, m.index), known, me, `t${last}`));
+    const path = (m[1] ?? '/').replace(/[.,;:!?)\]]+$/, '') || '/';
+    out.push(
+      <Link
+        key={`l${m.index}`}
+        to={path}
+        onClick={() => mobile() && chatUi.close()}
+        className="break-all font-semibold text-amber underline decoration-amber/40 underline-offset-2 hover:decoration-amber"
+      >
+        {raw.replace(/^https?:\/\//i, '')}
+      </Link>,
+    );
+    last = m.index + raw.length;
+  }
+  if (last < text.length) out.push(...withMentions(text.slice(last), known, me, `t${last}`));
+  return <>{out}</>;
+}
+
+// ---- Tips minimizadas (lembradas neste dispositivo) ----
+const MIN_KEY = 'stakely:chat-tips-min';
+type MinState = { all: boolean; flip: number[] };
+function loadMin(): MinState {
+  try {
+    const v = JSON.parse(store.get(MIN_KEY) ?? 'null');
+    if (v && typeof v.all === 'boolean' && Array.isArray(v.flip)) return { all: v.all, flip: v.flip.slice(-300) };
+  } catch {
+    /* ignora */
+  }
+  return { all: false, flip: [] };
+}
 
 type Pos = { r: number; b: number };
 const mobile = () => window.innerWidth < 640;
@@ -205,6 +273,7 @@ export function ChatWidget() {
   const chat = useFeed('chat', ui.open && ui.tab === 'chat');
   const tips = useFeed('tips', ui.open && ui.tab === 'tips');
   const feed = ui.tab === 'chat' ? chat : tips;
+  const known = useMemo(() => [...new Set((chat.msgs ?? []).map((m) => m.nickname).filter((x): x is string => !!x))], [chat.msgs]);
   const fresh = useFreshFixtures(tips.msgs, ui.open && ui.tab === 'tips');
 
   // Ecrã rodado / redimensionado: mantém o ícone dentro do ecrã.
@@ -368,13 +437,14 @@ export function ChatWidget() {
             room={ui.tab}
             feed={feed}
             uid={uid}
+            me={profile?.nickname}
             admin={!!profile?.is_admin}
             fresh={fresh}
             onGame={setGame}
           />
 
           {ui.tab === 'chat' ? (
-            <Composer canWrite={!!profile?.nickname} />
+            <Composer canWrite={!!profile?.nickname} known={known} />
           ) : (
             <div className="border-t border-line p-3">
               <button type="button" className="btn-ghost min-h-[44px] w-full" onClick={() => setPick(true)}>
@@ -403,6 +473,7 @@ function Messages({
   room,
   feed,
   uid,
+  me,
   admin,
   fresh,
   onGame,
@@ -410,6 +481,7 @@ function Messages({
   room: ChatRoom;
   feed: ReturnType<typeof useFeed>;
   uid: string;
+  me: string | null | undefined;
   admin: boolean;
   fresh: Map<number, Fixture>;
   onGame: (f: Fixture) => void;
@@ -420,6 +492,14 @@ function Messages({
   const firstId = feed.msgs?.[0]?.id;
   const prevFirst = useRef<number | undefined>(undefined);
   const prevHeight = useRef(0);
+  const known = useMemo(() => [...new Set((feed.msgs ?? []).map((m) => m.nickname).filter((x): x is string => !!x))], [feed.msgs]);
+  const [min, setMin] = useState<MinState>(loadMin);
+  const saveMin = (v: MinState) => {
+    setMin(v);
+    store.set(MIN_KEY, JSON.stringify(v));
+  };
+  const isMin = (id: number) => min.all !== min.flip.includes(id);
+  const toggleMin = (id: number) => saveMin({ ...min, flip: min.flip.includes(id) ? min.flip.filter((x) => x !== id) : [...min.flip, id].slice(-300) });
 
   // Mensagem nova: desce até ao fim se já se estava lá (ou se fui eu). Mensagens antigas: mantém o sítio.
   useEffect(() => {
@@ -469,6 +549,18 @@ function Messages({
     >
       {feed.err && !feed.msgs && <p className="p-4 text-center text-sm text-loss">{feed.err}</p>}
       {!feed.msgs && !feed.err && <p className="p-6 text-center text-sm text-dim">A carregar…</p>}
+      {room === 'tips' && !!feed.msgs?.length && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => saveMin({ all: !min.all, flip: [] })}
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-sub hover:bg-white/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+          >
+            <Icon name={min.all ? 'chevronDown' : 'chevronUp'} className="h-3.5 w-3.5" />
+            {min.all ? 'Expandir todas' : 'Minimizar todas'}
+          </button>
+        </div>
+      )}
       {feed.msgs && feed.more && (
         <button
           type="button"
@@ -490,7 +582,7 @@ function Messages({
       )}
       {feed.msgs?.map((m) =>
         room === 'chat' ? (
-          <TextMsg key={m.id} m={m} mine={m.user_id === uid} canDelete={m.user_id === uid || admin} onDelete={() => remove(m)} />
+          <TextMsg key={m.id} m={m} mine={m.user_id === uid} me={me} known={known} canDelete={m.user_id === uid || admin} onDelete={() => remove(m)} />
         ) : (
           <TipMsg
             key={m.id}
@@ -500,6 +592,8 @@ function Messages({
             onDelete={() => remove(m)}
             onGame={onGame}
             onReact={(e) => react(m, e)}
+            minimized={isMin(m.id)}
+            onToggle={() => toggleMin(m.id)}
           />
         ),
       )}
@@ -531,10 +625,35 @@ function DeleteBtn({ onClick }: { onClick: () => void }) {
   );
 }
 
-function TextMsg({ m, mine, canDelete, onDelete }: { m: ChatMsg; mine: boolean; canDelete: boolean; onDelete: () => void }) {
+function TextMsg({
+  m,
+  mine,
+  me,
+  known,
+  canDelete,
+  onDelete,
+}: {
+  m: ChatMsg;
+  mine: boolean;
+  me: string | null | undefined;
+  known: string[];
+  canDelete: boolean;
+  onDelete: () => void;
+}) {
+  // Quem é mencionado vê a mensagem a azul (a cor das próprias é o amarelo).
+  const tagged = !mine && mentions(m.body, me);
   return (
     <div className={`group flex ${mine ? 'justify-end' : ''}`}>
-      <div className={`max-w-[85%] rounded-2xl px-3 py-2 ${mine ? 'rounded-br-md bg-amber-soft ring-1 ring-inset ring-amber/25' : 'rounded-bl-md bg-white/[0.05]'}`}>
+      <div
+        className={`max-w-[85%] rounded-2xl px-3 py-2 ${
+          mine ? 'rounded-br-md bg-amber-soft ring-1 ring-inset ring-amber/25' : tagged ? 'rounded-bl-md bg-sky-500/15 ring-1 ring-inset ring-sky-400/40' : 'rounded-bl-md bg-white/[0.05]'
+        }`}
+      >
+        {tagged && (
+          <p className="mb-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-sky-300">
+            <Icon name="bell" className="h-3 w-3" /> Mencionou-te
+          </p>
+        )}
         <div className="flex items-center gap-2">
           <Who m={m} />
           <time dateTime={m.created_at} className="ml-auto shrink-0 text-[11px] text-dim">
@@ -542,7 +661,9 @@ function TextMsg({ m, mine, canDelete, onDelete }: { m: ChatMsg; mine: boolean; 
           </time>
         </div>
         <div className="mt-0.5 flex items-end gap-1">
-          <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm leading-relaxed">{m.body}</p>
+          <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
+            <RichText text={m.body ?? ''} known={known} me={me} />
+          </p>
           {canDelete && <DeleteBtn onClick={onDelete} />}
         </div>
       </div>
@@ -557,6 +678,8 @@ function TipMsg({
   onDelete,
   onGame,
   onReact,
+  minimized,
+  onToggle,
 }: {
   m: ChatMsg;
   fresh: Map<number, Fixture>;
@@ -564,9 +687,37 @@ function TipMsg({
   onDelete: () => void;
   onGame: (f: Fixture) => void;
   onReact: (emoji: string) => void;
+  minimized: boolean;
+  onToggle: () => void;
 }) {
   const [info, setInfo] = useState(false);
   if (!m.tip) return null;
+  const n = m.tip.legs.length;
+  const toggle = (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={!minimized}
+      aria-label={minimized ? 'Expandir tip' : 'Minimizar tip'}
+      title={minimized ? 'Expandir' : 'Minimizar'}
+      className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-sub transition hover:bg-white/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+    >
+      <Icon name={minimized ? 'chevronDown' : 'chevronUp'} className="h-3.5 w-3.5" />
+    </button>
+  );
+  if (minimized)
+    return (
+      <article className="flex items-center gap-1.5 rounded-xl border border-line bg-white/[0.02] py-1 pl-2.5 pr-1">
+        <button type="button" onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left focus-visible:outline-none" aria-label={`Expandir tip de ${m.nickname ?? 'Anónimo'}`}>
+          <Who m={m} />
+          <span className="ml-auto shrink-0 text-[11px] text-dim">
+            {n} {n === 1 ? 'jogo' : 'jogos'}
+          </span>
+          <span className="nums shrink-0 text-sm font-bold text-amber">@{fmtOdd(m.tip.odd)}</span>
+        </button>
+        {toggle}
+      </article>
+    );
   return (
     <article className="rounded-xl border border-line bg-white/[0.02] px-2.5 py-2">
       <header className="flex items-center gap-1.5">
@@ -574,6 +725,7 @@ function TipMsg({
         <time dateTime={m.created_at} className="ml-auto shrink-0 text-[11px] text-dim">
           {chatTime(m.created_at)}
         </time>
+        {toggle}
         {m.tip.note && (
           <button
             type="button"
@@ -714,11 +866,54 @@ function Leg({ l, f, multi, onGame }: { l: ChatTipLeg; f: Fixture | null; multi:
   );
 }
 
-function Composer({ canWrite }: { canWrite: boolean }) {
+function Composer({ canWrite, known }: { canWrite: boolean; known: string[] }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
+  // Menção a ser escrita: o "@..." imediatamente antes do cursor.
+  const [tag, setTag] = useState<{ q: string; at: number } | null>(null);
+  const [found, setFound] = useState<string[]>([]);
+  const [pickI, setPickI] = useState(0);
+  const sugg = useMemo(() => {
+    if (!tag) return [];
+    const q = tag.q.toLowerCase();
+    return [...new Set([...known.filter((n) => n.toLowerCase().startsWith(q)), ...found])].slice(0, 6);
+  }, [tag, known, found]);
+
+  useEffect(() => {
+    setFound([]);
+    setPickI(0);
+    if (!tag?.q) return;
+    let alive = true;
+    const t = setTimeout(async () => {
+      const { data } = await supabase.rpc('chat_nicknames', { p_q: tag.q });
+      if (alive) setFound(((data as { nickname: string }[] | null) ?? []).map((r) => r.nickname));
+    }, 250);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [tag?.q]);
+
+  function onType(v: string, caret: number) {
+    setText(v);
+    const m = /(^|\s)@([^\s@]{0,30})$/u.exec(v.slice(0, caret));
+    setTag(m ? { q: m[2], at: caret - m[2].length - 1 } : null);
+  }
+
+  function pick(nick: string) {
+    if (!tag) return;
+    const end = tag.at + 1 + tag.q.length;
+    const v = `${text.slice(0, tag.at)}@${nick} ${text.slice(end)}`.slice(0, 500);
+    setText(v);
+    setTag(null);
+    const pos = tag.at + nick.length + 2;
+    requestAnimationFrame(() => {
+      ref.current?.focus();
+      ref.current?.setSelectionRange(pos, pos);
+    });
+  }
 
   if (!canWrite)
     return (
@@ -739,6 +934,7 @@ function Composer({ canWrite }: { canWrite: boolean }) {
     try {
       await chatSend('chat', { body });
       setText('');
+      setTag(null);
       ref.current?.focus();
     } catch (e) {
       setErr((e as Error).message);
@@ -760,6 +956,23 @@ function Composer({ canWrite }: { canWrite: boolean }) {
           {err}
         </p>
       )}
+      {tag && sugg.length > 0 && (
+        <ul role="listbox" aria-label="Mencionar" className="mb-1.5 overflow-hidden rounded-xl border border-line bg-panel shadow-lg">
+          {sugg.map((n, i) => (
+            <li key={n} role="option" aria-selected={i === pickI}>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(n)}
+                className={`flex min-h-[40px] w-full items-center gap-2 px-3 text-left text-sm ${i === pickI ? 'bg-white/[0.06] text-fg' : 'text-sub hover:bg-white/[0.04]'}`}
+              >
+                <span className="text-sky-300">@</span>
+                <span className="truncate font-semibold">{n}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="flex items-end gap-2">
         <label className="sr-only" htmlFor="chat-input">
           Mensagem
@@ -770,14 +983,31 @@ function Composer({ canWrite }: { canWrite: boolean }) {
           rows={1}
           maxLength={500}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => onType(e.target.value, e.target.selectionStart ?? e.target.value.length)}
           onKeyDown={(e) => {
+            if (tag && sugg.length > 0) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                setPickI((i) => (i + (e.key === 'ArrowDown' ? 1 : sugg.length - 1)) % sugg.length);
+                return;
+              }
+              if (e.key === 'Enter' || e.key === 'Tab') {
+                e.preventDefault();
+                pick(sugg[Math.min(pickI, sugg.length - 1)]);
+                return;
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setTag(null);
+                return;
+              }
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               void send();
             }
           }}
-          placeholder="Escreve uma mensagem…"
+          placeholder="Escreve uma mensagem… (@ para mencionar)"
           className="input max-h-32 min-h-[44px] flex-1 resize-none py-2.5 text-base sm:text-sm"
         />
         <button type="submit" disabled={!text.trim() || busy} aria-label="Enviar" className="btn-primary grid h-11 w-11 shrink-0 place-items-center p-0">
