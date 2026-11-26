@@ -259,7 +259,7 @@ export const modelInput = (r: Awaited<ReturnType<typeof modelFixtures>>): [Fixtu
   r.model ? [r.model.current, r.model.previous, r.model.older] : [r.response, r.previous, r.older];
 
 /** Últimos confrontos diretos entre duas equipas (cache de 1 dia). */
-export const headToHead = (home: number, away: number) => football<Fixture>('fixtures/headtohead', { h2h: `${home}-${away}`, last: 10 });
+export const headToHead = (home: number, away: number) => football<Fixture>('fixtures/headtohead', { h2h: `${home}-${away}`, last: 30 });
 
 /** Últimos 10 jogos de uma equipa em todas as competições (cache de 12h no servidor). */
 /** Últimos 40 jogos (≈ uma época, todas as competições): 1 pedido por equipa, cache de 12h no servidor. */
