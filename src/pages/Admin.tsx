@@ -7,7 +7,7 @@ import { useLongPress } from '../components/BetMenu';
 import { useFilter } from '../lib/persist';
 import { PageHeader, PlanBadge, Segmented, SkeletonList } from '../components/ui';
 import { useData } from '../context/DataContext';
-import { adminPrices, adminSetPrice, adminSetTrialDays, adminSetUser, adminTrialDays, adminUsers, type AdminUser } from '../lib/admin';
+import { adminExtend, adminPrices, adminSetPrice, adminSetTrialDays, adminSetUser, adminTrialDays, adminUsers, type AdminUser } from '../lib/admin';
 import { PERIOD_MONTHS, type BillingPeriod, type PlanPrice } from '../lib/billing';
 import { PLAN_NAME, type PaidPlan } from '../lib/types';
 import { SupportThread } from '../components/SupportThread';
@@ -128,7 +128,70 @@ function TrialDays() {
   );
 }
 
+/** Soma horas ou dias a todos os membros ativos de um plano (compensação, oferta…). */
+function ExtendPlan({ onDone }: { onDone: () => void }) {
+  const [plan, setPlan] = useState<PaidPlan | 'all'>('all');
+  const [val, setVal] = useState('1');
+  const [unit, setUnit] = useState<'h' | 'd'>('d');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const n = Number(val);
+  const hours = unit === 'd' ? n * 24 : n;
+  const valid = Number.isInteger(n) && n >= 1 && hours <= 8760;
+  const who = plan === 'all' ? 'todos os planos ativos' : `todos os ${PLAN_NAME[plan]} ativos`;
+  const amount = `${n} ${unit === 'd' ? (n === 1 ? 'dia' : 'dias') : n === 1 ? 'hora' : 'horas'}`;
+
+  async function go(e: React.FormEvent) {
+    e.preventDefault();
+    if (!valid || !window.confirm(`Adicionar ${amount} a ${who}? Quem paga no Stripe fica com a próxima cobrança adiada o mesmo tempo. Não dá para desfazer.`)) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await adminExtend(plan, hours);
+      setMsg({
+        ok: !r.failed.length,
+        text: `${amount} a mais para ${r.n} ${r.n === 1 ? 'conta' : 'contas'}${r.stripe ? ` (${r.stripe} no Stripe)` : ''}.${r.failed.length ? ` Falharam ${r.failed.length}: ${r.failed.slice(0, 3).join('; ')}` : ''}`,
+      });
+      onDone();
+    } catch (e2) {
+      setMsg({ ok: false, text: (e2 as Error).message });
+    }
+    setBusy(false);
+  }
+
+  return (
+    <form className="card space-y-3 p-4" onSubmit={go}>
+      <p className="font-semibold">Adicionar tempo a um plano</p>
+      <p className="text-xs text-sub">
+        Soma tempo a todos os membros com o plano ativo (ex.: compensar uma falha). A quem paga no Stripe, a próxima cobrança passa para depois, o mesmo tempo. Quem está no gratuito não muda.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <select className="input w-auto" value={plan} onChange={(e) => setPlan(e.target.value as PaidPlan | 'all')} aria-label="Plano">
+          <option value="all">Todos os planos</option>
+          <option value="pro">{PLAN_NAME.pro}</option>
+          <option value="master">{PLAN_NAME.master}</option>
+          <option value="elite">{PLAN_NAME.elite}</option>
+        </select>
+        <input className="input w-24" type="number" inputMode="numeric" min={1} max={unit === 'd' ? 365 : 8760} step={1} value={val} onChange={(e) => setVal(e.target.value)} aria-label="Quanto tempo" />
+        <select className="input w-auto" value={unit} onChange={(e) => setUnit(e.target.value as 'h' | 'd')} aria-label="Unidade">
+          <option value="h">horas</option>
+          <option value="d">dias</option>
+        </select>
+        <button className="btn-primary" type="submit" disabled={busy || !valid}>
+          {busy ? 'A adicionar…' : 'Adicionar'}
+        </button>
+      </div>
+      {msg && (
+        <p role={msg.ok ? 'status' : 'alert'} className={`text-xs ${msg.ok ? 'text-win' : 'text-loss'}`}>
+          {msg.text}
+        </p>
+      )}
+    </form>
+  );
+}
+
 function Users() {
+  const [tick, setTick] = useState(0);
   const [q, setQ] = useState('');
   const [all, setAll] = useState<AdminUser[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -146,7 +209,7 @@ function Users() {
     return () => {
       stop = true;
     };
-  }, []);
+  }, [tick]);
 
   // A resposta de "set-user" não traz email nem data de registo: ficam os que já havia.
   const put = (u: AdminUser) => setAll((l) => l?.map((x) => (x.id === u.id ? { ...x, ...u, email: u.email ?? x.email, created_at: x.created_at } : x)) ?? null);
@@ -196,7 +259,10 @@ function Users() {
   return (
     <div className="space-y-5">
       <PageHeader icon="users" title="Utilizadores" subtitle="Todas as contas: conta por plano, filtra pela data de registo e dá ou tira admin, planos e análises IA à mão." />
-      <TrialDays />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <TrialDays />
+        <ExtendPlan onDone={() => setTick((t) => t + 1)} />
+      </div>
 
       <div className="card space-y-4 p-4">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por tipo">

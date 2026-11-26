@@ -243,10 +243,32 @@ export function setLedgerPerf(rows: { scope: string; grp: string; band: string; 
   }
 }
 
+/**
+ * Juízo sobre o histórico de um mercado (igual em supabase/functions/_shared/perf.ts). São probabilidades: uma série
+ * de azar não pode fazer o motor ou a IA largar um mercado que até é bom. Por isso compara-se o acerto real com o
+ * PREVISTO (30% num mercado a odd 3,5 é bom; 55% num "menos" previsto a 75% é mau) e só conta com muitas tips e um
+ * desvio que o azar não explica (z = desvios-padrão abaixo do previsto):
+ *  - pé atrás: ≥ 100 tips, acerto ≤ 80% do previsto e z ≤ −3 (por azar: ~1 em 700 por mercado);
+ *  - evitar:   ≥ 250 tips, acerto ≤ 60% do previsto e z ≤ −4 (por azar: menos de 1 em 30 000).
+ * Abaixo disso é variação normal e não muda nada. O histórico é dos últimos 120 dias: um mercado evitado deixa de ter
+ * tips novas, as antigas saem da janela e ele volta sozinho.
+ */
+export const TRACK = { cautionN: 100, avoidN: 250, cautionRatio: 0.8, avoidRatio: 0.6, cautionZ: 3, avoidZ: 4 } as const;
+export type TrackVerdict = 'avoid' | 'caution' | null;
+export function trackVerdict(n: number, hit: number, q: number): TrackVerdict {
+  if (n < TRACK.cautionN || !(q > 0 && q < 1)) return null;
+  const z = (hit - q) / Math.sqrt((q * (1 - q)) / n);
+  if (n >= TRACK.avoidN && hit <= TRACK.avoidRatio * q && z <= -TRACK.avoidZ) return 'avoid';
+  if (hit <= TRACK.cautionRatio * q && z <= -TRACK.cautionZ) return 'caution';
+  return null;
+}
+/** ROI muito negativo com muitas apostas com odd: só pé atrás (as odds variam muito; nunca chega para evitar). */
+export const roiCaution = (nOdd: number, roi: number | null, se: number | null) => nOdd >= 150 && roi != null && se != null && roi <= -0.1 && roi + 3 * se < 0;
+
 export interface TrackRecord {
   /** Pontos a tirar à confiança (0–20). */
   pen: number;
-  /** ROI negativo de forma consistente: não passa nos filtros. */
+  /** Mercado a evitar (muitas tips, muito abaixo do previsto): não passa nos filtros. */
   block: boolean;
   /** Resumo para mostrar ("41% em 120 (previa 52%) · ROI −12%"). */
   note: string | null;
@@ -262,16 +284,13 @@ export function trackRecord(key: string, p: number, live = false, league?: numbe
   let block = false;
   let worst: Perf | null = null;
   for (const c of cands) {
-    if (!c || c.n < 50) continue;
-    const se = Math.sqrt((c.q * (1 - c.q)) / c.n);
-    const gap = c.q - c.hit;
-    // "Claramente abaixo": ≥ 3 pp e 1,5 desvios-padrão (não reage a azar de curto prazo).
-    if (gap > 0.03 && gap > 1.5 * se) {
-      const pts = Math.min(20, Math.round(gap * 150));
-      if (pts > pen) (pen = pts), (worst = c);
-    }
-    // ROI ≤ −5% e ainda negativo com 1,5 desvios-padrão de folga.
-    if (c.nOdd >= 50 && c.roi != null && c.se != null && c.roi < -0.05 && c.roi + 1.5 * c.se < 0) (block = true), (worst = c);
+    if (!c) continue;
+    const v = trackVerdict(c.n, c.hit, c.q);
+    // Pé atrás: tira confiança conforme o tamanho da falha (80% do previsto → 10 pontos; máx. 15). Evitar: 20 e trava.
+    let pts = v === 'avoid' ? 20 : v === 'caution' ? Math.min(15, Math.round((1 - c.hit / c.q) * 50)) : 0;
+    if (!pts && roiCaution(c.nOdd, c.roi, c.se)) pts = 8;
+    if (v === 'avoid') block = true;
+    if (pts > pen) (pen = pts), (worst = c);
   }
   const note = worst ? `${pctS(worst.hit)} de acerto em ${worst.n} (previa ${pctS(worst.q)})${worst.roi != null ? ` · ROI ${worst.roi >= 0 ? '+' : '−'}${Math.abs(Math.round(worst.roi * 100))}%` : ''}` : null;
   return { pen, block, note };
@@ -294,7 +313,7 @@ export interface Assessment {
   /** 0–100. */
   conf: number;
   tier: Tier;
-  /** Histórico real das tips do motor neste mercado com ROI negativo consistente: não passa nos filtros. */
+  /** Histórico real das tips do motor neste mercado muito abaixo do previsto em muitas tips: não passa nos filtros. */
   blocked?: boolean;
   /** Resumo desse histórico quando pesa (menos confiança ou travado). */
   track?: string | null;
@@ -340,7 +359,7 @@ export function assess(key: string, model: number, odd: number | null | undefine
   const kelly = price && edge! > 0 && !tr.block ? Math.min(KELLY_MAX, edge! / (price - 1) / 4) : 0;
   const r = 0.35 * Math.min(1, ctx.n / 15) + 0.35 * agree + 0.3 * evidence(key, ctx.bt, ctx.stat);
   // 30–95: "alta" (≥ 72) pede amostra, acordo e prova; "média" (≥ 58) pede pelo menos duas delas. O histórico real
-  // das tips do motor neste mercado tira até 20 pontos.
+  // das tips do motor neste mercado tira até 20 pontos (só com amostra grande: ver `trackVerdict`).
   const conf = Math.max(20, Math.round(100 * (0.3 + 0.65 * r)) - tr.pen);
   return { p, model, market, odd: price, edge, kelly, conf, tier: tierOf(conf), blocked: tr.block || undefined, track: tr.note };
 }

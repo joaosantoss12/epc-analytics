@@ -3,6 +3,8 @@
 //                                                    all: todas as contas, com a data de registo, para contar e filtrar no painel)
 // { action: 'set-user', id, is_admin?, plan?, until?, ai_bonus?, ai_add? } → dá/tira admin, planos e análises IA extra
 //   (saldo que não renova: ai_add soma já ao saldo, ai_bonus fixa-o; gastam-se depois das do plano do dia)
+// { action: 'extend', plan: 'pro'|'master'|'elite'|'all', hours } → soma tempo a todos os planos ativos desse plano
+//   (subscrições do Stripe: a próxima cobrança passa para depois, com trial_end; o resto: pro_until + horas)
 // { action: 'prices' }                             → preços em vigor (sem cache)
 // { action: 'set-price', plan, period, eur, was? }    → novo preço no Stripe (eur null = tira de venda)
 // { action: 'premium' }                           → apostas premium (últimas 60, com nº de compras) e o preço
@@ -12,7 +14,7 @@
 import { admin, cors, json } from '../_shared/apifootball.ts';
 import { authUser } from '../_shared/auth.ts';
 import { DEFAULT_PRICE, PRICE_KEY, premiumPrice } from '../_shared/premium.ts';
-import { PERIODS, PLANS, planPrices, PRICES_KEY, setPlanPrice, stripeReady, type Period, type Plan } from '../_shared/stripe.ts';
+import { isStakely, PERIODS, PLANS, planPrices, PRICES_KEY, setPlanPrice, stripe, stripeReady, type Period, type Plan, type Sub } from '../_shared/stripe.ts';
 
 const FIELDS = 'id, nickname, is_admin, pro_plan, pro_until, pro_cancel_at, stripe_customer_id, ai_bonus';
 
@@ -88,6 +90,43 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.from('profiles').update(patch).eq('id', id).select(FIELDS).single();
       if (error) throw error;
       return json({ user: { ...data, stripe: Boolean(data.stripe_customer_id), stripe_customer_id: undefined } });
+    }
+
+    if (body.action === 'extend') {
+      const plan = String(body.plan ?? '');
+      const hours = Number(body.hours);
+      if (plan !== 'all' && !(plan in PLANS)) return json({ error: 'Plano inválido.' }, 400);
+      if (!Number.isInteger(hours) || hours < 1 || hours > 8760) return json({ error: 'Tempo: de 1 hora a 365 dias.' }, 400);
+      const secs = hours * 3600;
+      let qy = admin.from('profiles').select('id, pro_plan, pro_until, stripe_customer_id').gt('pro_until', new Date().toISOString());
+      // Sem plano mas com tempo = ELITE (como no resto da app).
+      if (plan === 'elite') qy = qy.or('pro_plan.eq.elite,pro_plan.is.null');
+      else if (plan !== 'all') qy = qy.eq('pro_plan', plan);
+      const { data: rows, error } = await qy.limit(5000);
+      if (error) throw error;
+      let viaStripe = 0;
+      const failed: string[] = [];
+      const one = async (r: { id: string; pro_until: string; stripe_customer_id: string | null }) => {
+        let until = Date.parse(r.pro_until) / 1000 + secs;
+        // Quem paga no Stripe: sem isto, a próxima renovação repunha a data. trial_end adia a cobrança (sem acertos).
+        if (r.stripe_customer_id && stripeReady()) {
+          const subs = await stripe<{ data: Sub[] }>('GET', `subscriptions?customer=${encodeURIComponent(r.stripe_customer_id)}&status=all&limit=30`);
+          const live = subs.data.filter((s) => isStakely(s) && (s.status === 'active' || s.status === 'trialing'));
+          for (const s of live) {
+            const end = s.current_period_end ?? s.items?.data?.[0]?.current_period_end ?? 0;
+            if (!end) continue;
+            await stripe('POST', `subscriptions/${s.id}`, { trial_end: String(end + secs), proration_behavior: 'none' });
+            until = Math.max(until, end + secs);
+            viaStripe++;
+          }
+        }
+        const { error: e } = await admin.from('profiles').update({ pro_until: new Date(until * 1000).toISOString() }).eq('id', r.id);
+        if (e) throw e;
+      };
+      const list = rows ?? [];
+      for (let i = 0; i < list.length; i += 8)
+        await Promise.all(list.slice(i, i + 8).map((r) => one(r).catch((e) => failed.push(`${r.id.slice(0, 8)}: ${(e as Error).message}`))));
+      return json({ n: list.length - failed.length, stripe: viaStripe, failed });
     }
 
     if (body.action === 'prices' || body.action === 'set-price') {

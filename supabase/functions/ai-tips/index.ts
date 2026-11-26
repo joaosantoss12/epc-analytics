@@ -101,7 +101,7 @@ const RULES = `Regras:
 - Não inventes dados que não estejam no retrato (lesões, notícias, onzes): se não está lá, não existe para ti. Se faltar uma estatística, não a uses.
 - Uma probabilidade muito alta (acima de 90%) quase não paga: evita-a. Uma odd longa não é razão para escolher.
 - "forte" só quando vários sinais apontam no mesmo sentido; "especulativa" quando é uma leitura com pouco apoio mas com sentido.
-- "historico_das_nossas_tips" (quando vem no retrato) é o resultado real das TUAS tips anteriores (só as da IA, não as do motor) nesses mercados (acerto e ROI liquidados, nesta liga ou no total). Evita os mercados marcados "a perder dinheiro de forma consistente" ou "acerta menos do que prevê", a não ser que os sinais deste jogo sejam fortes e o digas na razão; nesses casos nunca uses "forte". Um mercado "a dar lucro" é só um desempate, nunca razão sozinha.
+- "historico_das_nossas_tips" (quando vem no retrato) é o resultado real das TUAS tips anteriores (só as da IA, não as do motor) nesses mercados (acerto e ROI liquidados, nesta liga ou no total). São probabilidades: perder algumas seguidas é normal. "EVITAR" (centenas de tips muito abaixo do previsto): não escolhas esse mercado, a não ser que os sinais deste jogo sejam excecionais e o digas na razão. "PÉ ATRÁS": podes escolher, mas só com sinais claros deste jogo e nunca como "forte". "variação normal" ou sem etiqueta: ignora o histórico e decide pelo jogo. Um mercado "a dar lucro" é só um desempate, nunca razão sozinha.
 - Se nada te convencer, devolve a lista vazia e explica porquê na leitura. É melhor nada do que uma aposta forçada.
 - Português de Portugal: "equipa", "golo", "guarda-redes", "remate", "relvado" (nunca "time", "gol", "goleiro", "chute", "gramado").`;
 
