@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Figure, shot, Steps, type Shot } from '../components/Guide';
 import { Icon, type IconName } from '../components/Icon';
+import { ThemeMenu } from '../components/ThemeMenu';
 import { Modal } from '../components/Modal';
 import { useData } from '../context/DataContext';
 import { fetchPrices, openBilling, PERIOD_MONTHS, syncBilling, type BillingPeriod, type PlanPrice } from '../lib/billing';
@@ -212,6 +213,7 @@ export default function Pro() {
   return (
     <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-10">
       <div className="relative text-center">
+        <ThemeMenu className="!absolute right-0 top-0 z-10 hidden text-left lg:block" />
         <div className="pointer-events-none absolute inset-x-0 -top-10 mx-auto h-40 w-[28rem] max-w-full rounded-full bg-amber/10 blur-3xl" />
         <span className="relative inline-flex items-center gap-1.5 rounded-full bg-amber-soft px-3 py-1 text-xs font-bold tracking-wider text-amber ring-1 ring-inset ring-amber/25">
           <Icon name="crown" className="h-3.5 w-3.5" /> EPC PRO

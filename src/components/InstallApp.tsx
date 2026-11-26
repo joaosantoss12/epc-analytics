@@ -196,7 +196,7 @@ export function InstallButton({
   const label = p === 'ios' ? 'Adicionar ao iPhone' : p === 'android' ? 'Descarregar app' : 'Instalar app';
   const cls = {
     header:
-      'inline-flex h-9 items-center gap-1.5 rounded-full bg-amber-soft px-3 text-xs font-semibold text-amber ring-1 ring-inset ring-amber/25 hover:bg-amber/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber',
+      'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-amber-soft px-3 text-xs max-[419px]:px-2.5 font-semibold text-amber ring-1 ring-inset ring-amber/25 hover:bg-amber/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber',
     side: className ?? '',
     inline: 'font-semibold text-amber hover:underline',
   }[variant];
@@ -209,7 +209,7 @@ export function InstallButton({
         {variant === 'side' && !narrow ? (
           <Ticker>{label}</Ticker>
         ) : (
-          <span className={variant === 'side' ? 'sr-only' : undefined}>{variant === 'header' ? 'Instalar app' : label}</span>
+          <span className={variant === 'side' ? 'sr-only' : variant === 'header' ? 'whitespace-nowrap max-[419px]:sr-only' : undefined}>{variant === 'header' ? 'Instalar app' : label}</span>
         )}
       </>
     );

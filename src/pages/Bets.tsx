@@ -9,6 +9,7 @@ import { BetForm } from '../components/BetForm';
 import { BetMenu, useLongPress, type BetMenuState } from '../components/BetMenu';
 import { FilterPanel } from '../components/FilterPanel';
 import { Icon } from '../components/Icon';
+import { ThemeMenu } from '../components/ThemeMenu';
 import { Stat } from '../components/Stat';
 import { useData, useScoped } from '../context/DataContext';
 import { exportCsv, printReport } from '../lib/export';
@@ -107,6 +108,7 @@ export default function Bets() {
           <button className="btn-primary" onClick={() => setEditing('new')}>
             + Nova aposta
           </button>
+          <ThemeMenu className="hidden lg:block" />
         </div>
       </div>
 

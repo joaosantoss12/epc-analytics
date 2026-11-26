@@ -39,3 +39,13 @@ export async function openBilling(body: { action: 'checkout'; plan: PaidPlan; pe
   const body2 = ctx ? await ctx.json().catch(() => null) : null;
   return body2?.error ?? 'Não foi possível abrir os pagamentos.';
 }
+
+/** Deixa de renovar (cancel) ou volta a renovar (resume). Devolve a mensagem de erro, ou null se correu bem. */
+export async function setRenewal(action: 'cancel' | 'resume'): Promise<string | null> {
+  const { data, error } = await supabase.functions.invoke('billing', { body: { action } });
+  if (data?.ok) return null;
+  if (data?.error) return data.error;
+  const ctx = (error as { context?: Response } | null)?.context;
+  const body2 = ctx ? await ctx.json().catch(() => null) : null;
+  return body2?.error ?? 'Não foi possível alterar a subscrição.';
+}

@@ -3,6 +3,7 @@ import { Icon, type IconName } from './Icon';
 import { usePageFilters } from '../lib/persist';
 import { PLAN_NAME, type PaidPlan } from '../lib/types';
 import { TutorialButton } from './PageTutorial';
+import { ThemeMenu } from './ThemeMenu';
 
 const PLANS_FROM: Record<PaidPlan, string> = { pro: 'PRO, MASTER e ELITE', master: 'MASTER e ELITE', elite: 'ELITE' };
 
@@ -33,7 +34,14 @@ export function PageHeader({ icon, title, subtitle, actions, plan }: { icon: Ico
           {subtitle && <p className="mt-1 max-w-2xl text-sm leading-relaxed text-sub">{subtitle}</p>}
         </div>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
+          <ThemeMenu className="hidden lg:block" />
+        </div>
+      ) : (
+        <ThemeMenu className="hidden lg:block" />
+      )}
     </header>
   );
 }

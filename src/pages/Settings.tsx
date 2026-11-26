@@ -1,13 +1,15 @@
 import { TutorialButton } from '../components/PageTutorial';
-import { useState } from 'react';
+import { ThemeMenu } from '../components/ThemeMenu';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { DeleteAccount } from '../components/DeleteAccount';
 import { FavoritesManager } from '../components/FavoritesManager';
+import { Icon, type IconName } from '../components/Icon';
 import { InstallApp } from '../components/InstallApp';
 import { LeagueTeamSelect } from '../components/LeagueTeamSelect';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
-import { openBilling } from '../lib/billing';
+import { openBilling, setRenewal } from '../lib/billing';
 import { canPurchase, isNative } from '../lib/native';
 import { BOOKMAKERS, DEFAULT_BOOKMAKER } from '../lib/odds';
 import { supabase } from '../lib/supabase';
@@ -18,16 +20,40 @@ const fmtLong = (d: string) => new Date(d).toLocaleDateString('pt-PT', { day: 'n
 
 const BOT = import.meta.env.VITE_TELEGRAM_BOT as string | undefined;
 
-const LIST_SECTIONS: { kind: ListKind; title: string; hint: string; placeholder: string }[] = [
-  { kind: 'bookmaker', title: '🏦 Casas de apostas', hint: 'Aparecem como sugestão ao registar uma aposta.', placeholder: 'Nome da casa' },
-  { kind: 'strategy', title: '🏷️ Estratégias', hint: 'Marca padrões teus (ex.: "Favorito em casa") e filtra por eles na Banca.', placeholder: 'Favorito em casa' },
-  { kind: 'competition', title: '🏆 Competições', hint: 'Ligas ou taças que usas com frequência.', placeholder: 'Liga Portugal' },
+const LIST_SECTIONS: { kind: ListKind; icon: IconName; title: string; hint: string; placeholder: string }[] = [
+  { kind: 'bookmaker', icon: 'wallet', title: 'Casas de apostas', hint: 'Aparecem como sugestão ao registar uma aposta.', placeholder: 'Nome da casa' },
+  { kind: 'strategy', icon: 'tag', title: 'Estratégias', hint: 'Marca padrões teus e filtra por eles na Banca.', placeholder: 'Favorito em casa' },
+  { kind: 'competition', icon: 'trophy', title: 'Competições', hint: 'Ligas ou taças que usas com frequência.', placeholder: 'Liga Portugal' },
 ];
+
+/** Cabeçalho comum das secções: ícone num quadrado âmbar, título e descrição curta. */
+function Head({ icon, title, hint, right }: { icon: IconName; title: string; hint?: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="flex items-start gap-3">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber/10 text-amber" aria-hidden>
+        <Icon name={icon} className="h-[18px] w-[18px]" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 className="font-bold leading-tight">{title}</h2>
+        {hint && <p className="mt-1 text-sm leading-relaxed text-sub">{hint}</p>}
+      </div>
+      {right}
+    </div>
+  );
+}
+
+function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <section className={`card min-w-0 space-y-4 p-5 ${className}`}>{children}</section>;
+}
+
+/** Título de grupo (Preferências, Conta e pagamentos…). */
+function Group({ children }: { children: ReactNode }) {
+  return <h2 className="eyebrow !mt-8 first:!mt-0">{children}</h2>;
+}
 
 export default function Settings() {
   const { session, signOut } = useAuth();
   const { profile, saveProfile, lists, addListItem, deleteListItem, reload } = useData();
-  const [billingErr, setBillingErr] = useState<string | null>(null);
   const [form, setForm] = useState({
     nickname: profile?.nickname ?? '',
     favorite_team: profile?.favorite_team ?? '',
@@ -39,23 +65,27 @@ export default function Settings() {
 
   return (
     <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
-      <h1 className="flex items-center gap-2 text-2xl font-extrabold">
-        Definições
-        <TutorialButton />
-      </h1>
+      <div className="flex items-start justify-between gap-3">
+        <h1 className="flex items-center gap-2 text-2xl font-extrabold">
+          Definições
+          <TutorialButton />
+        </h1>
+        <ThemeMenu className="hidden lg:block" />
+      </div>
 
-      <section className="card space-y-4 p-5">
-        <h2 className="font-bold">👤 Perfil</h2>
-        <p className="text-sm text-sub">{session?.user.email}</p>
-        <label className="block">
-          <span className="label">Nickname</span>
-          <input className="input" value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
-        </label>
-        <LeagueTeamSelect
-          league={form.favorite_league}
-          team={form.favorite_team}
-          onChange={(favorite_league, favorite_team) => setForm({ ...form, favorite_league, favorite_team })}
-        />
+      <Card>
+        <Head icon="user" title="Perfil" hint={session?.user.email} />
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <label className="block">
+            <span className="label">Nickname</span>
+            <input className="input" value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
+          </label>
+          <LeagueTeamSelect
+            league={form.favorite_league}
+            team={form.favorite_team}
+            onChange={(favorite_league, favorite_team) => setForm({ ...form, favorite_league, favorite_team })}
+          />
+        </div>
         <div className="flex items-center gap-3">
           <button
             className="btn-primary"
@@ -70,121 +100,90 @@ export default function Settings() {
           >
             Guardar
           </button>
-          {msg && <span className="text-sm text-sub">{msg}</span>}
+          {msg && (
+            <span className="text-sm text-sub" role="status">
+              {msg}
+            </span>
+          )}
         </div>
-      </section>
+      </Card>
 
       <FavoritesManager />
 
-      <section className="card space-y-3 p-5">
-        <h2 className="font-bold">🌍 Banca pública</h2>
-        <p className="text-sm text-sub">
-          Quando ativa, o teu nickname, ROI, lucro em % e acerto aparecem na Comunidade. Os valores em euros nunca são mostrados.
-        </p>
-        <Toggle on={profile.is_public} onChange={(v) => saveProfile({ is_public: v })} label={profile.is_public ? 'Ativa' : 'Desativada'} />
-      </section>
+      <Group>Preferências</Group>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Card>
+          <Head icon="globe" title="Banca pública" hint="Quando ativa, o teu nickname, ROI, lucro em % e acerto aparecem na Comunidade. Os valores em euros nunca são mostrados." />
+          <Toggle on={profile.is_public} onChange={(v) => saveProfile({ is_public: v })} label={profile.is_public ? 'Ativa' : 'Desativada'} />
+        </Card>
 
-      <section className="card space-y-3 p-5">
-        <h2 className="font-bold">🎯 Casa das odds</h2>
-        <p className="text-sm text-sub">As odds das Value Bets, Previsões e detalhe do jogo vêm sempre desta casa.</p>
-        <select
-          className="input w-auto min-w-[220px]"
-          aria-label="Casa das odds"
-          value={profile.odds_bookmaker ?? DEFAULT_BOOKMAKER}
-          onChange={(e) => void saveProfile({ odds_bookmaker: Number(e.target.value) })}
-        >
-          <optgroup label="Disponíveis em Portugal">
-            {BOOKMAKERS.filter((b) => b.pt).map((b) => (
-              <option key={b.id} value={b.id}>{b.name}</option>
-            ))}
-          </optgroup>
-          <optgroup label="Outras casas">
-            {BOOKMAKERS.filter((b) => !b.pt).map((b) => (
-              <option key={b.id} value={b.id}>{b.name}</option>
-            ))}
-          </optgroup>
-        </select>
-      </section>
+        <Card>
+          <Head icon="target" title="Casa das odds" hint="As odds das Value Bets, Previsões e detalhe do jogo vêm sempre desta casa." />
+          <select
+            className="input w-full sm:w-auto sm:min-w-[220px]"
+            aria-label="Casa das odds"
+            value={profile.odds_bookmaker ?? DEFAULT_BOOKMAKER}
+            onChange={(e) => void saveProfile({ odds_bookmaker: Number(e.target.value) })}
+          >
+            <optgroup label="Disponíveis em Portugal">
+              {BOOKMAKERS.filter((b) => b.pt).map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Outras casas">
+              {BOOKMAKERS.filter((b) => !b.pt).map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </Card>
 
-      <section className="card space-y-3 p-5">
-        <h2 className="font-bold">💶 Mostrar valores em</h2>
-        <p className="text-sm text-sub">Tudo continua guardado em euros; isto só muda o que vês no ecrã.</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <button className={`chip ${profile.display_mode === 'eur' ? 'chip-on' : ''}`} onClick={() => saveProfile({ display_mode: 'eur' })}>
-            € Euros
-          </button>
-          <button className={`chip ${profile.display_mode === 'units' ? 'chip-on' : ''}`} onClick={() => saveProfile({ display_mode: 'units' })}>
-            Unidades
-          </button>
-          {profile.display_mode === 'units' && (
-            <label className="ml-2 flex items-center gap-2 text-sm text-sub">
-              1 unidade =
-              <input
-                className="input nums w-24"
-                inputMode="decimal"
-                defaultValue={profile.unit_value}
-                onBlur={(e) => {
-                  const v = Number(e.target.value.replace(',', '.'));
-                  if (v > 0) void saveProfile({ unit_value: v });
-                }}
-              />
-              €
-            </label>
-          )}
-        </div>
-      </section>
-
-      <ThemeSection />
-
-      <section className="card space-y-3 p-5">
-        <h2 className="font-bold">⭐ Subscrição</h2>
-        {isPro(profile) ? (
-          <>
-            <p className="text-sm text-sub">
-              Plano <b className="text-fg">{PLAN_NAME[planOf(profile)!]}</b>
-              {!profile.pro_plan ? (
-                <> ativo até <b className="text-fg">{fmtLong(profile.pro_until!)}</b>.</>
-              ) : profile.pro_cancel_at ? (
-                <>
-                  : subscrição cancelada, sem mais cobranças. Acesso até <b className="text-fg">{fmtLong(profile.pro_cancel_at)}</b>.
-                </>
-              ) : (
-                <>
-                  : mensalidade com renovação automática. A próxima cobrança é a <b className="text-fg">{fmtLong(profile.pro_until!)}</b> e repete-se todos os meses no
-                  método de pagamento guardado, até cancelares.
-                </>
-              )}
-            </p>
-            {canPurchase && profile.stripe_customer_id && (
-              <div>
-                <button className="btn-ghost min-h-[44px]" onClick={async () => setBillingErr(await openBilling({ action: 'portal' }))}>
-                  {profile.pro_cancel_at ? 'Retomar ou gerir subscrição' : 'Gerir subscrição'}
-                </button>
-                <p className="mt-1.5 text-xs text-dim">Cancelar, mudar de plano, trocar o cartão ou ver faturas.</p>
-              </div>
+        <Card>
+          <Head icon="coins" title="Mostrar valores em" hint="Tudo continua guardado em euros; isto só muda o que vês no ecrã." />
+          <div className="flex flex-wrap items-center gap-2">
+            <button className={`chip ${profile.display_mode === 'eur' ? 'chip-on' : ''}`} aria-pressed={profile.display_mode === 'eur'} onClick={() => saveProfile({ display_mode: 'eur' })}>
+              € Euros
+            </button>
+            <button className={`chip ${profile.display_mode === 'units' ? 'chip-on' : ''}`} aria-pressed={profile.display_mode === 'units'} onClick={() => saveProfile({ display_mode: 'units' })}>
+              Unidades
+            </button>
+            {profile.display_mode === 'units' && (
+              <label className="ml-1 flex items-center gap-2 text-sm text-sub">
+                1 unidade =
+                <input
+                  className="input nums w-24"
+                  inputMode="decimal"
+                  defaultValue={profile.unit_value}
+                  onBlur={(e) => {
+                    const v = Number(e.target.value.replace(',', '.'));
+                    if (v > 0) void saveProfile({ unit_value: v });
+                  }}
+                />
+                €
+              </label>
             )}
-          </>
-        ) : (
-          <>
-            <p className="text-sm text-sub">
-              Plano gratuito. O PRO desbloqueia o Diagnóstico e o Construtor de Múltiplas, o MASTER junta os Bots ao vivo e o ELITE tem tudo, incluindo Previsões, Value Bets, Planeamento e Planeamento Live
-              {canPurchase && ', com mensalidade cobrada automaticamente todos os meses (cancela quando quiseres)'}.
-            </p>
-            {canPurchase && (
-              <Link to="/pro" className="btn-primary">
-                Ver planos
-              </Link>
-            )}
-          </>
-        )}
-        {billingErr && <p className="text-sm text-loss">{billingErr}</p>}
-      </section>
+          </div>
+        </Card>
 
-      <section className="card space-y-3 p-5">
-        <h2 className="font-bold">✈️ Telegram</h2>
-        {profile.telegram_chat_id ? (
-          <>
-            <p className="text-sm text-sub">Ligado. Os teus alertas chegam ao Telegram.</p>
+        <ThemeSection />
+      </div>
+
+      <Group>Conta e notificações</Group>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <SubscriptionSection />
+
+        <Card>
+          <Head
+            icon="send"
+            title="Telegram"
+            hint={profile.telegram_chat_id ? 'Ligado. Os teus alertas chegam ao Telegram.' : BOT ? 'Abre o bot e carrega em “Iniciar”. Depois volta aqui e carrega em “Já liguei”.' : 'O bot de Telegram ainda não está configurado.'}
+            right={profile.telegram_chat_id ? <span className="shrink-0 rounded-full bg-win/10 px-2 py-0.5 text-xs font-semibold text-win">Ligado</span> : undefined}
+          />
+          {profile.telegram_chat_id ? (
             <button
               className="btn-ghost text-loss"
               onClick={async () => {
@@ -194,41 +193,43 @@ export default function Settings() {
             >
               Desligar
             </button>
-          </>
-        ) : BOT ? (
-          <>
-            <p className="text-sm text-sub">Abre o bot e carrega em “Iniciar”. Depois volta aqui e carrega em “Já liguei”.</p>
-            <div className="flex flex-wrap gap-2">
-              <a className="btn-primary" href={`https://t.me/${BOT}?start=${profile.telegram_link_code}`} target="_blank" rel="noreferrer">
-                Abrir @{BOT}
-              </a>
-              <button className="btn-ghost" onClick={() => reload()}>
-                Já liguei
-              </button>
-            </div>
-          </>
-        ) : (
-          <p className="text-sm text-sub">O bot de Telegram ainda não está configurado.</p>
-        )}
-      </section>
+          ) : (
+            BOT && (
+              <div className="flex flex-wrap gap-2">
+                <a className="btn-primary" href={`https://t.me/${BOT}?start=${profile.telegram_link_code}`} target="_blank" rel="noreferrer">
+                  Abrir @{BOT}
+                </a>
+                <button className="btn-ghost" onClick={() => reload()}>
+                  Já liguei
+                </button>
+              </div>
+            )
+          )}
+        </Card>
+      </div>
 
-      {LIST_SECTIONS.map((s) => (
-        <ListSection
-          key={s.kind}
-          {...s}
-          items={lists.filter((l) => l.kind === s.kind)}
-          onAdd={(name) => addListItem(s.kind, name)}
-          onDelete={deleteListItem}
-        />
-      ))}
+      <Group>Sugestões ao registar apostas</Group>
+      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+        {LIST_SECTIONS.map((s) => (
+          <ListSection
+            key={s.kind}
+            {...s}
+            items={lists.filter((l) => l.kind === s.kind)}
+            onAdd={(name) => addListItem(s.kind, name)}
+            onDelete={deleteListItem}
+          />
+        ))}
+      </div>
 
       <MarketsSection />
 
       {!isNative && <InstallApp />}
 
+      <Group>Zona de perigo</Group>
       <DeleteAccount />
 
       <button onClick={signOut} className="btn-ghost w-full text-loss">
+        <Icon name="logout" className="mr-2 inline h-4 w-4" />
         Terminar sessão
       </button>
       <p className="text-center text-xs text-dim">
@@ -240,7 +241,129 @@ export default function Settings() {
   );
 }
 
+/** Plano atual, cancelar / retomar a renovação automática e o portal do Stripe (cartão, faturas, mudar de plano). */
+function SubscriptionSection() {
+  const { profile, reload } = useData();
+  const [err, setErr] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!profile) return null;
+  const canManage = canPurchase && !!profile.stripe_customer_id;
+  const recurring = isPro(profile) && !!profile.pro_plan;
+
+  async function renewal(action: 'cancel' | 'resume') {
+    setBusy(true);
+    setErr(null);
+    setOk(null);
+    const e = await setRenewal(action);
+    setBusy(false);
+    if (e) return setErr(e);
+    setConfirm(false);
+    setOk(action === 'cancel' ? 'Renovação cancelada. Não vais ser cobrado outra vez.' : 'Renovação retomada.');
+    await reload();
+  }
+
+  return (
+    <Card>
+      <Head
+        icon="crown"
+        title="Subscrição"
+        right={
+          isPro(profile) ? (
+            <span className="shrink-0 rounded-full bg-amber/15 px-2 py-0.5 text-xs font-bold text-amber">{PLAN_NAME[planOf(profile)!]}</span>
+          ) : (
+            <span className="shrink-0 rounded-full bg-white/[0.06] px-2 py-0.5 text-xs font-semibold text-sub">Grátis</span>
+          )
+        }
+      />
+      {isPro(profile) ? (
+        <>
+          <p className="text-sm leading-relaxed text-sub">
+            Plano <b className="text-fg">{PLAN_NAME[planOf(profile)!]}</b>
+            {!profile.pro_plan ? (
+              <>
+                {' '}
+                ativo até <b className="text-fg">{fmtLong(profile.pro_until!)}</b>.
+              </>
+            ) : profile.pro_cancel_at ? (
+              <>
+                : renovação cancelada, sem mais cobranças. Acesso até <b className="text-fg">{fmtLong(profile.pro_cancel_at)}</b>.
+              </>
+            ) : (
+              <>
+                : renova sozinho todos os meses. A próxima cobrança é a <b className="text-fg">{fmtLong(profile.pro_until!)}</b>, no método de pagamento guardado.
+              </>
+            )}
+          </p>
+
+          {canManage && recurring && confirm && (
+            <div className="space-y-3 rounded-xl border border-loss/30 bg-loss/[0.06] p-4" role="alertdialog" aria-labelledby="cancel-title" aria-describedby="cancel-desc">
+              <p id="cancel-title" className="font-semibold">
+                Cancelar a renovação?
+              </p>
+              <p id="cancel-desc" className="text-sm text-sub">
+                Não há mais cobranças. Mantens o {PLAN_NAME[planOf(profile)!]} até <b className="text-fg">{fmtLong(profile.pro_until!)}</b> e podes retomar antes dessa data.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button className="btn-danger min-h-[44px] disabled:opacity-50" disabled={busy} onClick={() => renewal('cancel')}>
+                  {busy ? 'A cancelar…' : 'Sim, cancelar'}
+                </button>
+                <button className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => setConfirm(false)}>
+                  Manter subscrição
+                </button>
+              </div>
+            </div>
+          )}
+
+          {canManage && (
+            <div className="flex flex-wrap gap-2">
+              {recurring && !profile.pro_cancel_at && !confirm && (
+                <button className="btn-ghost min-h-[44px] text-loss" onClick={() => setConfirm(true)}>
+                  Cancelar subscrição
+                </button>
+              )}
+              {recurring && profile.pro_cancel_at && (
+                <button className="btn-primary min-h-[44px] disabled:opacity-50" disabled={busy} onClick={() => renewal('resume')}>
+                  {busy ? 'A retomar…' : 'Retomar renovação'}
+                </button>
+              )}
+              <button className="btn-ghost min-h-[44px]" onClick={async () => setErr(await openBilling({ action: 'portal' }))}>
+                Gerir pagamento
+              </button>
+            </div>
+          )}
+          {canManage && <p className="text-xs text-dim">Em “Gerir pagamento” mudas de plano, trocas o cartão ou vês as faturas.</p>}
+        </>
+      ) : (
+        <>
+          <p className="text-sm leading-relaxed text-sub">
+            O PRO desbloqueia o Diagnóstico e o Construtor de Múltiplas, o MASTER junta os Bots ao vivo e o ELITE tem tudo, incluindo Previsões, Value Bets, Planeamento e Planeamento Live
+            {canPurchase && ', com mensalidade cobrada automaticamente todos os meses (cancela quando quiseres)'}.
+          </p>
+          {canPurchase && (
+            <Link to="/pro" className="btn-primary self-start">
+              Ver planos
+            </Link>
+          )}
+        </>
+      )}
+      {ok && (
+        <p className="text-sm text-win" role="status">
+          {ok}
+        </p>
+      )}
+      {err && (
+        <p className="text-sm text-loss" role="alert">
+          {err}
+        </p>
+      )}
+    </Card>
+  );
+}
+
 function ListSection({
+  icon,
   title,
   hint,
   placeholder,
@@ -248,6 +371,7 @@ function ListSection({
   onAdd,
   onDelete,
 }: {
+  icon: IconName;
   title: string;
   hint: string;
   placeholder: string;
@@ -257,21 +381,23 @@ function ListSection({
 }) {
   const [name, setName] = useState('');
   return (
-    <section className="card space-y-3 p-5">
-      <h2 className="font-bold">{title}</h2>
-      <p className="text-sm text-sub">{hint}</p>
+    <Card>
+      <Head icon={icon} title={title} hint={hint} />
       <form
         className="flex gap-2"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (!name.trim()) return;
           await onAdd(name);
           setName('');
         }}
       >
-        <input className="input" placeholder={placeholder} value={name} onChange={(e) => setName(e.target.value)} />
-        <button className="btn-ghost">Adicionar</button>
+        <input className="input min-w-0" placeholder={placeholder} value={name} onChange={(e) => setName(e.target.value)} aria-label={`Adicionar a ${title}`} />
+        <button className="btn-ghost shrink-0" aria-label={`Adicionar a ${title}`}>
+          <Icon name="plus" className="h-4 w-4" />
+        </button>
       </form>
-      {items.length > 0 && (
+      {items.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
           {items.map((i) => (
             <span key={i.id} className="chip flex items-center gap-1.5">
@@ -282,19 +408,21 @@ function ListSection({
             </span>
           ))}
         </div>
+      ) : (
+        <p className="text-xs text-dim">Ainda vazio.</p>
       )}
-    </section>
+    </Card>
   );
 }
+
 
 /** Tema sazonal: só decoração, guardado neste dispositivo. */
 function ThemeSection() {
   const [choice, active, setTheme] = useTheme();
   const cur = THEMES.find((t) => t.value === choice);
   return (
-    <section className="card space-y-3 p-5">
-      <h2 className="font-bold">🎨 Tema</h2>
-      <p className="text-sm text-sub">Decoração sazonal. Não tapa nada nem bloqueia cliques; fica guardado neste dispositivo.</p>
+    <Card>
+      <Head icon="sparkles" title="Tema" hint="Decoração sazonal. Não tapa nada nem bloqueia cliques; fica guardado neste dispositivo." />
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Tema">
         {THEMES.map((t) => (
           <button
@@ -314,7 +442,7 @@ function ThemeSection() {
           {choice === 'auto' && ` · Agora: ${active === 'none' ? 'sem tema' : THEMES.find((t) => t.value === active)?.label}`}
         </p>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -351,13 +479,12 @@ function MarketsSection() {
   }
 
   return (
-    <section className="card space-y-4 p-5">
-      <div>
-        <h2 className="font-bold">🎯 Mercados</h2>
-        <p className="mt-1 text-sm text-sub">
-          Aparecem como sugestão ao registar uma aposta. Os que escreves numa aposta ficam guardados aqui. Tira os predefinidos que não usas para ficares só com os teus.
-        </p>
-      </div>
+    <Card>
+      <Head
+        icon="list"
+        title="Mercados"
+        hint="Os que escreves numa aposta ficam guardados aqui. Tira os predefinidos que não usas para ficares só com os teus."
+      />
       <form
         className="flex gap-2"
         onSubmit={async (e) => {
@@ -430,6 +557,6 @@ function MarketsSection() {
         </div>
         {err && <p className="mt-2 text-sm text-loss">{err}</p>}
       </div>
-    </section>
+    </Card>
   );
 }

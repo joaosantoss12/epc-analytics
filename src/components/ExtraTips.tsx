@@ -303,6 +303,7 @@ export function ExtraTips({
   bookOdds,
   book,
   onPlayers,
+  onLive,
   view,
 }: {
   f: Fixture;
@@ -322,6 +323,8 @@ export function ExtraTips({
   /** Nome da casa das odds de pré-jogo. */
   book: string;
   onPlayers?: (tips: PlayerTip[]) => void;
+  /** Todos os mercados ao vivo avaliados agora (para o "Top 5 agora" do Resumo). */
+  onLive?: (bets: LiveBet[]) => void;
   /**
    * Que secção mostrar: golo até ao minuto + mercados ao vivo, ou marcadores + amarelos. null = nenhuma
    * (continua montado: regista no histórico e mantém as odds ao vivo sem pedidos repetidos ao mudar de separador).
@@ -680,6 +683,12 @@ export function ExtraTips({
     ]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerSig, ready.scorer, ready.yellow]);
+  const liveAll = lm?.all ?? [];
+  const liveAllSig = liveAll.map((b) => `${b.key}:${b.q.toFixed(3)}:${b.odd ?? ''}:${b.conf}`).join('|');
+  useEffect(() => {
+    onLive?.(liveAll);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveAllSig]);
   const match = `${f.teams.home.name} vs ${f.teams.away.name}`;
   const add = (market: string, q: number, odd?: number, single?: boolean) => addBet({ match, market, odd: odd ?? +fairOdd(q).toFixed(2), competition }, single);
   const hardBox = (pick: PickCand | undefined, bookName: string, note: string, empty: string) =>

@@ -5,7 +5,7 @@ import { odd as fmtOdd, plainPct } from '../lib/format';
 import { buildModel, expectedGoals, fairOdd, h2hAdjust, MARKET_LABEL, predict, prob, proven, type Backtest } from '../lib/poisson';
 import { asianFair, assess, devig, shareBetween, type Tier } from '../lib/engine';
 import { fixtureOdds, marketOdds, useBookmaker } from '../lib/odds';
-import { liveOddsMap, type LiveOdds } from '../lib/live';
+import { liveOddsMap, type LiveBet, type LiveOdds } from '../lib/live';
 import { fmStatistics, fotmobMatch, withFotmob, type FmMatch } from '../lib/fotmob';
 import { addBet } from '../lib/slip';
 import { setScreenFixture } from '../lib/chat';
@@ -106,6 +106,8 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
   const prefs = useTipPrefs();
   // Marcadores e amarelos (vêm das tips extra) para a aposta hardcore.
   const [players, setPlayers] = useState<PlayerTip[] | null>(null);
+  // Mercados ao vivo avaliados agora (vêm do separador Ao vivo, sempre montado): o "Top 5 agora".
+  const [liveBets, setLiveBets] = useState<LiveBet[] | null>(null);
   const [ptab, setPtab] = useState<PredTab>(isLive(base) ? 'Ao vivo' : 'Resumo');
   // Separadores pesados da Previsão só se montam na primeira visita (depois ficam, escondidos).
   const opened = useRef(new Set<PredTab>());
@@ -353,6 +355,9 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
               bt={m?.backtest}
               book={bookLabel}
               started={started}
+              liveNow={liveNow}
+              liveBets={liveBets}
+              fixtureId={f.fixture.id}
               oddsLoading={odds.loading}
               onAdd={(p, odd, single) => addBet({ match, market: /^(sc|yc)-/.test(p.key) ? p.full : marketLabel(p.key), odd, competition: meta.label }, single)}
               logAs={started ? undefined : f}
@@ -401,6 +406,7 @@ export function FixtureModal({ base, onClose }: { base: Fixture; onClose: () => 
               bookOdds={bo}
               book={bookLabel}
               onPlayers={setPlayers}
+              onLive={setLiveBets}
               view={ptab === 'Ao vivo' ? 'live' : ptab === 'Jogadores' ? 'players' : null}
             />
           )}
@@ -811,6 +817,31 @@ type TopPick = PickCand;
 /** Apostas no Top do Resumo; só a primeira (Previsão #1) entra no histórico. */
 const TOP_N = 5;
 
+/**
+ * O Top 5 pré-jogo tal como se viu antes do apito (neste dispositivo). Depois do início as casas tiram parte das odds de
+ * pré-jogo e chegam dados novos (árbitro, onzes), por isso recalcular mudaria a lista: mostra-se a guardada.
+ */
+const PRE5_KEY = 'stakely:pre5';
+type Pre5 = Record<string, { at: number; picks: TopPick[] }>;
+function loadPre5(): Pre5 {
+  try {
+    return JSON.parse(localStorage.getItem(PRE5_KEY) ?? '{}') as Pre5;
+  } catch {
+    return {};
+  }
+}
+function savePre5(id: number, picks: TopPick[]) {
+  try {
+    const all = loadPre5();
+    all[id] = { at: Date.now(), picks: picks.map(({ key, label, full, q, odd, model, market, conf, tier, kelly, ev, logo, group }) => ({ key, label, full, q, odd, model, market, conf, tier, kelly, ev, logo, group })) };
+    // Só os 300 jogos mais recentes.
+    const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 300);
+    localStorage.setItem(PRE5_KEY, JSON.stringify(Object.fromEntries(keep)));
+  } catch {
+    /* sem armazenamento */
+  }
+}
+
 function TopPicks({
   rows,
   players,
@@ -818,6 +849,10 @@ function TopPicks({
   bt,
   book,
   oddsLoading,
+  started,
+  liveNow,
+  liveBets,
+  fixtureId,
   onAdd,
   logAs,
 }: {
@@ -828,6 +863,11 @@ function TopPicks({
   bt?: Backtest | null;
   book: string;
   started: boolean;
+  /** Jogo a decorrer: aparece o filtro "Pré-jogo / Agora". */
+  liveNow: boolean;
+  /** Mercados ao vivo avaliados agora (null = ainda a carregar). */
+  liveBets: LiveBet[] | null;
+  fixtureId: number;
   oddsLoading: boolean;
   onAdd: (p: TopPick, odd: number, single?: boolean) => void;
   /** Antes do apito: guarda a Previsão #1 (e a hardcore) no histórico do jogo. */
@@ -835,8 +875,30 @@ function TopPicks({
 }) {
   const markets = rows.filter((r) => !r.blocked).map(withEv);
   // Sem value bets no painel do jogo: o motor escolhe pela probabilidade comprovada (a página Value Bets é à parte).
-  const top = picksFrom(markets, prefs, MAX_Q, false, bt, TOP_N);
+  const calc = picksFrom(markets, prefs, MAX_Q, false, bt, TOP_N);
+  // Antes do apito guarda-se a lista; depois mostra-se a guardada (se este dispositivo a viu).
+  const [saved] = useState(() => (started ? (loadPre5()[fixtureId]?.picks ?? null) : null));
+  const calcSig = calc.map((x) => `${x.key}:${x.q.toFixed(3)}:${x.odd ?? ''}`).join('|');
+  useEffect(() => {
+    if (!started && !oddsLoading && calc.length) savePre5(fixtureId, calc);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fixtureId, started, oddsLoading, calcSig]);
+  const top = saved?.length ? saved : calc;
   const best = top[0] as TopPick | undefined;
+  const [view, setView] = useState<'pre' | 'now'>(liveNow ? 'now' : 'pre');
+  // Top 5 agora: modelo ao vivo (resultado, minuto, ritmo) com as odds ao vivo, pelas mesmas definições. Uma por mercado.
+  const nowTop = useMemo(
+    () =>
+      picksFrom(
+        (liveBets ?? []).map((b) => withEv({ key: b.key, label: b.label, full: b.label, q: b.q, odd: b.odd ?? undefined, model: b.model, market: b.market, conf: b.conf, tier: b.tier, kelly: b.kelly, logo: b.logo, group: b.group })),
+        prefs,
+        MAX_Q,
+        false,
+        null,
+        TOP_N,
+      ),
+    [liveBets, prefs],
+  );
   const hl = hardcoreLimits(prefs);
   const hard = prefs.hardcore
     ? pickFrom(
@@ -875,11 +937,65 @@ function TopPicks({
         ? `Odd alta com ${plainPct(hard.q * 100)} de hipótese e ${plainPct(hard.ev * 100)} acima do justo.`
         : `Odd alta com ${plainPct(hard.q * 100)} de hipótese${hard.ev == null ? ' (sem odd da casa: compara com a justa)' : ''}.`;
 
+  const filterChips = liveNow && (
+    <div className="mb-2 flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Top 5">
+      {(
+        [
+          ['pre', `Top ${TOP_N} pré-jogo`],
+          ['now', `Top ${TOP_N} agora`],
+        ] as const
+      ).map(([v, l]) => (
+        <button key={v} type="button" role="radio" aria-checked={view === v} className={`chip ${view === v ? 'chip-on' : ''}`} onClick={() => setView(v)}>
+          {v === 'now' && <span className="mr-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-loss motion-reduce:animate-none" aria-hidden />}
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (liveNow && view === 'now')
+    return (
+      <div className="space-y-3">
+        <div>
+          {filterChips}
+          {liveBets == null ? (
+            <Filtered>A ler o jogo ao vivo…</Filtered>
+          ) : nowTop.length ? (
+            <>
+              <PickBox kind="likely" pick={nowTop[0]} book={nowTop[0].odd ? 'Ao vivo' : book} onAdd={onAdd} note="Com o resultado, o minuto e o ritmo do jogo agora, e as odds ao vivo quando a casa as tem. Muda com o jogo." />
+              {nowTop.length > 1 && (
+                <ol className="mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-white/[0.02]" aria-label={`Apostas 2 a ${nowTop.length}`}>
+                  {nowTop.slice(1).map((p, i) => (
+                    <PickRow key={p.key} rank={i + 2} pick={p} book={p.odd ? 'Ao vivo' : book} onAdd={onAdd} />
+                  ))}
+                </ol>
+              )}
+              <p className="mt-1.5 text-[11px] leading-snug text-dim">
+                {nowTop.length < TOP_N
+                  ? `Só ${nowTop.length === 1 ? '1 mercado passa' : `${nowTop.length} mercados passam`} as definições (${filters}).`
+                  : 'Uma linha por mercado. Atualiza a cada minuto.'}{' '}
+                Sem odd ao vivo, a odd mostrada é a justa.
+              </p>
+            </>
+          ) : (
+            <Filtered>Agora nenhum mercado ao vivo passa as definições ({filters}). Baixa a odd ou a probabilidade mínima.</Filtered>
+          )}
+        </div>
+      </div>
+    );
+
   return (
     <div className="space-y-3">
       <div>
-        <p className="eyebrow mb-2">Top {TOP_N} pré-jogo</p>
-                {best ? (
+        {filterChips || <p className="eyebrow mb-2">Top {TOP_N} pré-jogo</p>}
+        {started && (
+          <p className="mb-2 text-[11px] leading-snug text-dim">
+            {saved?.length
+              ? 'Tal como estava antes do apito (guardado neste dispositivo).'
+              : 'Não foi aberto antes do apito neste dispositivo: recalculado com o modelo de pré-jogo. Pode diferir do original, porque as casas tiram parte das odds de pré-jogo depois do início.'}
+          </p>
+        )}
+        {best ? (
           <>
             <PickBox kind="likely" pick={best} book={book} onAdd={onAdd} note={note} proof={proven(bt, best.key, best.q)} />
             {top.length > 1 && (

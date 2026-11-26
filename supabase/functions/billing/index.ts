@@ -3,6 +3,8 @@
 // { action: 'checkout', plan, period } → URL do Stripe Checkout (quem já tem subscrição vai para o portal, a mudar de plano)
 // { action: 'portal' }         → URL do portal (cancelar, mudar de plano, cartão, faturas)
 // { action: 'sync' }           → acerta o perfil com o Stripe já (ao voltar do checkout, sem esperar pelo webhook)
+// { action: 'cancel' }         → deixa de renovar (o acesso fica até ao fim do período pago)
+// { action: 'resume' }         → volta a renovar (antes de o período acabar)
 import { admin, cors, json } from '../_shared/apifootball.ts';
 import { authUser } from '../_shared/auth.ts';
 import { age, read, write } from '../_shared/cache.ts';
@@ -53,6 +55,20 @@ Deno.serve(async (req) => {
       if (!customer) return json({ plan: null });
       const g = await syncCustomer(admin, customer, user.id);
       return json({ plan: g?.pro_plan ?? null, until: g?.pro_until ?? null });
+    }
+
+    // Cancelar / retomar a renovação automática, sem passar pelo portal. Nunca corta o acesso já pago.
+    if (action === 'cancel' || action === 'resume') {
+      if (!customer) return json({ error: 'Não tens nenhuma subscrição ativa.' }, 400);
+      const subs = await stripe<{ data: Sub[] }>('GET', `subscriptions?customer=${encodeURIComponent(customer)}&status=all&limit=30`);
+      const live = subs.data.filter((s) => isStakely(s) && ['active', 'trialing', 'past_due'].includes(s.status));
+      if (!live.length) return json({ error: 'Não tens nenhuma subscrição ativa.' }, 400);
+      for (const s of live) {
+        if (action === 'cancel' && !s.cancel_at_period_end && !s.cancel_at) await stripe('POST', `subscriptions/${s.id}`, { cancel_at_period_end: 'true' });
+        if (action === 'resume' && (s.cancel_at_period_end || s.cancel_at)) await stripe('POST', `subscriptions/${s.id}`, s.cancel_at_period_end ? { cancel_at_period_end: 'false' } : { cancel_at: '' });
+      }
+      const g = await syncCustomer(admin, customer, user.id);
+      return json({ ok: true, plan: g?.pro_plan ?? null, until: g?.pro_until ?? null });
     }
 
     // Cliente Stripe: um por utilizador (se o guardado já não existir, cria outro).

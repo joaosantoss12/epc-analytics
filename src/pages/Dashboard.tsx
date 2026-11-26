@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Figure, shot, Steps, type Shot } from '../components/Guide';
 import { PAGES } from '../components/pageGuides';
 import { Icon, type IconName } from '../components/Icon';
+import { ThemeMenu } from '../components/ThemeMenu';
 import { useData } from '../context/DataContext';
 import { canPurchase } from '../lib/native';
 import { isPro } from '../lib/types';
@@ -107,6 +108,7 @@ export default function Dashboard() {
           height={320}
           className="pointer-events-none absolute right-6 top-1/2 hidden h-40 w-auto -translate-y-1/2 drop-shadow-[0_10px_40px_rgba(245,179,0,0.25)] md:block lg:right-10 lg:h-48"
         />
+        <ThemeMenu className="!absolute right-3 top-3 z-10 hidden lg:block" />
         <div className="relative md:pr-48 lg:pr-60">
           <img src="/epc-logo.png" alt="" width={366} height={320} className="mb-4 h-16 w-auto md:hidden" />
           <p className="text-xs font-bold uppercase tracking-widest text-amber">Uma ferramenta da EPC</p>

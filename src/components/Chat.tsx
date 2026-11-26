@@ -1007,7 +1007,7 @@ function Composer({ canWrite, known }: { canWrite: boolean; known: string[] }) {
               void send();
             }
           }}
-          placeholder="Escreve uma mensagem… (@ para mencionar)"
+          placeholder="@ para mencionar"
           className="input max-h-32 min-h-[44px] flex-1 resize-none py-2.5 text-base sm:text-sm"
         />
         <button type="submit" disabled={!text.trim() || busy} aria-label="Enviar" className="btn-primary grid h-11 w-11 shrink-0 place-items-center p-0">

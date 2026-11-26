@@ -12,6 +12,7 @@ import { Logo } from "./Logo";
 import { Crest } from "./LogoSelect";
 import { Ticker } from "./Ticker";
 import { Seasonal } from "./Seasonal";
+import { ThemeMenu } from "./ThemeMenu";
 import { OtherLinks } from "./OtherLinks";
 import { PaneBridge, SplitView, useDesktop, useSplit } from "./SplitPane";
 import { EMBED } from "../lib/embed";
@@ -361,6 +362,7 @@ function FullLayout() {
         <Logo beta />
         <div className="flex items-center gap-1">
           <InstallButton variant="header" />
+          <ThemeMenu />
           <NavLink
             to="/definicoes"
             className="grid h-11 w-11 place-items-center rounded-xl text-sub hover:bg-white/5 hover:text-fg"
