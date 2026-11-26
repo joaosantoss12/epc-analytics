@@ -1,6 +1,7 @@
 // Painel de admin (só para perfis com is_admin).
 // { action: 'users', q? }                          → utilizadores (pesquisa por email ou nickname; sem q, admins, planos ativos e quem tem análises extra)
-// { action: 'set-user', id, is_admin?, plan?, until?, ai_bonus? } → dá/tira admin, planos e análises IA extra por dia
+// { action: 'set-user', id, is_admin?, plan?, until?, ai_bonus?, ai_add? } → dá/tira admin, planos e análises IA extra
+//   (saldo que não renova: ai_add soma já ao saldo, ai_bonus fixa-o; gastam-se depois das do plano do dia)
 // { action: 'prices' }                             → preços em vigor (sem cache)
 // { action: 'set-price', plan, period, eur, was? }    → novo preço no Stripe (eur null = tira de venda)
 // { action: 'premium' }                           → apostas premium (últimas 60, com nº de compras) e o preço
@@ -72,6 +73,12 @@ Deno.serve(async (req) => {
         const n = Number(body.ai_bonus);
         if (!Number.isInteger(n) || n < 0 || n > 1000) return json({ error: 'Análises extra: um número de 0 a 1000.' }, 400);
         patch.ai_bonus = n;
+      }
+      if ('ai_add' in body) {
+        const n = Number(body.ai_add);
+        if (!Number.isInteger(n) || n < 1 || n > 1000) return json({ error: 'Análises a adicionar: um número de 1 a 1000.' }, 400);
+        const { data: cur } = await admin.from('profiles').select('ai_bonus').eq('id', id).maybeSingle();
+        patch.ai_bonus = Math.min(1000, (Number(cur?.ai_bonus) || 0) + n);
       }
       if (!Object.keys(patch).length) return json({ error: 'Nada para mudar.' }, 400);
       const { data, error } = await admin.from('profiles').update(patch).eq('id', id).select(FIELDS).single();

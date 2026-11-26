@@ -785,23 +785,21 @@ export function ExtraTips({
           onAdd={(o, single) => add(o.full, o.q, o.odd ?? undefined, single)}
         />
       )}
-      {c && lm && live && force && forcePool.size > 0 && (
+      {c && lm && live && (
         <AiPanel
-          key={`${id}:${force}`}
-          mode="force"
+          key={id}
+          mode="live"
           fixture={id}
-          market={force}
-          marketLabel={forceLabel}
           stamp={String(c.minute)}
           minute={c.minute}
-          pool={forcePool}
-          ask={forceAsk}
-          onAnswer={forceLog}
+          pool={aiPool}
+          ask={aiAsk}
+          onAnswer={aiLog}
           onAdd={(o, single) => add(o.full, o.q, o.odd ?? undefined, single)}
+          focus={force && forcePool.size > 0 ? { market: force, label: forceLabel, pool: forcePool, ask: forceAsk, onAnswer: forceLog } : null}
           className="sm:col-span-2"
         />
       )}
-      {c && lm && live && <AiPanel key={id} mode="live" fixture={id} stamp={String(c.minute)} minute={c.minute} pool={aiPool} ask={aiAsk} onAnswer={aiLog} onAdd={(o, single) => add(o.full, o.q, o.odd ?? undefined, single)} className="sm:col-span-2" />}
     </div>
   );
 }

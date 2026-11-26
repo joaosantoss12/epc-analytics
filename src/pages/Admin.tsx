@@ -183,11 +183,12 @@ function UserRow({ u, onSaved }: { u: AdminUser; onSaved: (u: AdminUser) => void
   const me = profile?.id === u.id;
   const [plan, setPlan] = useState<PaidPlan | ''>(active(u) ? (u.pro_plan ?? 'elite') : '');
   const [until, setUntil] = useState(active(u) && u.pro_until ? u.pro_until.slice(0, 10) : inDays(30));
-  const [bonus, setBonus] = useState(String(u.ai_bonus ?? 0));
+  const [bonus, setBonus] = useState('5');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const bonusN = Number(bonus);
-  const bonusOk = bonus.trim() !== '' && Number.isInteger(bonusN) && bonusN >= 0 && bonusN <= 1000;
+  const bonusOk = bonus.trim() !== '' && Number.isInteger(bonusN) && bonusN >= 1 && bonusN <= 1000;
+  const saldo = u.ai_bonus ?? 0;
 
   async function save(patch: Parameters<typeof adminSetUser>[1], ok: string) {
     setBusy(true);
@@ -247,12 +248,12 @@ function UserRow({ u, onSaved }: { u: AdminUser; onSaved: (u: AdminUser) => void
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-xs text-sub">
-          Análises IA extra por dia
+          Adicionar análises IA
           <input
             className="input nums w-36"
             type="number"
             inputMode="numeric"
-            min={0}
+            min={1}
             max={1000}
             step={1}
             value={bonus}
@@ -261,12 +262,19 @@ function UserRow({ u, onSaved }: { u: AdminUser; onSaved: (u: AdminUser) => void
         </label>
         <button
           className="btn-ghost min-h-[40px]"
-          disabled={busy || !bonusOk || bonusN === (u.ai_bonus ?? 0)}
-          onClick={() => save({ ai_bonus: bonusN }, bonusN ? `+${bonusN} análises por dia.` : 'Sem análises extra.')}
+          disabled={busy || !bonusOk || saldo >= 1000}
+          onClick={() => save({ ai_add: bonusN }, `+${bonusN} ${bonusN === 1 ? 'análise adicionada' : 'análises adicionadas'} agora.`)}
         >
-          <Icon name="sparkles" className="h-4 w-4" /> Guardar análises
+          <Icon name="sparkles" className="h-4 w-4" /> Adicionar agora
         </button>
-        <span className="pb-2.5 text-xs text-dim">Somam ao limite do plano, todos os dias, até mudares.</span>
+        {saldo > 0 && (
+          <button className="btn-ghost min-h-[40px]" disabled={busy} onClick={() => save({ ai_bonus: 0 }, 'Saldo de análises extra a zero.')}>
+            <Icon name="trash" className="h-4 w-4" /> Zerar
+          </button>
+        )}
+        <span className="pb-2.5 text-xs text-dim">
+          Saldo extra: <b className="nums text-fg">{saldo}</b>. Ficam disponíveis já e não renovam: gastam-se depois das análises do plano do dia.
+        </span>
       </div>
       {u.stripe && (
         <p className="flex items-center gap-1.5 text-xs text-dim">

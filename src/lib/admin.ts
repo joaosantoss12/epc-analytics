@@ -28,7 +28,7 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 export const adminUsers = (q: string) => call<{ users: AdminUser[] }>({ action: 'users', q }).then((r) => r.users);
-export const adminSetUser = (id: string, patch: { is_admin?: boolean; plan?: PaidPlan | null; until?: string; ai_bonus?: number }) =>
+export const adminSetUser = (id: string, patch: { is_admin?: boolean; plan?: PaidPlan | null; until?: string; ai_bonus?: number; ai_add?: number }) =>
   call<{ user: AdminUser }>({ action: 'set-user', id, ...patch }).then((r) => r.user);
 export const adminPrices = () => call<{ prices: PlanPrice[] }>({ action: 'prices' }).then((r) => r.prices);
 export const adminSetPrice = (plan: PaidPlan, period: BillingPeriod, eur: number | null, was: number | null) =>

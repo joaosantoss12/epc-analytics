@@ -736,8 +736,10 @@ Deno.serve(async (req) => {
   const uid = user.id;
   const { data: prof } = await admin.from('profiles').select('pro_until, pro_plan, ai_bonus').eq('id', uid).maybeSingle();
   const paid = prof?.pro_until && Date.parse(prof.pro_until) > Date.now() ? PLAN_DAILY[prof.pro_plan ?? 'elite'] ?? 0 : 0;
-  // + as análises extra dadas à mão no painel de admin.
-  const dailyLimit = Math.max(USER_DAILY, paid) + (Number(prof?.ai_bonus) || 0);
+  // As do plano renovam todos os dias; as extra (dadas no painel de admin) são um saldo que só se gasta depois delas.
+  const planLimit = Math.max(USER_DAILY, paid);
+  const bonus = Math.max(0, Number(prof?.ai_bonus) || 0);
+  const leftOf = (used: number) => Math.max(0, planLimit - used) + bonus;
   const usedKey = `ai-usage:${day()}:${uid}`;
   const totalKey = `ai-usage:${day()}`;
   const paidKey = `ai-usage:${day()}:paid`;
@@ -748,7 +750,7 @@ Deno.serve(async (req) => {
   if (body.peek === true) {
     if (!Number.isInteger(fixture)) return json({ error: 'Pedido inválido.' }, 400);
     const [{ data: l }, used] = await Promise.all([admin.from('api_cache').select('data, fetched_at').eq('key', lastKey).maybeSingle(), count(usedKey)]);
-    const left = Math.max(0, dailyLimit - used);
+    const left = leftOf(used);
     const maxAge = mode === 'pre' ? CACHE_S : 15 * 60;
     if (!l || (Date.now() - new Date(l.fetched_at).getTime()) / 1000 >= maxAge) return json({ none: true, left });
     const { by, minute: m, ...saved } = l.data as Saved & { by?: string; minute?: number | null };
@@ -776,13 +778,15 @@ Deno.serve(async (req) => {
   const cacheKey = `ai:${mode}:${fixture}:${await sha(`${snapshot}\n${JSON.stringify(options)}`)}`;
   const { data: hit } = fresh ? { data: null } : await admin.from('api_cache').select('data, fetched_at').eq('key', cacheKey).maybeSingle();
   if (hit && (Date.now() - new Date(hit.fetched_at).getTime()) / 1000 < CACHE_S) {
-    return json({ ...(hit.data as Saved), cached: true, at: hit.fetched_at, left: Math.max(0, dailyLimit - (await count(usedKey))) });
+    return json({ ...(hit.data as Saved), cached: true, at: hit.fetched_at, left: leftOf(await count(usedKey)) });
   }
 
   const [used, total] = await Promise.all([count(usedKey), count(totalKey)]);
-  if (used >= dailyLimit)
-    return json({ error: dailyLimit === 1 ? 'Já usaste a análise com IA de hoje. Amanhã há mais.' : `Chegaste às ${dailyLimit} análises com IA de hoje. Amanhã há mais.`, left: 0 }, 429);
-  if (total >= TOTAL_DAILY) return json({ error: 'A IA atingiu o limite de hoje. Tenta amanhã.', left: dailyLimit - used }, 429);
+  if (used >= planLimit && bonus <= 0)
+    return json({ error: planLimit === 1 ? 'Já usaste a análise com IA de hoje. Amanhã há mais.' : `Chegaste às ${planLimit} análises com IA de hoje. Amanhã há mais.`, left: 0 }, 429);
+  if (total >= TOTAL_DAILY) return json({ error: 'A IA atingiu o limite de hoje. Tenta amanhã.', left: leftOf(used) }, 429);
+  /** Já não há das do plano hoje: esta gasta uma das extra. */
+  const fromBonus = used >= planLimit;
 
   const keys = options.map((o) => o.k);
   const content = contentFor(mode, snapshot, options.map(row).join('\n'));
@@ -831,11 +835,11 @@ Deno.serve(async (req) => {
     await Promise.all([
       admin.from('api_cache').upsert({ key: cacheKey, data: saved, fetched_at: at }),
       admin.from('api_cache').upsert({ key: lastKey, data: { ...saved, by: uid, minute: mode === 'pre' ? null : minute }, fetched_at: at }),
-      setCount(usedKey, used + 1),
+      fromBonus ? admin.from('profiles').update({ ai_bonus: bonus - 1 }).eq('id', uid).gt('ai_bonus', 0) : setCount(usedKey, used + 1),
       setCount(totalKey, total + 1),
       ...(gotPaid ? [setCount(paidKey, paidUsed + 1)] : []),
     ]);
-    return { out: { ...saved, cached: false, at, left: Math.max(0, dailyLimit - used - 1) }, status: 200 };
+    return { out: { ...saved, cached: false, at, left: fromBonus ? planLimit - Math.min(used, planLimit) + bonus - 1 : leftOf(used + 1) }, status: 200 };
   };
 
   if (body.stream !== true) {
