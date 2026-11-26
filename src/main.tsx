@@ -8,7 +8,9 @@ import App from './App.tsx'
 import { initNativeAuth } from './lib/nativeAuth'
 import { registerSW } from './lib/push'
 import { loadLearnedWeights } from './lib/ledger'
+import { applyTheme } from './lib/theme'
 
+applyTheme()
 registerSW()
 initNativeAuth()
 // Pesos modelo/mercado aprendidos no registo global (ficam guardados; os cálculos seguintes já os usam).

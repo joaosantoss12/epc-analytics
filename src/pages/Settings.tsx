@@ -11,6 +11,7 @@ import { openBilling } from '../lib/billing';
 import { canPurchase, isNative } from '../lib/native';
 import { BOOKMAKERS, DEFAULT_BOOKMAKER } from '../lib/odds';
 import { supabase } from '../lib/supabase';
+import { THEMES, useTheme } from '../lib/theme';
 import { DEFAULT_MARKETS, isPro, PLAN_NAME, planOf, type ListKind } from '../lib/types';
 
 const fmtLong = (d: string) => new Date(d).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -132,6 +133,8 @@ export default function Settings() {
           )}
         </div>
       </section>
+
+      <ThemeSection />
 
       <section className="card space-y-3 p-5">
         <h2 className="font-bold">⭐ Subscrição</h2>
@@ -279,6 +282,37 @@ function ListSection({
             </span>
           ))}
         </div>
+      )}
+    </section>
+  );
+}
+
+/** Tema sazonal: só decoração, guardado neste dispositivo. */
+function ThemeSection() {
+  const [choice, active, setTheme] = useTheme();
+  const cur = THEMES.find((t) => t.value === choice);
+  return (
+    <section className="card space-y-3 p-5">
+      <h2 className="font-bold">🎨 Tema</h2>
+      <p className="text-sm text-sub">Decoração sazonal. Não tapa nada nem bloqueia cliques; fica guardado neste dispositivo.</p>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Tema">
+        {THEMES.map((t) => (
+          <button
+            key={t.value}
+            role="radio"
+            aria-checked={choice === t.value}
+            className={`chip ${choice === t.value ? 'chip-on' : ''}`}
+            onClick={() => setTheme(t.value)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {cur && (
+        <p className="text-xs text-dim">
+          {cur.hint}
+          {choice === 'auto' && ` · Agora: ${active === 'none' ? 'sem tema' : THEMES.find((t) => t.value === active)?.label}`}
+        </p>
       )}
     </section>
   );

@@ -11,6 +11,7 @@ import { InstallButton } from "./InstallApp";
 import { Logo } from "./Logo";
 import { Crest } from "./LogoSelect";
 import { Ticker } from "./Ticker";
+import { Seasonal } from "./Seasonal";
 import { OtherLinks } from "./OtherLinks";
 import { PaneBridge, SplitView, useDesktop, useSplit } from "./SplitPane";
 import { EMBED } from "../lib/embed";
@@ -224,8 +225,10 @@ function FullLayout() {
           : undefined
       }
     >
+      <Seasonal left={desktop ? sideW : 0} />
+
       {/* Barra lateral (desktop) */}
-      <aside className="sticky top-0 hidden h-screen flex-col overflow-hidden whitespace-nowrap border-r border-line bg-panel px-3 py-5 lg:flex">
+      <aside className="season-cap sticky top-0 hidden h-screen flex-col overflow-hidden whitespace-nowrap border-r border-line bg-panel px-3 py-5 lg:flex">
         <div className={`flex items-center ${narrow ? "flex-col gap-3" : "justify-between pl-2"}`}>
           <Logo compact={narrow} beta />
           <button
@@ -381,7 +384,7 @@ function FullLayout() {
       )}
 
       {/* Navegação inferior (mobile) */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+      <nav className="season-cap fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
         {MAIN_NAV.filter((n) => !n.more).map((n) => (
           <NavLink
             key={n.to}
