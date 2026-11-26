@@ -24,7 +24,7 @@ import { tipLog, type NewTip, type Settle } from '../lib/tipLog';
 import { Icon, type IconName } from './Icon';
 import { MarketIcon } from './MarketIcon';
 import { EmptyState, Skeleton } from './ui';
-import { Filtered, MIN_EDGE, PickBox, pickFrom, withEv, type PickCand } from './Picks';
+import { Filtered, MIN_EDGE, PickBox, pickFrom, SourceTag, withEv, type PickCand } from './Picks';
 import { hardcoreLimits, useTipPrefs } from '../lib/tipPrefs';
 import { espnMomentum, threat, type EspnData } from './Momentum';
 
@@ -846,6 +846,7 @@ function GoalLadder({
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2.5">
         <Icon name="clock" className={`h-4 w-4 ${live ? 'text-win' : 'text-amber'}`} />
         <h3 className="text-sm font-bold">Golo até ao minuto</h3>
+        <SourceTag src="motor" />
         {live && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-win motion-reduce:animate-none" aria-hidden />}
         <div className="ml-auto flex gap-1" role="group" aria-label="Registar como">
           {([false, true] as const).map((v) => (
@@ -941,6 +942,7 @@ function TipList({
       <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-line px-3 py-2.5">
         <Icon name={icon} className="h-4 w-4 text-amber" />
         <h3 className="text-sm font-bold">{title}</h3>
+        <SourceTag src="motor" />
         <span className="w-full text-[11px] text-dim">{note}</span>
       </header>
       <ul className="grid divide-line [&>li+li]:border-t">
@@ -1017,6 +1019,7 @@ function LiveMarkets({
       <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-line px-3 py-2.5">
         <Icon name="zap" className="h-4 w-4 text-win" />
         <h3 className="text-sm font-bold">Mercados ao vivo</h3>
+        <SourceTag src="motor" />
         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-win motion-reduce:animate-none" aria-hidden />
         <span className="nums ml-auto text-[11px] text-dim">
           {bets.length} de {analysed} passam o filtro
@@ -1192,6 +1195,7 @@ function ForceMarket({
       <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-line px-3 py-2.5">
         <Icon name="target" className="h-4 w-4 text-amber" />
         <h3 className="text-sm font-bold">Forçar mercado</h3>
+        <SourceTag src="motor" />
         <span className="w-full text-[11px] text-dim">
           {value && FORCE_NOTE[value]
             ? FORCE_NOTE[value]

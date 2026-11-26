@@ -10,6 +10,7 @@ import type { Settle } from '../lib/tipLog';
 import { SingleBtn } from './SingleBet';
 import { Icon } from './Icon';
 import { MarketIcon } from './MarketIcon';
+import { SourceTag } from './Picks';
 import { Skeleton } from './ui';
 
 /** Uma opção que a IA pode escolher, com o preço do motor/modelo. */
@@ -284,6 +285,7 @@ export function AiPanel({
       <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-line px-3 py-2.5">
         <Icon name="sparkles" className="h-4 w-4 text-amber" />
         <h3 className="text-sm font-bold">{live ? 'Análise com IA' : 'Antevisão com IA'}</h3>
+        <SourceTag src="ia" />
         {left != null && (
           <span className="nums ml-auto text-[11px] text-dim">
             {left} {left === 1 ? 'análise resta' : 'análises restam'} hoje
@@ -440,6 +442,7 @@ function AiAnswerView({ s, t, pool, onAdd }: { s: AiState; t: Texts; pool: Map<s
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-bold leading-snug">{o ? clean(o.full) : p.key}</span>
+                    <SourceTag src="ia" />
                     <span title={st.title} className={`rounded px-1.5 py-px text-[10px] font-bold uppercase tracking-wider ${st.cls}`}>
                       {st.label}
                     </span>

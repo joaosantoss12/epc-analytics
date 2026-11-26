@@ -29,6 +29,22 @@ export interface PickCand {
   group?: string;
 }
 
+/** Quem deu a previsão: o motor (modelo estatístico + mercado) ou a IA (leitura do jogo sobre os preços do motor). */
+export function SourceTag({ src, className = '' }: { src: 'motor' | 'ia'; className?: string }) {
+  const ia = src === 'ia';
+  return (
+    <span
+      title={ia ? 'Escolhida pela IA, a ler o jogo, entre os mercados com preço do motor' : 'Calculada pelo Motor: modelo estatístico, odds do mercado e histórico das tips'}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-px align-[1px] text-[10px] font-bold uppercase tracking-wider ${
+        ia ? 'border-violet-400/30 bg-violet-400/10 text-violet-300' : 'border-sky-400/30 bg-sky-400/10 text-sky-300'
+      } ${className}`}
+    >
+      <Icon name={ia ? 'sparkles' : 'activity'} className="h-3 w-3" />
+      {ia ? 'IA' : 'Motor'}
+    </span>
+  );
+}
+
 /** Acima disto a odd já não paga numa aposta simples. */
 export const MAX_Q = 0.85;
 /** Margem mínima acima da odd justa para contar como valor (cobre o erro do próprio modelo). */
@@ -114,6 +130,7 @@ export function PickBox({
           <p className={`flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider ${st.text}`}>
             <Icon name={st.icon} className="h-3 w-3 shrink-0" />
             {st.title}
+            <SourceTag src="motor" className="ml-1" />
           </p>
           <p className="break-words text-sm font-bold leading-snug text-fg">{pick.full}</p>
         </div>
@@ -180,6 +197,7 @@ export function PickRow({ rank, pick, book, value, onAdd }: { rank: number; pick
       <div className="min-w-0 flex-1">
         <p className="text-[13px] font-semibold leading-snug text-fg">
           <span className="break-words">{pick.full}</span>
+          <SourceTag src="motor" className="ml-1.5" />
           {value && isValue(pick) && (
             <span className="ml-1.5 inline-flex -translate-y-px items-center gap-0.5 rounded bg-win-soft px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-win">
               <Icon name="gem" className="h-3 w-3" />

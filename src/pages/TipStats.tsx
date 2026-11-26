@@ -32,15 +32,27 @@ const SOURCE: Record<TipSource, string> = {
   'ia-pre': 'IA pré-jogo',
   'ia-force': 'IA mercado forçado',
 };
-type View = 'all' | 'pre' | 'live' | 'players' | 'hardcore' | 'ia';
-const VIEWS: { value: View; label: string; src: TipSource[] }[] = [
-  { value: 'all', label: 'Todas', src: Object.keys(SOURCE) as TipSource[] },
-  { value: 'pre', label: 'Pré-jogo', src: ['pre', 'hardcore', 'value'] },
-  { value: 'live', label: 'Ao vivo', src: ['live', 'live-risk', 'ladder', 'hardcore-live'] },
-  { value: 'players', label: 'Jogadores', src: ['scorer', 'yellow', 'hardcore-players'] },
-  { value: 'hardcore', label: 'Hardcore', src: ['hardcore', 'hardcore-live', 'hardcore-players'] },
-  { value: 'ia', label: 'IA', src: ['ia-pre', 'ia', 'ia-force'] },
-];
+/** Quem deu a tip: o motor (modelo + mercado) ou a IA. Cada um com os seus filtros. */
+type Engine = 'motor' | 'ia';
+const IA_SOURCES: TipSource[] = ['ia-pre', 'ia', 'ia-force'];
+const MOTOR_SOURCES = (Object.keys(SOURCE) as TipSource[]).filter((s) => !IA_SOURCES.includes(s));
+type View = 'all' | 'pre' | 'live' | 'players' | 'hardcore' | 'force';
+const VIEWS: Record<Engine, { value: View; label: string; src: TipSource[] }[]> = {
+  motor: [
+    { value: 'all', label: 'Todas', src: MOTOR_SOURCES },
+    { value: 'pre', label: 'Pré-jogo', src: ['pre', 'hardcore', 'value'] },
+    { value: 'live', label: 'Ao vivo', src: ['live', 'live-risk', 'ladder', 'hardcore-live'] },
+    { value: 'players', label: 'Jogadores', src: ['scorer', 'yellow', 'hardcore-players'] },
+    { value: 'hardcore', label: 'Hardcore', src: ['hardcore', 'hardcore-live', 'hardcore-players'] },
+  ],
+  ia: [
+    { value: 'all', label: 'Todas', src: IA_SOURCES },
+    { value: 'pre', label: 'Pré-jogo', src: ['ia-pre'] },
+    { value: 'live', label: 'Ao vivo', src: ['ia'] },
+    { value: 'force', label: 'Mercado forçado', src: ['ia-force'] },
+  ],
+};
+const viewOf = (engine: Engine, view: View) => VIEWS[engine].find((v) => v.value === view) ?? VIEWS[engine][0];
 const PERIODS = [
   { value: 7, label: '7 dias' },
   { value: 30, label: '30 dias' },
@@ -282,7 +294,10 @@ export default function TipStats() {
   const { profile } = useData();
   const logs = useAllTipLogs();
   const book = useBookmaker();
+  const [engine, setEngine] = useFilter<Engine>('tips:engine', 'motor');
   const [view, setView] = useFilter<View>('tips:view', 'all');
+  const sel = viewOf(engine === 'ia' ? 'ia' : 'motor', view);
+  const who = engine === 'ia' ? 'A IA' : 'O motor';
   const [days, setDays] = useFilter('tips:days', 30);
   const [stake, setStake] = useState(readStake);
   const [left, setLeft] = useState(0);
@@ -309,7 +324,7 @@ export default function TipStats() {
   }, []);
 
   const d = useMemo(() => {
-    const src = new Set(VIEWS.find((v) => v.value === view)!.src);
+    const src = new Set(sel.src);
     const cut = Date.now() - days * 864e5;
     // A mesma aposta no mesmo jogo conta uma vez (ex.: um mercado ao vivo que também foi a hardcore), na 1ª vez que apareceu.
     const seen = new Map<string, Tip>();
@@ -383,7 +398,7 @@ export default function TipStats() {
       voids: tips.filter((x) => x.o === 'void').length,
       noOdd: settled.length - priced.length,
     };
-  }, [logs, view, days, stake]);
+  }, [logs, sel, days, stake]);
 
   const header = (
     <PageHeader
@@ -432,8 +447,8 @@ export default function TipStats() {
       tone: Math.abs(gap) <= 5 ? 'good' : gap > 0 ? 'good' : 'bad',
       text:
         Math.abs(gap) <= 5
-          ? `O modelo está calibrado: previa ${plainPct(t.exp * 100)} de acerto e acertou ${plainPct(hit(t))}.`
-          : `O modelo previa ${plainPct(t.exp * 100)} de acerto e acertou ${plainPct(hit(t))}: está ${gap > 0 ? 'a ser prudente demais' : 'otimista demais'}.`,
+          ? `${who} está calibrado: previa ${plainPct(t.exp * 100)} de acerto e acertou ${plainPct(hit(t))}.`
+          : `${who} previa ${plainPct(t.exp * 100)} de acerto e acertou ${plainPct(hit(t))}: está ${gap > 0 ? 'a ser prudente demais' : 'otimista demais'}.`,
     });
   }
   if (d.avgOdd && t.nOdd >= MIN) {
@@ -465,8 +480,26 @@ export default function TipStats() {
     <div className="mx-auto max-w-[calc(24rem_+_70%)] space-y-5">
       {header}
 
+      <Segmented
+        label="Quem deu a tip"
+        value={engine === 'ia' ? 'ia' : 'motor'}
+        onChange={(e) => {
+          setEngine(e);
+          setView('all');
+        }}
+        options={[
+          { value: 'motor', label: 'Motor', icon: 'activity' },
+          { value: 'ia', label: 'IA', icon: 'sparkles' },
+        ]}
+      />
+      <p className="-mt-2 text-xs text-dim">
+        {engine === 'ia'
+          ? 'As apostas que a IA escolheu ao ler o jogo (Antevisão, Análise ao vivo e Mercado forçado), com o preço do motor no momento.'
+          : 'As apostas calculadas pelo motor: modelo estatístico, odds do mercado e o histórico real das tips.'}
+      </p>
+
       <div className="flex flex-wrap items-end gap-3">
-        <Segmented label="Origem das tips" value={view} onChange={setView} options={VIEWS.map((v) => ({ value: v.value, label: v.label }))} />
+        <Segmented label="Origem das tips" value={sel.value} onChange={setView} options={VIEWS[engine === 'ia' ? 'ia' : 'motor'].map((v) => ({ value: v.value, label: v.label }))} />
         <Segmented label="Período" value={days} onChange={setDays} options={PERIODS} />
         <label className="flex flex-col gap-1 text-[11px] font-semibold text-sub">
           Stake por tip (€)
