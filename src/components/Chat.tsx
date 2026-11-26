@@ -270,8 +270,8 @@ export function ChatWidget() {
   const total = unread.chat + unread.tips;
   const small = mobile();
   const W = Math.min(400, window.innerWidth - 16);
-  const H = Math.min(620, window.innerHeight - 16);
-  const panelPos = small ? undefined : { right: Math.min(pos.r, window.innerWidth - W - 8), bottom: Math.min(pos.b, window.innerHeight - H - 8), width: W, height: H };
+  const H = Math.min(860, window.innerHeight - 32);
+  const panelPos = small ? undefined : { right: Math.min(pos.r, window.innerWidth - W - 8), bottom: Math.max(8, Math.min(pos.b, window.innerHeight - H - 8)), width: W, height: H };
 
   return (
     <>
@@ -514,16 +514,30 @@ function TextMsg({ m, mine, canDelete, onDelete }: { m: ChatMsg; mine: boolean; 
 }
 
 function TipMsg({ m, fresh, canDelete, onDelete, onGame }: { m: ChatMsg; fresh: Map<number, Fixture>; canDelete: boolean; onDelete: () => void; onGame: (f: Fixture) => void }) {
+  const [info, setInfo] = useState(false);
   if (!m.tip) return null;
   return (
-    <article className="rounded-xl border border-line bg-white/[0.02] p-3">
-      <header className="flex items-center gap-2">
+    <article className="rounded-xl border border-line bg-white/[0.02] px-2.5 py-2">
+      <header className="flex items-center gap-1.5">
         <Who m={m} />
         <time dateTime={m.created_at} className="ml-auto shrink-0 text-[11px] text-dim">
           {chatTime(m.created_at)}
         </time>
+        {m.tip.note && (
+          <button
+            type="button"
+            onClick={() => setInfo((v) => !v)}
+            aria-label={info ? 'Esconder comentário' : 'Ver comentário'}
+            aria-expanded={info}
+            title="Comentário"
+            className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber ${info ? 'bg-amber-soft text-amber' : 'text-sub hover:bg-white/[0.06] hover:text-fg'}`}
+          >
+            <Icon name="info" className="h-3.5 w-3.5" />
+          </button>
+        )}
         {canDelete && <DeleteBtn onClick={onDelete} />}
       </header>
+      {info && m.tip.note && <p className="mt-1.5 whitespace-pre-wrap break-words rounded-lg bg-amber-soft/50 px-2 py-1.5 text-xs text-fg">{m.tip.note}</p>}
       <TipBody tip={m.tip} fresh={fresh} onGame={onGame} />
     </article>
   );
@@ -532,15 +546,14 @@ function TipMsg({ m, fresh, canDelete, onDelete, onGame }: { m: ChatMsg; fresh: 
 function TipBody({ tip, fresh, onGame }: { tip: ChatTip; fresh?: Map<number, Fixture>; onGame?: (f: Fixture) => void }) {
   const multi = tip.legs.length > 1;
   return (
-    <div className="mt-2 space-y-2">
-      {tip.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{tip.note}</p>}
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold tracking-wide">
-        <span className="rounded-full bg-amber-soft px-2 py-0.5 text-amber">{multi ? `MÚLTIPLA · ${tip.legs.length} JOGOS` : 'SIMPLES'}</span>
-        {tip.moment === 'live' && <span className="rounded-full bg-loss-soft px-2 py-0.5 text-loss">LIVE</span>}
-        {tip.status && tip.status !== 'pending' && <span className={`rounded-full px-2 py-0.5 ${STATUS_STYLE[tip.status]}`}>{STATUS_LABEL[tip.status]}</span>}
+    <div className="mt-1.5">
+      <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold tracking-wide">
+        <span className="rounded bg-amber-soft px-1.5 py-px text-amber">{multi ? `MÚLTIPLA · ${tip.legs.length}` : 'SIMPLES'}</span>
+        {tip.moment === 'live' && <span className="rounded bg-loss-soft px-1.5 py-px text-loss">LIVE</span>}
+        {tip.status && tip.status !== 'pending' && <span className={`rounded px-1.5 py-px ${STATUS_STYLE[tip.status]}`}>{STATUS_LABEL[tip.status]}</span>}
         <span className="nums ml-auto text-sm text-fg">@{fmtOdd(tip.odd)}</span>
       </div>
-      <ul className="space-y-2">
+      <ul className="mt-1 divide-y divide-line/60">
         {tip.legs.map((l, i) => (
           <Leg key={i} l={l} f={l.fixture ? fresh?.get(l.fixture.fixture.id) ?? l.fixture : null} multi={multi} onGame={onGame} />
         ))}
@@ -555,41 +568,46 @@ function Leg({ l, f, multi, onGame }: { l: ChatTipLeg; f: Fixture | null; multi:
   const when = f?.fixture.date ?? l.date;
   const whenTxt = when
     ? /^\d{4}-\d{2}-\d{2}$/.test(when)
-      ? new Date(`${when}T12:00:00`).toLocaleDateString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit' })
-      : new Date(when).toLocaleString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+      ? new Date(`${when}T12:00:00`).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' })
+      : new Date(when).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
     : null;
-  const score = f && (live || done) && f.goals.home != null ? `${f.goals.home} - ${f.goals.away}` : null;
+  const score = f && (live || done) && f.goals.home != null ? `${f.goals.home}-${f.goals.away}` : null;
+  const meta = [l.market, multi && l.odd > 0 ? `@${fmtOdd(l.odd)}` : null].filter(Boolean).join(' · ');
   return (
-    <li className="rounded-lg bg-white/[0.03] p-2.5">
-      <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-dim">
-        {whenTxt && <span className="capitalize">{whenTxt}</span>}
-        {l.competition && <span className="truncate">· {l.competition}</span>}
-        {f && (live || done) && (
-          <span className={`ml-auto inline-flex items-center gap-1 font-bold ${live ? 'text-loss' : 'text-sub'}`}>
-            {live && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-loss" />}
-            {statusLabel(f)}
-          </span>
-        )}
-      </p>
-      <div className="mt-1.5 flex items-center gap-2 text-sm font-semibold">
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <Crest src={l.home_logo ?? f?.teams.home.logo} size="sm" />
+    <li className="flex items-center gap-2 py-1.5">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1 text-[13px] font-semibold leading-tight">
+          <Crest src={l.home_logo ?? f?.teams.home.logo} size="xs" />
           <span className="truncate">{l.home || '—'}</span>
-        </span>
-        <span className={`nums shrink-0 rounded-md px-2 py-0.5 text-sm ${score ? (live ? 'bg-loss-soft font-extrabold text-loss' : 'bg-white/[0.06] font-extrabold') : 'text-dim'}`}>{score ?? 'vs'}</span>
-        <span className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
-          <span className="truncate text-right">{l.away || '—'}</span>
-          <Crest src={l.away_logo ?? f?.teams.away.logo} size="sm" />
-        </span>
-      </div>
-      <div className="mt-2 flex items-center gap-2">
-        <Icon name="target" className="h-4 w-4 shrink-0 text-amber" />
-        <p className="min-w-0 flex-1 break-words text-sm">{l.market}</p>
-        {multi && l.odd > 0 && <span className="nums shrink-0 text-sm font-bold text-sub">@{fmtOdd(l.odd)}</span>}
+          <span className={`nums shrink-0 rounded px-1 text-xs ${score ? (live ? 'bg-loss-soft font-extrabold text-loss' : 'bg-white/[0.06] font-extrabold') : 'font-normal text-dim'}`}>{score ?? 'vs'}</span>
+          <span className="truncate">{l.away || '—'}</span>
+          <Crest src={l.away_logo ?? f?.teams.away.logo} size="xs" />
+        </div>
+        <p className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-tight">
+          <span className="min-w-0 truncate text-amber">{meta}</span>
+          <span className="ml-auto shrink-0 text-dim">
+            {f && live ? (
+              <span className="inline-flex items-center gap-1 font-bold text-loss">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-loss" />
+                {statusLabel(f)}
+              </span>
+            ) : f && done ? (
+              <span className="font-bold text-sub">{statusLabel(f)}</span>
+            ) : (
+              whenTxt
+            )}
+          </span>
+        </p>
       </div>
       {f && onGame && (
-        <button type="button" onClick={() => onGame(f)} className="btn-ghost mt-2 min-h-[36px] w-full text-xs">
-          <Icon name="eye" className="h-3.5 w-3.5" /> Ver jogo
+        <button
+          type="button"
+          onClick={() => onGame(f)}
+          aria-label="Ver jogo"
+          title={`Ver jogo${l.competition ? ` · ${l.competition}` : ''}`}
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-sub ring-1 ring-inset ring-line transition hover:bg-white/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+        >
+          <Icon name="eye" className="h-3.5 w-3.5" />
         </button>
       )}
     </li>
