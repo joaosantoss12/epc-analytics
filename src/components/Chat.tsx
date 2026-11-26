@@ -183,17 +183,17 @@ function useFeed(room: ChatRoom, active: boolean) {
 
   useEffect(() => {
     if (!active) return;
-    if (!ref.current || stale.current) {
-      stale.current = false;
-      void newer();
-    }
+    // Com a sala fechada não há Realtime: ao abrir, vai sempre buscar o que chegou entretanto.
+    stale.current = false;
+    void newer();
     const t = window.setInterval(() => document.visibilityState === 'visible' && void newer(), 25000);
     return () => window.clearInterval(t);
   }, [active, newer]);
 
-  useEffect(
-    () =>
-      onChatPing((p) => {
+  // Realtime só com a sala aberta: a Supabase limita as ligações em simultâneo (teste de carga: ~350 cortava o resto).
+  useEffect(() => {
+    if (!active) return;
+    return onChatPing((p) => {
         if (p.room !== room) return;
         if (p.deleted) return drop(p.deleted);
         if (p.react) {
@@ -206,9 +206,8 @@ function useFeed(room: ChatRoom, active: boolean) {
         }
         if (active) void newer();
         else stale.current = true;
-      }),
-    [room, active, newer, drop, setReactions],
-  );
+      });
+  }, [room, active, newer, drop, setReactions]);
 
   return { msgs, more, err, older, drop, setReactions };
 }
@@ -287,9 +286,11 @@ export function ChatWidget() {
   }, []);
 
   // Por ler: há mensagens novas desde a última visita (1 pedido leve por sala) e as que chegam com o chat fechado.
+  // Com o chat fechado não se abre ligação Realtime (limite da Supabase): verifica de 90 em 90 s, só com o separador visível.
   useEffect(() => {
-    if (!uid) return;
-    const t = window.setTimeout(() => {
+    if (!uid || ui.open) return;
+    const check = () =>
+      document.visibilityState === 'visible' &&
       (['chat', 'tips'] as ChatRoom[]).forEach((r) =>
         chatFeed(r, { limit: 1 })
           .then((rows) => {
@@ -298,17 +299,20 @@ export function ChatWidget() {
           })
           .catch(() => null),
       );
-    }, 2500);
-    return () => window.clearTimeout(t);
-  }, [uid]);
-  useEffect(
-    () =>
-      onChatPing((p) => {
-        if (p.deleted || (ui.open && ui.tab === p.room)) return;
-        setUnread((u) => ({ ...u, [p.room]: u[p.room] + 1 }));
-      }),
-    [ui.open, ui.tab],
-  );
+    const t = window.setTimeout(check, 2500);
+    const i = window.setInterval(check, 90_000);
+    return () => {
+      window.clearTimeout(t);
+      window.clearInterval(i);
+    };
+  }, [uid, ui.open]);
+  useEffect(() => {
+    if (!ui.open) return;
+    return onChatPing((p) => {
+      if (p.deleted || ui.tab === p.room) return;
+      setUnread((u) => ({ ...u, [p.room]: u[p.room] + 1 }));
+    });
+  }, [ui.open, ui.tab]);
   // Separador aberto: dá as mensagens como lidas.
   const lastId = feed.msgs?.at(-1)?.id;
   useEffect(() => {
