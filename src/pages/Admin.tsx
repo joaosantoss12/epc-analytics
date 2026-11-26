@@ -222,6 +222,17 @@ function EmailUsers({ users, onClose }: { users: AdminUser[]; onClose: () => voi
     }
   }
 
+  // Sem servidor de email: abre o Gmail (da conta com sessão iniciada no browser) já com os destinatários em BCC.
+  // O endereço tem limite de tamanho, por isso vai em grupos; os anexos juntam-se lá no Gmail.
+  const GROUP = 80;
+  const groups = Math.ceil(n / GROUP);
+  const [opened, setOpened] = useState<number[]>([]);
+  const gmail = (g: number) => {
+    const p = new URLSearchParams({ view: 'cm', fs: '1', bcc: withMail.slice(g * GROUP, (g + 1) * GROUP).map((u) => u.email).join(','), su: subject.trim(), body });
+    window.open(`https://mail.google.com/mail/?${p}`, '_blank', 'noopener');
+    setOpened((o) => (o.includes(g) ? o : [...o, g]));
+  };
+
   async function send(e: React.FormEvent) {
     e.preventDefault();
     if (busy || !subject.trim() || !body.trim() || !n || size > MAX_ATT) return;
@@ -312,12 +323,26 @@ function EmailUsers({ users, onClose }: { users: AdminUser[]; onClose: () => voi
             {msg.text}
           </p>
         )}
+        <div className="space-y-2 rounded-xl border border-line p-3">
+          <p className="text-sm font-semibold">Enviar pelo meu Gmail</p>
+          <p className="text-xs text-sub">
+            Abre o Gmail já com o assunto, a mensagem e os destinatários em BCC. Os anexos juntas lá. {groups > 1 ? `São ${groups} emails (até ${GROUP} pessoas cada): abre e envia um de cada vez.` : ''} O Gmail deixa enviar a ~500 pessoas por dia.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {Array.from({ length: groups }, (_, g) => (
+              <button key={g} type="button" className="btn-ghost btn-sm min-h-[40px]" disabled={!n || !subject.trim()} onClick={() => gmail(g)}>
+                {opened.includes(g) && <Icon name="check" className="h-4 w-4 text-win" />}
+                {groups > 1 ? `Gmail ${g + 1}/${groups} (${Math.min(GROUP, n - g * GROUP)})` : 'Abrir no Gmail'}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
           <button type="button" className="btn-ghost min-h-[44px]" onClick={onClose}>
             Fechar
           </button>
           <button type="submit" className="btn-primary min-h-[44px] px-5" disabled={busy || !n || !subject.trim() || !body.trim() || size > MAX_ATT}>
-            {busy ? 'A enviar…' : `Enviar a ${n}`}
+            {busy ? 'A enviar…' : `Enviar pelo servidor a ${n}`}
           </button>
         </div>
       </form>

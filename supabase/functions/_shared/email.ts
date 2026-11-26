@@ -23,9 +23,20 @@ export interface BulkMail {
   attachments?: Attachment[];
 }
 
-/** Por onde sai o email: SMTP (Gmail…), Resend com domínio próprio, ou Resend de teste (só chega ao dono da conta Resend). */
+/**
+ * Por onde sai o email: SMTP (Gmail…), Brevo (BREVO_API_KEY + EMAIL_FROM = um remetente verificado no Brevo, sem
+ * precisar de domínio), Resend com domínio próprio, ou Resend de teste (só chega ao dono da conta Resend).
+ */
 export const emailVia = () =>
-  Deno.env.get('SMTP_USER') && Deno.env.get('SMTP_PASS') ? 'smtp' : Deno.env.get('RESEND_API_KEY') ? (Deno.env.get('EMAIL_FROM') ? 'resend' : 'resend-test') : null;
+  Deno.env.get('SMTP_USER') && Deno.env.get('SMTP_PASS')
+    ? 'smtp'
+    : Deno.env.get('BREVO_API_KEY') && Deno.env.get('EMAIL_FROM')
+      ? 'brevo'
+      : Deno.env.get('RESEND_API_KEY')
+        ? Deno.env.get('EMAIL_FROM')
+          ? 'resend'
+          : 'resend-test'
+        : null;
 
 /**
  * Um email para muita gente, sempre em BCC (ninguém vê os endereços dos outros). Vai em lotes (a Resend aceita 50
@@ -36,6 +47,7 @@ export async function sendBulk(m: BulkMail, batch = 45): Promise<{ sent: number;
   const pass = Deno.env.get('SMTP_PASS');
   const name = Deno.env.get('EMAIL_NAME') || 'EPC Analytics';
   const key = Deno.env.get('RESEND_API_KEY');
+  const brevo = Deno.env.get('EMAIL_FROM') ? Deno.env.get('BREVO_API_KEY') : undefined;
   const failed: string[] = [];
   let sent = 0;
   const t = user && pass ? nodemailer.createTransport({ host: Deno.env.get('SMTP_HOST') || 'smtp.gmail.com', port: 465, secure: true, auth: { user, pass } }) : null;
@@ -53,6 +65,21 @@ export async function sendBulk(m: BulkMail, batch = 45): Promise<{ sent: number;
           text: m.text,
           attachments: (m.attachments ?? []).map((a) => ({ filename: a.filename, content: a.content, encoding: 'base64' })),
         });
+      } else if (brevo) {
+        const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+          method: 'POST',
+          headers: { 'api-key': brevo, 'Content-Type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({
+            sender: { name, email: from },
+            to: [{ email: from }],
+            bcc: bcc.map((email) => ({ email })),
+            subject: m.subject,
+            htmlContent: m.html,
+            textContent: m.text,
+            attachment: m.attachments?.length ? m.attachments.map((a) => ({ name: a.filename, content: a.content })) : undefined,
+          }),
+        });
+        if (!r.ok) throw new Error(`Brevo ${r.status}: ${(await r.text()).slice(0, 200)}`);
       } else if (key) {
         const r = await fetch('https://api.resend.com/emails', {
           method: 'POST',
