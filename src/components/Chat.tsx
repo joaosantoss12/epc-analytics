@@ -73,8 +73,8 @@ function loadPos(): Pos {
   return clampPos({ r: 16, b: mobile() ? 84 : 24 });
 }
 
-const favLogo = (m: Pick<ChatMsg, 'favorite_team' | 'favorite_league'>) =>
-  m.favorite_team ? teamLogo(m.favorite_team, m.favorite_league ?? undefined) ?? knownLogo(m.favorite_team) : null;
+const favLogo = (m: Pick<ChatMsg, 'favorite_team' | 'favorite_league' | 'favorite_logo'>) =>
+  m.favorite_team ? teamLogo(m.favorite_team, m.favorite_league ?? undefined) ?? m.favorite_logo ?? knownLogo(m.favorite_team) : null;
 
 /** Mensagens de uma sala: carrega as últimas, vai buscando as novas (aviso no canal ou de 25 em 25s) e as antigas. */
 function useFeed(room: ChatRoom, active: boolean) {

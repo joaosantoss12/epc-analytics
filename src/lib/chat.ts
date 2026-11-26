@@ -42,6 +42,8 @@ export interface ChatMsg {
   nickname: string | null;
   favorite_team: string | null;
   favorite_league: string | null;
+  /** Logo da equipa marcada com a estrela, quando o perfil não tem equipa favorita. */
+  favorite_logo?: string | null;
   is_admin: boolean;
   reactions?: ChatReaction[];
 }
