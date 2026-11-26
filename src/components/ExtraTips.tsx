@@ -1060,7 +1060,7 @@ function LiveMarkets({
           )}
 
           {rest.length > 0 && (
-            <ul className="grid border-t border-line sm:grid-cols-2 [&>li]:border-line max-sm:[&>li+li]:border-t sm:[&>li:nth-child(n+3)]:border-t sm:[&>li:nth-child(odd)]:border-r">
+            <ul className="grid border-t border-line sm:grid-cols-2 [&>li]:border-line max-sm:[&>li+li]:border-t sm:[&>li:nth-child(n+3)]:border-t sm:[&>li:nth-child(odd)]:border-r sm:[&>li:nth-child(odd):last-child]:col-span-2 sm:[&>li:nth-child(odd):last-child]:border-r-0">
               {rest.map((b) => (
                 <li key={b.key} className="flex items-center gap-2.5 px-3 py-2.5">
                   <MarketIcon k={b.key} logo={b.logo} />
@@ -1205,7 +1205,7 @@ function ForceMarket({
               </p>
             </div>
             {rest.length > 0 && (
-              <ul className="grid border-t border-line sm:grid-cols-2 [&>li]:border-line max-sm:[&>li+li]:border-t sm:[&>li:nth-child(n+3)]:border-t sm:[&>li:nth-child(odd)]:border-r">
+              <ul className="grid border-t border-line sm:grid-cols-2 [&>li]:border-line max-sm:[&>li+li]:border-t sm:[&>li:nth-child(n+3)]:border-t sm:[&>li:nth-child(odd)]:border-r sm:[&>li:nth-child(odd):last-child]:col-span-2 sm:[&>li:nth-child(odd):last-child]:border-r-0">
                 {rest.map((o) => (
                   <li key={o.key} className="flex items-center gap-2.5 px-3 py-2.5">
                     <MarketIcon k={o.key} logo={o.logo} />
