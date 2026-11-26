@@ -31,7 +31,7 @@ import { football, fixturesOn, isFinished, isLive, latest, statusLabel, type Fix
 import { odd as fmtOdd } from '../lib/format';
 import { teamLogo } from '../lib/leagues';
 import { knownLogo } from '../lib/teamLogos';
-import { STATUS_LABEL, STATUS_STYLE } from '../lib/types';
+import { isPro, STATUS_LABEL, STATUS_STYLE } from '../lib/types';
 import { BetMatch } from './BetMatch';
 import { Icon } from './Icon';
 import { Crest } from './LogoSelect';
@@ -321,6 +321,8 @@ function useFreshFixtures(msgs: ChatMsg[] | null, active: boolean) {
 export function ChatWidget() {
   const { session } = useAuth();
   const { profile } = useData();
+  // Escrever é só para quem tem plano ativo (ou admins); ler é para todos. A base de dados confirma (0038).
+  const canWrite: Write = !(profile?.is_admin || isPro(profile)) ? 'plan' : !profile?.nickname ? 'nick' : 'ok';
   const ui = useChatUi();
   const [pos, setPos] = useState<Pos>(loadPos);
   const [, rerender] = useState(0);
@@ -511,7 +513,7 @@ export function ChatWidget() {
           />
 
           {ui.tab === 'chat' ? (
-            <Composer canWrite={!!profile?.nickname} known={known} />
+            <Composer canWrite={canWrite} known={known} />
           ) : (
             <div className="border-t border-line p-3">
               <button type="button" className="btn-ghost min-h-[44px] w-full" onClick={() => setPick(true)}>
@@ -525,7 +527,7 @@ export function ChatWidget() {
         </section>
       )}
 
-      {ui.draft && <ShareModal draft={ui.draft} canWrite={!!profile?.nickname} />}
+      {ui.draft && <ShareModal draft={ui.draft} canWrite={canWrite} />}
       {pick && <PickBet onClose={() => setPick(false)} />}
       {game && (
         <Suspense fallback={null}>
@@ -933,7 +935,29 @@ function Leg({ l, f, multi, onGame }: { l: ChatTipLeg; f: Fixture | null; multi:
   );
 }
 
-function Composer({ canWrite, known }: { canWrite: boolean; known: string[] }) {
+type Write = 'ok' | 'plan' | 'nick';
+
+/** Porque é que não pode escrever, com o caminho para resolver. */
+function NoWrite({ why, onGo, share }: { why: Exclude<Write, 'ok'>; onGo: () => void; share?: boolean }) {
+  return why === 'plan' ? (
+    <>
+      {share ? 'Partilhar' : 'Escrever'} no chat é para quem tem um plano ativo.{' '}
+      <Link to="/pro" className="font-semibold text-amber underline-offset-2 hover:underline" onClick={onGo}>
+        Ver planos
+      </Link>
+    </>
+  ) : (
+    <>
+      Para {share ? 'partilhares' : 'escreveres'} no chat escolhe um nickname nas{' '}
+      <Link to="/definicoes" className="font-semibold text-amber underline-offset-2 hover:underline" onClick={onGo}>
+        Definições
+      </Link>
+      .
+    </>
+  );
+}
+
+function Composer({ canWrite, known }: { canWrite: Write; known: string[] }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -982,14 +1006,10 @@ function Composer({ canWrite, known }: { canWrite: boolean; known: string[] }) {
     });
   }
 
-  if (!canWrite)
+  if (canWrite !== 'ok')
     return (
       <p className="border-t border-line p-3 text-center text-sm text-sub">
-        Para escreveres no chat escolhe um nickname nas{' '}
-        <Link to="/definicoes" className="font-semibold text-amber underline-offset-2 hover:underline" onClick={() => chatUi.close()}>
-          Definições
-        </Link>
-        .
+        <NoWrite why={canWrite} onGo={() => chatUi.close()} />
       </p>
     );
 
@@ -1086,7 +1106,7 @@ function Composer({ canWrite, known }: { canWrite: boolean; known: string[] }) {
 }
 
 /** Pré-visualização da aposta + comentário opcional antes de a partilhar no separador Tips. */
-function ShareModal({ draft, canWrite }: { draft: ChatTip; canWrite: boolean }) {
+function ShareModal({ draft, canWrite }: { draft: ChatTip; canWrite: Write }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -1122,7 +1142,7 @@ function ShareModal({ draft, canWrite }: { draft: ChatTip; canWrite: boolean }) 
         <div className="rounded-xl border border-line p-3">
           <TipBody tip={tip} />
         </div>
-        {canWrite ? (
+        {canWrite === 'ok' ? (
           <>
             <div>
               <label htmlFor="tip-note" className="label">
@@ -1146,11 +1166,7 @@ function ShareModal({ draft, canWrite }: { draft: ChatTip; canWrite: boolean }) 
           </>
         ) : (
           <p className="text-sm text-sub">
-            Para partilhares no chat escolhe primeiro um nickname nas{' '}
-            <Link to="/definicoes" className="font-semibold text-amber" onClick={() => chatUi.cancelShare()}>
-              Definições
-            </Link>
-            .
+            <NoWrite why={canWrite} share onGo={() => chatUi.cancelShare()} />
           </p>
         )}
       </div>

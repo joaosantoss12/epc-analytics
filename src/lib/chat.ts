@@ -68,7 +68,7 @@ export async function chatFeed(room: ChatRoom, opts: { before?: number; after?: 
 }
 
 const friendly = (m: string) =>
-  /row-level security/i.test(m) ? 'Escolhe um nickname nas Definições para escreveres no chat.' : m.replace(/^.*?:\s*(?=Estás|Muitas)/, '');
+  /row-level security/i.test(m) ? 'Para escreveres no chat precisas de um plano ativo e de um nickname (Definições).' : m.replace(/^.*?:\s*(?=Estás|Muitas)/, '');
 
 export async function chatSend(room: ChatRoom, content: { body?: string; tip?: ChatTip }) {
   const { error } = await supabase.from('chat_messages').insert({ room, body: content.body ?? null, tip: content.tip ?? null });
