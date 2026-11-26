@@ -7,7 +7,7 @@ import { useLongPress } from '../components/BetMenu';
 import { useFilter } from '../lib/persist';
 import { PageHeader, PlanBadge, Segmented, SkeletonList } from '../components/ui';
 import { useData } from '../context/DataContext';
-import { adminEmail, adminExtend, adminPrices, adminSetPrice, adminSetTrialDays, adminSetUser, adminTrialDays, adminUsers, type AdminUser } from '../lib/admin';
+import { adminBuyers, adminEmail, adminExtend, adminPrices, adminSetPrice, adminSetTrialDays, adminSetUser, adminTrialDays, adminUsers, type AdminUser } from '../lib/admin';
 import { PERIOD_MONTHS, type BillingPeriod, type PlanPrice } from '../lib/billing';
 import { PLAN_NAME, type PaidPlan } from '../lib/types';
 import { SupportThread } from '../components/SupportThread';
@@ -365,7 +365,14 @@ function Users() {
   useEffect(() => {
     let stop = false;
     adminUsers('', true)
-      .then((u) => !stop && setAll(u.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))))
+      .then((u) => {
+        if (stop) return;
+        setAll(u.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? '')));
+        // Compras reais (Stripe) chegam depois: marcam "Compraram" / "Plano de oferta".
+        adminBuyers()
+          .then((spent) => !stop && setAll((l) => l?.map((x) => ({ ...x, spent_cents: spent[x.id] ?? 0 })) ?? null))
+          .catch(() => {});
+      })
       .catch((e: Error) => !stop && setErr(e.message));
     return () => {
       stop = true;
@@ -459,7 +466,7 @@ function Users() {
                 }`}
               >
                 <span className={`text-[11px] font-semibold uppercase tracking-wider ${on ? 'text-amber' : 'text-dim'}`}>{k.label}</span>
-                <span className="nums text-lg font-extrabold leading-tight">{all ? counts[k.value] : '…'}</span>
+                <span className="nums text-lg font-extrabold leading-tight">{all && ((k.value !== 'bought' && k.value !== 'gift') || all.some((u) => u.spent_cents !== undefined)) ? counts[k.value] : '…'}</span>
               </button>
             );
           })}

@@ -52,7 +52,8 @@ Deno.serve(async (req) => {
     const byCustomer = new Map<string, number>();
     if (stripeReady()) {
       let after = '';
-      for (let page = 0; page < 30; page++) {
+      const until = Date.now() + 12e3;
+      for (let page = 0; page < 10 && Date.now() < until; page++) {
         const r = await stripe<{ data: { id: string; customer: string | null; status: string; paid: boolean; amount: number; amount_refunded: number }[]; has_more: boolean }>(
           'GET',
           `charges?limit=100${after ? `&starting_after=${after}` : ''}`,
@@ -95,10 +96,6 @@ Deno.serve(async (req) => {
         const seen = new Set<string>();
         rows = [...(byMail ?? []), ...(byNick ?? [])].filter((r) => !seen.has(r.id) && seen.add(r.id));
       }
-      const paid = await buyers().catch((e) => {
-        console.error('admin buyers', e);
-        return new Map<string, number>();
-      });
       return json({
         users: (rows ?? []).map((r) => ({
           ...r,
@@ -106,9 +103,15 @@ Deno.serve(async (req) => {
           created_at: accs.get(r.id)?.created ?? null,
           stripe: Boolean(r.stripe_customer_id),
           stripe_customer_id: undefined,
-          spent_cents: paid.get(r.id) ?? 0,
         })),
       });
+    }
+
+    // Quem comprou (à parte, para não atrasar a lista): { id: cêntimos pagos }.
+    if (body.action === 'buyers') {
+      const t = new Promise<Map<string, number>>((_, rej) => setTimeout(() => rej(new Error('Stripe demorou demasiado.')), 20e3));
+      const paid = await Promise.race([buyers(), t]);
+      return json({ spent: Object.fromEntries(paid) });
     }
 
     if (body.action === 'set-user') {
