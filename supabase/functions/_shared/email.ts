@@ -1,5 +1,5 @@
 // Envio de emails das funções. Gmail (ou outro SMTP) com SMTP_USER + SMTP_PASS (palavra-passe de aplicação),
-// senão a Resend com RESEND_API_KEY + EMAIL_FROM. Sem nenhum dos dois devolve false (quem chama decide o que fazer).
+// senão o Brevo (BREVO_API_KEY + EMAIL_FROM, remetente verificado), senão a Resend com RESEND_API_KEY + EMAIL_FROM. Sem nenhum dos dois devolve false (quem chama decide o que fazer).
 import nodemailer from 'npm:nodemailer@6.9.16';
 
 export interface Mail {
@@ -98,7 +98,7 @@ export async function sendBulk(m: BulkMail, batch = 45): Promise<{ sent: number;
   return { sent, failed };
 }
 
-export const emailReady = () => Boolean((Deno.env.get('SMTP_USER') && Deno.env.get('SMTP_PASS')) || Deno.env.get('RESEND_API_KEY'));
+export const emailReady = () => Boolean(emailVia());
 
 export async function sendEmail(m: Mail): Promise<boolean> {
   const user = Deno.env.get('SMTP_USER');
@@ -110,6 +110,17 @@ export async function sendEmail(m: Mail): Promise<boolean> {
       const t = nodemailer.createTransport({ host: Deno.env.get('SMTP_HOST') || 'smtp.gmail.com', port: 465, secure: true, auth: { user, pass } });
       await t.sendMail({ from: `"${name}" <${Deno.env.get('EMAIL_FROM') || user}>`, to: m.to, subject: m.subject, html: m.html, text: m.text });
       return true;
+    }
+    const brevo = Deno.env.get('BREVO_API_KEY');
+    const from = Deno.env.get('EMAIL_FROM');
+    if (brevo && from) {
+      const b = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: { 'api-key': brevo, 'Content-Type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ sender: { name, email: from }, to: [{ email: m.to }], subject: m.subject, htmlContent: m.html, textContent: m.text }),
+      });
+      if (!b.ok) console.error('brevo', b.status, await b.text());
+      return b.ok;
     }
     const key = Deno.env.get('RESEND_API_KEY');
     if (!key) return false;
