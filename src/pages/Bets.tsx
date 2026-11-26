@@ -281,7 +281,7 @@ export default function Bets() {
                         type="button"
                         aria-label="Opções da aposta"
                         title="Opções (resultado, cashout, editar, partilhar…)"
-                        className="grid h-9 w-9 place-items-center rounded-lg text-dim transition-colors hover:bg-white/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+                        className="grid h-9 w-9 place-items-center rounded-lg border border-amber/40 bg-amber/10 text-amber shadow-sm shadow-amber/10 transition-colors hover:border-amber/60 hover:bg-amber/20 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
                         onClick={(e) => {
                           e.stopPropagation();
                           const r = e.currentTarget.getBoundingClientRect();
@@ -403,7 +403,7 @@ function BetCard({ b, onOpen, onMenu }: { b: Bet; onOpen: () => void; onMenu: (x
         <button
           type="button"
           aria-label="Ações rápidas"
-          className="-ml-2 grid h-9 w-9 shrink-0 place-items-center rounded-lg text-dim hover:bg-white/[0.06] hover:text-fg"
+          className="-ml-1 grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-amber/40 bg-amber/10 text-amber shadow-sm shadow-amber/10 transition-colors hover:border-amber/60 hover:bg-amber/20 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
           onClick={(e) => {
             e.stopPropagation();
             const r = e.currentTarget.getBoundingClientRect();
