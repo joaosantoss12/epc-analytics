@@ -1,14 +1,19 @@
-import type { ReactNode } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { useState, type ReactNode } from 'react';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useData } from '../context/DataContext';
 import { canPurchase } from '../lib/native';
 import { planRank } from '../lib/types';
 import { Icon } from './Icon';
+import { Tutorial } from './PageTutorial';
+import { guideFor } from './pageGuides';
 
 /** `min`: plano mínimo (1 PRO, 2 MASTER, 3 ELITE). */
 export function ProGate({ title, hint, min = 1, children }: { title: string; hint: string; min?: 1 | 2 | 3; children: ReactNode }) {
   const { profile } = useData();
+  const { pathname } = useLocation();
+  const [help, setHelp] = useState(false);
   if (planRank(profile) >= min) return <>{children}</>;
+  const guide = guideFor(pathname);
   const need = min === 3 ? 'ELITE' : min === 2 ? 'MASTER' : 'PRO';
   return (
     <div className="mx-auto max-w-xl py-12">
@@ -20,14 +25,22 @@ export function ProGate({ title, hint, min = 1, children }: { title: string; hin
         <span className="relative mt-5 inline-flex rounded-full bg-amber-soft px-3 py-1 text-[11px] font-bold tracking-wider text-amber">{min === 3 ? 'SÓ NO PLANO ELITE' : min === 2 ? 'PLANOS MASTER E ELITE' : 'PLANOS PRO, MASTER E ELITE'}</span>
         <h1 className="relative mt-3 text-2xl font-extrabold tracking-tight">{title}</h1>
         <p className="relative mx-auto mt-2 max-w-sm text-sub">{hint}</p>
-        {canPurchase ? (
-          <Link to="/pro" className="btn-primary relative mt-8 min-h-[48px] px-6">
-            <Icon name="crown" className="h-4 w-4" /> Ver planos
-          </Link>
-        ) : (
-          <p className="relative mt-8 text-sm text-dim">Disponível para contas {need}{min < 3 ? ' ou superior' : ''}.</p>
-        )}
+        <div className="relative mt-8 flex flex-col items-center justify-center gap-2 sm:flex-row">
+          {canPurchase ? (
+            <Link to="/pro" className="btn-primary min-h-[48px] px-6">
+              <Icon name="crown" className="h-4 w-4" /> Ver planos
+            </Link>
+          ) : (
+            <p className="text-sm text-dim">Disponível para contas {need}{min < 3 ? ' ou superior' : ''}.</p>
+          )}
+          {guide && (
+            <button type="button" onClick={() => setHelp(true)} className="btn-ghost min-h-[48px] px-5">
+              <Icon name="book" className="h-4 w-4" /> Ver como funciona
+            </button>
+          )}
+        </div>
       </div>
+      {help && guide && <Tutorial guide={guide} onClose={() => setHelp(false)} />}
     </div>
   );
 }

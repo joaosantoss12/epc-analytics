@@ -5,6 +5,7 @@ import { useLocation } from 'react-router-dom';
 import { Figure, Steps } from './Guide';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
+import { TutorialVideo } from './TutorialVideo';
 import { guideFor, type PageGuide } from './pageGuides';
 
 const offKey = (id: string) => `stakely:guide-off:${id}`;
@@ -53,7 +54,8 @@ export function TutorialButton() {
   );
 }
 
-function Tutorial({ guide, onClose }: { guide: PageGuide; onClose: () => void }) {
+export function Tutorial({ guide, onClose }: { guide: PageGuide; onClose: () => void }) {
+  const [video, setVideo] = useState(false);
   const [off, setOff] = useState(() => !!get(localStorage, offKey(guide.id)));
   const toggle = (v: boolean) => {
     setOff(v);
@@ -73,6 +75,13 @@ function Tutorial({ guide, onClose }: { guide: PageGuide; onClose: () => void })
     >
       <div className="space-y-4 p-5">
         <p className="text-sm leading-relaxed text-fg">{guide.intro}</p>
+        {video ? (
+          <TutorialVideo />
+        ) : (
+          <button type="button" onClick={() => setVideo(true)} className="btn-ghost min-h-[44px] w-full sm:w-auto">
+            <Icon name="play" className="h-4 w-4 text-amber" /> Ver vídeo explicativo
+          </button>
+        )}
         <Steps steps={guide.steps} />
         {guide.shots.map((s) => (
           <Figure key={s.src} s={s} />
