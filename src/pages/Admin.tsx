@@ -50,6 +50,9 @@ export default function Admin() {
 
 const PLANS: PaidPlan[] = ['pro', 'master', 'elite'];
 const fmtDate = (s: string) => new Date(s).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric' });
+/** Fim do plano com hora e minutos (hora de Lisboa). */
+const fmtUntil = (s: string) =>
+  new Date(s).toLocaleString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Lisbon' });
 const inDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const active = (u: AdminUser) => Boolean(u.pro_until && new Date(u.pro_until) > new Date());
 
@@ -613,7 +616,7 @@ const USER_VIEWS: { value: UserView; label: string; icon: 'layers' | 'list' | 'c
   { value: 'table', label: 'Tabela', icon: 'list' },
   { value: 'compact', label: 'Compactos', icon: 'columns' },
 ];
-const planText = (u: AdminUser) => (active(u) ? `${PLAN_NAME[u.pro_plan ?? 'elite']} até ${fmtDate(u.pro_until!)}${u.pro_cancel_at ? ' (cancelado)' : ''}` : 'Gratuito');
+const planText = (u: AdminUser) => (active(u) ? `${PLAN_NAME[u.pro_plan ?? 'elite']} até ${fmtUntil(u.pro_until!)}${u.pro_cancel_at ? ' (cancelado)' : ''}` : 'Gratuito');
 const MENU_BTN =
   'grid shrink-0 place-items-center rounded-lg border border-amber/40 bg-amber/10 text-amber transition-colors hover:border-amber/60 hover:bg-amber/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber';
 
@@ -896,7 +899,7 @@ function UserEditor({ u, onSaved }: { u: AdminUser; onSaved: (u: AdminUser) => v
         {u.is_admin && <span className="rounded bg-amber px-1.5 py-0.5 text-[10px] font-bold text-ink">ADMIN</span>}
         {active(u) && <PlanBadge plan={u.pro_plan ?? 'elite'} className="rounded px-1.5 py-0.5 text-[10px]" />}
         <span className="ml-auto text-xs text-dim">
-          {active(u) ? `${PLAN_NAME[u.pro_plan ?? 'elite']} até ${fmtDate(u.pro_until!)}${u.pro_cancel_at ? ' (cancelado)' : ''}` : 'Plano gratuito'}
+          {active(u) ? `${PLAN_NAME[u.pro_plan ?? 'elite']} até ${fmtUntil(u.pro_until!)}${u.pro_cancel_at ? ' (cancelado)' : ''}` : 'Plano gratuito'}
           {u.created_at && ` · registo ${fmtDate(u.created_at)}`}
         </span>
       </div>
