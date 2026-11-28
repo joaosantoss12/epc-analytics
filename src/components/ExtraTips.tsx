@@ -98,16 +98,16 @@ interface ForceOpt {
   why?: string;
   /** Como se liquida no histórico (sem isto, lê-se do `key`). */
   settle?: Settle;
+  /** Odd abaixo da mínima das definições (a odd mínima). */
+  belowMin?: number;
 }
 
 /**
- * Ordem do mercado forçado: primeiro o que tem pelo menos 25% e paga a odd mínima da Previsão, depois pela pontuação
- * do motor (confiança × probabilidade, com o valor quando há odd ao vivo). A primeira é a tip.
+ * Ordem do mercado forçado: pela pontuação do motor (confiança × probabilidade, com o valor quando há odd ao vivo).
+ * A odd mínima das definições não reordena (senão um azarão a 25% passava à frente do favorito): só fica assinalada.
  */
-const forceRank = (xs: ForceOpt[], ok: (q: number, odd?: number | null) => boolean) => {
-  const gate = (x: ForceOpt) => Number(x.q >= 0.25 && ok(x.q, x.odd));
-  return [...xs].sort((a, b) => gate(b) - gate(a) || b.score - a.score);
-};
+const forceRank = (xs: ForceOpt[], ok: (q: number, odd?: number | null) => boolean, minOdd: number) =>
+  [...xs].sort((a, b) => b.score - a.score).map((x) => (ok(x.q, x.odd) ? x : { ...x, belowMin: minOdd }));
 
 /** Minuto efetivo. Fora do tempo regulamentar não há tips ao vivo. */
 function clock(f: Fixture): { minute: number; firstHalf: boolean; stoppage: number | null } | null {
@@ -579,7 +579,7 @@ export function ExtraTips({
           : (lm?.all ?? []).filter((b) => b.group === g).map(fromLive);
   const playersLoading = (g: string) => (g === 'yellow' ? yellows.loading : PLAYER_FORCE.includes(g) && scorers.loading);
   const forceMarkets = c ? FORCE.filter((m) => m.key === force || playersLoading(m.key) || forceOpts(m.key).length > 0) : [];
-  const forced = force && c ? forceRank(forceOpts(force), oddOk) : [];
+  const forced = force && c ? forceRank(forceOpts(force), oddOk, prefs.minOdd) : [];
 
   // IA: escolhe entre as opções de "Forçar mercado" (motor e jogadores) e a escada do golo até ao minuto,
   // sem as quase impossíveis nem as quase certas; o preço de cada escolha é sempre o do motor, agora.
@@ -1227,7 +1227,7 @@ function ForceMarket({
             <div className="mx-3 mb-3 rounded-xl border border-amber/60 bg-amber/10 p-3" aria-live="polite">
               <p className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber">
                 <Icon name="target" className="h-3.5 w-3.5" />
-                Melhor aposta · {name}
+                {top.edge != null && top.edge < 0 ? `Mais forte · ${name} · sem valor agora` : `Melhor aposta · ${name}`}
               </p>
               <div className="flex items-center gap-3">
                 <MarketIcon k={top.key} logo={top.logo} size="md" />
@@ -1237,8 +1237,8 @@ function ForceMarket({
                   <p className="nums mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-sub">
                     {price(top)}
                     {top.conf != null && (
-                      <span>
-                        Confiança <b className={tierColor(top)}>{top.conf}</b>
+                      <span title="Fiabilidade da estimativa (amostra, acordo com o mercado e calibração), não a probabilidade de acertar.">
+                        Fiabilidade <b className={tierColor(top)}>{top.conf}</b>
                       </span>
                     )}
                   </p>
@@ -1255,6 +1255,18 @@ function ForceMarket({
                   ? 'Também aparece nas tips: passa o filtro normal.'
                   : `Forçada${top.why ? `: fica fora das tips (${top.why})` : ''}. Stake mais pequena do que numa tip normal.`}
               </p>
+              {top.belowMin != null && (
+                <p className="mt-1 flex items-start gap-1.5 text-[11px] leading-snug text-amber">
+                  <Icon name="info" className="mt-px h-3.5 w-3.5 shrink-0" />
+                  Odd abaixo da tua mínima (@{fmtOdd(top.belowMin)}, nas Definições).
+                </p>
+              )}
+              {top.edge != null && top.edge < 0 && (
+                <p className="mt-1 flex items-start gap-1.5 text-[11px] leading-snug text-sub">
+                  <Icon name="info" className="mt-px h-3.5 w-3.5 shrink-0 text-dim" />
+                  A odd ao vivo (@{fmtOdd(top.odd!)}) está abaixo da justa: só tem valor a partir de @{fmtOdd(fairOdd(top.q))}.
+                </p>
+              )}
             </div>
             {rest.length > 0 && (
               <ul className="grid border-t border-line sm:grid-cols-2 [&>li]:border-line max-sm:[&>li+li]:border-t sm:[&>li:nth-child(n+3)]:border-t sm:[&>li:nth-child(odd)]:border-r sm:[&>li:nth-child(odd):last-child]:col-span-2 sm:[&>li:nth-child(odd):last-child]:border-r-0">
