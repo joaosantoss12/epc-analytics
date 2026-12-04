@@ -3,6 +3,9 @@ import { supabase } from './supabase';
 import type { PaidPlan } from './types';
 
 /** Acerta o PRO com o Stripe já (ao voltar do checkout, sem esperar pelo webhook). */
+/** Compras de planos abertas? (O servidor também as recusa enquanto o secret SALES_OPEN não for 1.) */
+export const SALES_OPEN = false;
+
 export async function syncBilling(session?: string | null) {
   await supabase.functions.invoke('billing', { body: { action: 'sync', session: session || undefined } }).catch(() => null);
 }

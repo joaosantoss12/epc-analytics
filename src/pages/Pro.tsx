@@ -5,7 +5,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { ThemeMenu } from '../components/ThemeMenu';
 import { Modal } from '../components/Modal';
 import { useData } from '../context/DataContext';
-import { fetchPrices, openBilling, PERIOD_MONTHS, syncBilling, type BillingPeriod, type PlanPrice } from '../lib/billing';
+import { fetchPrices, openBilling, PERIOD_MONTHS, SALES_OPEN, syncBilling, type BillingPeriod, type PlanPrice } from '../lib/billing';
 import { Segmented } from '../components/ui';
 import { canPurchase } from '../lib/native';
 import { isPro, PLAN_NAME, planOf, type PaidPlan } from '../lib/types';
@@ -258,7 +258,13 @@ export default function Pro() {
       )}
 
       {pro && <Status busy={busy === 'portal'} onManage={() => go({ action: 'portal' }, 'portal')} />}
-      {canPurchase ? (
+      {canPurchase && !SALES_OPEN ? (
+        <div role="status" className="card mx-auto flex max-w-md flex-col items-center gap-2 p-6 text-center">
+          <Icon name="info" className="h-5 w-5 text-amber" />
+          <p className="font-bold">Planos indisponíveis de momento</p>
+          <p className="text-sm text-sub">As compras de planos estão fechadas. {pro ? 'O teu plano continua ativo até ao fim do período.' : 'Volta em breve.'}</p>
+        </div>
+      ) : canPurchase ? (
         <>
           <BillingNotice />
           {periods.length > 1 && (
@@ -275,10 +281,10 @@ export default function Pro() {
       <Included />
       <p className="flex items-center justify-center gap-1.5 text-center text-xs text-dim">
         <Icon name="shield" className="h-3.5 w-3.5 shrink-0" />
-        {canPurchase && 'Pagamento seguro via Stripe: renovação automática ou pagamento único com MB WAY / Multibanco. '}As previsões são estimativas estatísticas e não garantem lucro. Aposta com responsabilidade (18+).
+        {canPurchase && SALES_OPEN && 'Pagamento seguro via Stripe: renovação automática ou pagamento único com MB WAY / Multibanco. '}As previsões são estimativas estatísticas e não garantem lucro. Aposta com responsabilidade (18+).
       </p>
 
-      {chosen && chosenOffer && (
+      {SALES_OPEN && chosen && chosenOffer && (
         <ConfirmSubscribe
           plan={chosen}
           offer={chosenOffer}

@@ -22,6 +22,8 @@ async function cachedPrices() {
 }
 
 const PORTAL_CONFIG = Deno.env.get('STRIPE_PORTAL_CONFIG') || undefined;
+/** Vendas fechadas por omissão: só reabrem com o secret SALES_OPEN=1 (quem já tem plano continua a gerir/cancelar). */
+const SALES_OPEN = Deno.env.get('SALES_OPEN') === '1';
 /** Endereços oficiais do site: o retorno do Stripe vai para aquele de onde a pessoa veio. */
 const SITES = ['https://epc-analytics-app.vercel.app', 'https://epcanalytics.vercel.app', 'https://app-epc.vercel.app', 'https://stakely-alpha.vercel.app'];
 
@@ -93,6 +95,7 @@ Deno.serve(async (req) => {
       stripe<{ url: string }>('POST', 'billing_portal/sessions', { customer, configuration: PORTAL_CONFIG, return_url: `${origin}/pro`, locale: 'pt', ...extra });
 
     if (action === 'portal') return json({ url: (await portal()).url });
+    if (!SALES_OPEN) return json({ error: 'As compras de planos estão fechadas de momento.' }, 403);
 
     const p = PLANS[plan as Plan];
     const pr = p ? await priceFor(plan as Plan, period) : null;
