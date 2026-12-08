@@ -4,7 +4,7 @@
 
 | Serviço | O que existe hoje | Ação para o cliente |
 |---|---|---|
-| **GitHub** | Repositório `stakely` | Transferir o repositório, ou fazer fork/cópia para a organização do cliente |
+| **GitHub** | Repositório `epc-analytics` (antigo `stakely`) | Transferir o repositório, ou fazer fork/cópia para a organização do cliente |
 | **Vercel** | Projeto `stakely` (domínios `epc-analytics-app.vercel.app`, `stakely-alpha.vercel.app`) | Transferir o projeto para a equipa do cliente, ou criar um novo e ligar o repositório. Configurar as variáveis de ambiente |
 | **Supabase** | Projeto `lvhwobfsqizszebrksub` | Transferir o projeto para a organização do cliente (Project Settings → Transfer). Assim a base de dados, os utilizadores e os segredos mantêm-se |
 | **Stripe** | Conta em modo live com produtos e preços | Transferir a conta ou recriar tudo (ver [PAGAMENTOS.md](PAGAMENTOS.md#passagem-de-conta-stripe)) |
