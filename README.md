@@ -1,52 +1,52 @@
-# Stakely
+# EPC Analytics (projeto "Stakely")
 
-Gestão de banca de apostas + estatística + alertas ao vivo. React 19 + TS + Vite + Tailwind + Supabase.
+Aplicação web (PWA) e app móvel de **gestão de banca de apostas desportivas, estatística de futebol, previsões e tips com IA, alertas ao vivo, comunidade com chat e jogo de cartas ("Craques")**.
 
-## Arrancar
-1. `npx supabase db push` (migrations `0001_core.sql` e `0002_features.sql`).
-2. Auth → Providers: ativar Email (com magic link) e Google. Site URL / Redirect URLs = domínio da app.
-3. `cp .env.example .env` e preencher as variáveis `VITE_*`.
-4. `npm install && npm run dev`
+- Produção: https://epc-analytics-app.vercel.app (também servida em `stakely-alpha.vercel.app`)
+- Nome interno do código/repositório: `stakely` · Marca visível: **EPC Analytics**
 
-## Edge Functions
-`npx supabase functions deploy football billing account --project-ref <ref> --use-api`
-`npx supabase functions deploy stripe-webhook telegram-webhook alerts-cron --no-verify-jwt --project-ref <ref> --use-api`
+## Stack em 30 segundos
 
-## Segredos (`npx supabase secrets set NOME=valor`)
-| Segredo | Para quê |
+| Camada | Tecnologia |
 |---|---|
-| `APIFOOTBALL_KEY` | Chave da API-Football (**só no servidor**, nunca no `.env` do frontend) |
-| `APIFOOTBALL_DAILY_LIMIT` / `APIFOOTBALL_RESERVE` | Teto diário de pedidos (omissão 100 / 10 de reserva) |
-| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_WEBHOOK_SECRET` | Bot dos alertas |
-| `CRON_SECRET` / `ALERTS_ENABLED=true` | Liga o cron dos alertas |
-| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | Notificações push dos bots (`npx web-push generate-vapid-keys`; a pública também vai para o `.env` do frontend como `VITE_VAPID_PUBLIC_KEY`) |
-| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | Pagamentos |
-| `STRIPE_PRICE_MONTHLY` / `_QUARTERLY` / `_YEARLY` | IDs dos preços (15€ / 36€ / 120€) |
-| `APP_URL` | Domínio da app (redireções do Stripe) |
-| `APPLE_TEAM_ID` / `APPLE_SIGNIN_KEY_ID` / `APPLE_SIGNIN_KEY_P8` | Revogar o "Iniciar sessão com a Apple" quando a conta é apagada (chave .p8 com Sign in with Apple; quebras de linha `\n` literais aceites) |
+| Frontend | React 19 + TypeScript + Vite + Tailwind CSS + React Router 7 + Recharts |
+| Alojamento web | Vercel (site estático + 3 funções edge em `api/`) |
+| Backend | Supabase (Postgres, Auth, Edge Functions em Deno, pg_cron) |
+| Pagamentos | Stripe (subscrições + pagamentos únicos MB WAY/Multibanco) |
+| Dados de futebol | Sportmonks (principal) + API-Football (odds e complementos) + ESPN (reserva de odds) |
+| IA | Cadeia de fornecedores gratuitos (Groq, Cerebras, Mistral, OpenRouter, Gemini; Anthropic opcional) |
+| Mobile | iOS via Capacitor (build no GitHub Actions) · Android via TWA (projeto separado) |
+| Email | Brevo (alternativas suportadas: Resend, SMTP) |
 
-### Proteção da API-Football
-Todos os pedidos passam pela função `football`: whitelist de endpoints, cache partilhada (`api_cache`) e teto diário (`api_reserve`). Quando o teto é atingido devolve a última cache. O plano free só cobre as épocas 2022–2024: para testar define `VITE_APIFOOTBALL_SEASON=2024`.
+## Arranque rápido (desenvolvimento local)
 
-### Telegram
-```
-curl "https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<ref>.supabase.co/functions/v1/telegram-webhook&secret_token=<TELEGRAM_WEBHOOK_SECRET>"
-```
+Requisitos: Node.js 20+ e npm.
 
-### Cron dos alertas (SQL editor, com `pg_cron` + `pg_net` ativos)
-Cada execução gasta no máximo 1 pedido ao vivo (partilhado, cache 60s; só com bots ativos de utilizadores PRO) + 1 de 5 em 5 min para liquidar disparos — ~1 750/dia no pior caso. Com o plano free (100/dia) não ligues isto.
-```sql
-select cron.unschedule('stakely-alerts'); -- se já existia com outro intervalo
-select cron.schedule('stakely-alerts', '* * * * *', $$
-  select net.http_post(
-    url := 'https://<ref>.supabase.co/functions/v1/alerts-cron',
-    headers := '{"Content-Type":"application/json","x-cron-secret":"<CRON_SECRET>"}'::jsonb
-  );
-$$);
+```bash
+npm install
+cp .env.example .env      # preencher VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY
+npm run dev               # http://localhost:5173
 ```
 
-### Stripe
-Webhook → `https://<ref>.supabase.co/functions/v1/stripe-webhook` com os eventos `checkout.session.completed`, `customer.subscription.created/updated/deleted`, `invoice.paid`.
+Build de produção: `npm run build` (gera `dist/`).
 
-## Páginas
-Painel · Banca · Jogos · Múltiplas · Previsões* · Value Bets* · Planeamento Live* · Alertas* · Diagnóstico* · Quadro tático · Comunidade (ranking, desafio do mês, troféus) · PRO  — *PRO
+O frontend local fala com o projeto Supabase indicado no `.env`. Não é preciso correr o Supabase localmente.
+
+## Documentação
+
+| Documento | Conteúdo |
+|---|---|
+| [docs/PASSAGEM.md](docs/PASSAGEM.md) | **Começar aqui.** Checklist de passagem: contas, segredos, domínios e pendentes |
+| [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Visão geral, estrutura de pastas e fluxo de dados |
+| [docs/FUNCIONALIDADES.md](docs/FUNCIONALIDADES.md) | Páginas e funcionalidades, para quem usa e quem gere |
+| [docs/CONFIGURACAO.md](docs/CONFIGURACAO.md) | Variáveis de ambiente (frontend, Vercel) e segredos do Supabase |
+| [docs/BACKEND.md](docs/BACKEND.md) | Supabase: Edge Functions, migrações, tabelas e crons |
+| [docs/PAGAMENTOS.md](docs/PAGAMENTOS.md) | Stripe: planos, webhook e como reabrir as vendas |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Deploy web (Vercel), funções Supabase, iOS e Android |
+| [docs/ADMIN.md](docs/ADMIN.md) | Painel de administração e tarefas operacionais |
+
+## Regras importantes
+
+1. **Nunca** colocar chaves secretas no `.env` do frontend. Só as variáveis `VITE_*` vão para o browser, e são públicas por natureza. As restantes chaves ficam como segredos do Supabase (ver [docs/CONFIGURACAO.md](docs/CONFIGURACAO.md)).
+2. A quota da API-Football é limitada. Todos os pedidos passam pela função `football`, que tem cache e um teto diário. Não chamar a API diretamente do cliente.
+3. **As compras de planos estão fechadas** desde 2026-12-04. Para as reabrir, ver [docs/PAGAMENTOS.md](docs/PAGAMENTOS.md#vendas-fechadas--como-reabrir).
